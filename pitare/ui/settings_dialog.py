@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -44,6 +45,17 @@ class SettingsDialog(QDialog):
         self.os_user = QLineEdit(settings.opensubtitles_username)
         form.addRow("OpenSubtitles (optionnel) :", self.os_user)
 
+        self.autostart = QCheckBox("Lancer le daemon automatiquement au demarrage")
+        self.autostart.setChecked(settings.autostart_daemon)
+        form.addRow(self.autostart)
+
+        self.auto_update = QCheckBox("Verifier/installer les mises a jour d'Elementum au lancement")
+        self.auto_update.setChecked(settings.auto_update_daemon)
+        form.addRow(self.auto_update)
+
+        self.install_dir = QLineEdit(settings.daemon_install_dir)
+        form.addRow("Repertoire d'installation du daemon :", self.install_dir)
+
         self.theme = QComboBox()
         self.theme.addItems(["dark", "light"])
         self.theme.setCurrentText(settings.theme)
@@ -59,6 +71,9 @@ class SettingsDialog(QDialog):
     def _on_accept(self) -> None:
         self.settings.daemon_port = self.port.value()
         self.settings.daemon_path = self.daemon_path.text().strip() or "elementum"
+        self.settings.autostart_daemon = self.autostart.isChecked()
+        self.settings.auto_update_daemon = self.auto_update.isChecked()
+        self.settings.daemon_install_dir = self.install_dir.text().strip()
         self.settings.torrent_cache_path = self.cache_path.text().strip()
         self.settings.player_path = self.player_path.text().strip() or "mpv"
         self.settings.subtitle_language = self.sub_lang.text().strip() or "fr"

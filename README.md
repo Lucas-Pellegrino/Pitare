@@ -46,6 +46,22 @@ pitare
 Le daemon est lance automatiquement au demarrage de l'app s'il n'est pas joignable
 (desactivable dans les parametres).
 
+### Mise a jour automatique du daemon (au lancement)
+
+Au demarrage, Pitare interroge les releases officielles
+[`elgatito/elementum-binaries`](https://github.com/elgatito/elementum-binaries) et :
+
+1. **installe** le binaire Elementum s'il est absent (asset choisi selon la plateforme :
+   `linux arm64` pour RPi5, `linux amd64`, `windows amd64`) ;
+2. **met a jour** si la release distante est plus recente que la version installee
+   (comparee via un fichier `elementum.version` pose a cote du binaire) ;
+3. **lance** ensuite le daemon automatiquement.
+
+Le binaire est installe dans `~/.config/pitare/bin` (repertoire configurable dans
+les parametres). En cas d'echec reseau, l'app repli sur un daemon deja present dans
+le `PATH`. Tout est desactivable via « Verifier/installer les mises a jour d'Elementum
+au lancement » dans les parametres.
+
 ## Configuration
 
 Fichier JSON selon la plateforme (`~/.config/pitare/settings.json` sous Linux,

@@ -2,15 +2,32 @@
 
 from __future__ import annotations
 
+import logging
 import sys
+from pathlib import Path
 
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from .config import Settings, load_settings, save_settings
-from .daemon.client import DaemonError, ElementumClient
+from .config import Settings, default_config_dir, load_settings, save_settings
+from .daemon.client import ElementumClient
 from .daemon.manager import DaemonManager
 from .player import Player
 from .ui.main_window import MainWindow
+
+log = logging.getLogger(__name__)
+
+
+def ensure_daemon_binary(settings: Settings) -> None:
+    """Verifie/installe/maj le binaire Elementum automatiquement si demande."""
+    if not settings.auto_update_daemon:
+        return
+    try:
+        from .updater import ensure_elementum
+
+        install_dir = Path(settings.daemon_install_dir or default_config_dir() / "bin")
+        settings.daemon_path = ensure_elementum(install_dir)
+    except Exception as exc:
+        log.warning("mise a jour auto du daemon echouee, repli sur %r: %s", settings.daemon_path, exc)
 
 
 def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManager]:
@@ -31,6 +48,7 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
 
 def main() -> int:
     settings = load_settings()
+    ensure_daemon_binary(settings)
     qt_app, window, manager = build_app(settings)
 
     if not manager.ensure_running():
