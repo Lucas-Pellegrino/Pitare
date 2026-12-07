@@ -219,8 +219,21 @@ class MainWindow(QMainWindow):
             self._play(result)
 
     def _play(self, result: TorrentResult) -> None:
+        file_index = None
+        if result.media_type in ("tv", "serie", "episode") or "pack" in result.title.lower():
+            try:
+                from .episode_dialog import EpisodeDialog, video_files
+
+                videos = video_files(self.client.files(result.uri))
+            except DaemonError:
+                videos = []
+            if len(videos) > 1:
+                dialog = EpisodeDialog(result.title, videos, self)
+                if not dialog.exec():
+                    return
+                file_index = dialog.selected_index
         try:
-            stream_url = self.client.stream_url(result.uri)
+            stream_url = self.client.stream_url(result.uri, file_index)
         except DaemonError as exc:
             QMessageBox.warning(self, "Flux indisponible", str(exc))
             return

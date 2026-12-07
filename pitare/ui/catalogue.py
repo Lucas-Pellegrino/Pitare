@@ -20,8 +20,11 @@ from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from .thumbnails import CARD_SIZE, ThumbnailLoader
 
 CATEGORIES = [
-    ("Films du domaine public", "public domain movie", "movie"),
-    ("Films d'animation libres (Blender)", "blender open movie", "movie"),
+    ("Films - Tendances", "popular movies", "movie"),
+    ("Films - Domaine public", "public domain movie", "movie"),
+    ("Séries TV - Tendances", "popular tv series", "tv"),
+    ("Séries TV - Domaine public", "public domain tv series", "tv"),
+    ("Émissions TV (shows)", "popular tv shows", "tv"),
     ("Distributions Linux (ISO)", "linux distribution iso", "other"),
     ("Documentaires et Creative Commons", "creative commons documentary", "movie"),
     ("Podcasts Creative Commons", "creative commons podcast", "other"),
