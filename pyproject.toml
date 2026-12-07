@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pitare"
+version = "0.1.0"
+description = "Client desktop natif de recherche et lecture de torrents base sur le daemon Elementum"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+    "PySide6>=6.5",
+    "requests>=2.31",
+    "subliminal>=2.1",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7.4"]
+
+[project.scripts]
+pitare = "pitare.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["pitare*"]
+
+[tool.setuptools.package-data]
+pitare = ["providers/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

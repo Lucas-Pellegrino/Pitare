@@ -1,0 +1,70 @@
+"""Telechargement automatique des sous-titres via subliminal (OpenSubtitles et sources legales)."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+
+def download_subtitle(
+    video_name: str,
+    languages: list[str],
+    cache_dir: Path,
+    opensubtitles_username: str = "",
+    opensubtitles_password: str = "",
+) -> Path | None:
+    """Telecharge le meilleur sous-titre disponible pour video_name.
+
+    Retourne le chemin du fichier .srt telecharge, ou None si aucun sous-titre
+    n'a ete trouve (la lecture se poursuit alors sans sous-titre).
+    """
+    try:
+        import subliminal
+    except ImportError:
+        log.warning("subliminal non installe : sous-titres automatiques desactives")
+        return None
+
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    subliminal.region.configure(
+        "dogpile.cache",
+        {"arguments": {"path": str(cache_dir / ".subliminal_cache")}},
+    )
+    if opensubtitles_username and opensubtitles_password:
+        subliminal.region.configure(
+            "opensubtitles",
+            {"username": opensubtitles_username, "password": opensubtitles_password},
+        )
+
+    from subliminal import download_best_subtitles, scan_video
+
+    try:
+        video = scan_video(video_name)
+    except Exception as exc:
+        log.warning("scan_video a echoue pour %r: %s", video_name, exc)
+        return None
+    if video is None:
+        return None
+
+    lang_objs = list(subliminal.Language.fromietf(code) for code in languages if code)
+    if not lang_objs:
+        return None
+    try:
+        subtitles = download_best_subtitles([video], lang_objs, only_one=True)
+    except Exception as exc:
+        log.warning("recherche de sous-titres echouee pour %r: %s", video_name, exc)
+        return None
+
+    found = subtitles.get(video)
+    if not found:
+        log.info("aucun sous-titre trouve pour %r", video_name)
+        return None
+    subtitle = found[0]
+    try:
+        target = cache_dir / f"{Path(video_name).stem}.{subtitle.language}.srt"
+        subtitle.save(target, encoding="utf-8")
+        return target
+    except Exception as exc:
+        log.warning("sauvegarde du sous-titre echouee: %s", exc)
+        return None

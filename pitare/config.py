@@ -1,0 +1,59 @@
+"""Gestion des parametres de l'application (fichier JSON, par plateforme)."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+APP_NAME = "pitare"
+
+
+@dataclass
+class Settings:
+    daemon_host: str = "127.0.0.1"
+    daemon_port: int = 7070
+    api_prefix: str = ""
+    daemon_path: str = "elementum"
+    autostart_daemon: bool = True
+    torrent_cache_path: str = ""
+    player_path: str = "mpv"
+    subtitle_language: str = "fr"
+    subtitle_fallback_language: str = "en"
+    theme: str = "dark"
+    opensubtitles_username: str = ""
+    opensubtitles_password: str = ""
+    extra_providers: list = field(default_factory=list)
+
+
+def default_config_dir() -> Path:
+    if sys.platform.startswith("win"):
+        base = os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))
+    elif sys.platform == "darwin":
+        base = str(Path.home() / "Library" / "Application Support")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))
+    return Path(base) / APP_NAME
+
+
+def default_settings_path() -> Path:
+    return default_config_dir() / "settings.json"
+
+
+def load_settings(path: Path | None = None) -> Settings:
+    path = path or default_settings_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return Settings()
+    known = {f for f in Settings.__dataclass_fields__}
+    return Settings(**{k: v for k, v in data.items() if k in known})
+
+
+def save_settings(settings: Settings, path: Path | None = None) -> Path:
+    path = path or default_settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
+    return path

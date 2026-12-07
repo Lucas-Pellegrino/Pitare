@@ -1,0 +1,36 @@
+{
+  "providers": [
+    {
+      "id": "internet_archive",
+      "name": "Internet Archive",
+      "type": "legal",
+      "enabled": true,
+      "url": "https://archive.org",
+      "description": "Films du domaine public, oeuvres libres de droits et contenus Creative Commons heberges par Internet Archive."
+    },
+    {
+      "id": "public_domain_movies",
+      "name": "Public Domain Movies",
+      "type": "legal",
+      "enabled": true,
+      "url": "https://publicdomainmovie.net",
+      "description": "Catalogue de films americains du domaine public."
+    },
+    {
+      "id": "linux_distributions",
+      "name": "Distributions Linux (ISO officielles)",
+      "type": "legal",
+      "enabled": true,
+      "url": "https://distrowatch.com",
+      "description": "Images ISO des distributions Linux diffusees librement (Debian, Fedora, Ubuntu, etc.)."
+    },
+    {
+      "id": "creative_commons_podcasts",
+      "name": "Podcasts Creative Commons",
+      "type": "legal",
+      "enabled": true,
+      "url": "https://creativecommons.org",
+      "description": "Contenus audio/video publies sous licences Creative Commons."
+    }
+  ]
+}
