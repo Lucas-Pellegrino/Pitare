@@ -64,9 +64,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: pitare_*
+          pattern: pitare*
           merge-multiple: true
       - name: Publish GitHub release with packages
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/pitare_*
+          files: artifacts/pitare*
