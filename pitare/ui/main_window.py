@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QStatusBar,
+    QTabWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -45,12 +45,21 @@ class MainWindow(QMainWindow):
         self._status_timer.timeout.connect(self._poll_status)
 
         self.setWindowTitle("Pitare")
-        self.resize(960, 600)
+        self.resize(1000, 640)
 
         central = QWidget(self)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(16, 16, 16, 12)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+
+        tabs = QTabWidget()
+        tabs.setDocumentMode(True)
+        root.addWidget(tabs)
+
+        search_page = QWidget()
+        layout = QVBoxLayout(search_page)
+        layout.setContentsMargins(16, 12, 16, 12)
         layout.setSpacing(10)
+        tabs.addTab(search_page, "Recherche")
 
         header = QHBoxLayout()
         title = QLabel("Pitare")
@@ -122,6 +131,12 @@ class MainWindow(QMainWindow):
         bottom.addWidget(self.status_label)
         bottom.addWidget(stop_btn)
         layout.addLayout(bottom)
+
+        from .catalogue import CatalogueWidget
+
+        self.catalogue = CatalogueWidget(client)
+        self.catalogue.play_requested.connect(self._play)
+        tabs.addTab(self.catalogue, "Catalogue")
 
         self.setCentralWidget(central)
         self.statusBar().showMessage("")
@@ -200,8 +215,10 @@ class MainWindow(QMainWindow):
 
     def _on_play_selected(self) -> None:
         result = self._selected_result()
-        if result is None:
-            return
+        if result is not None:
+            self._play(result)
+
+    def _play(self, result: TorrentResult) -> None:
         try:
             stream_url = self.client.stream_url(result.uri)
         except DaemonError as exc:

@@ -111,6 +111,44 @@ QListWidget::item {
 QListWidget::item:selected {
     background: #5b8def;
 }
+QListWidget#cardGrid {
+    background: transparent;
+    border: none;
+}
+QListWidget#cardGrid::item {
+    background: #2a2c33;
+    border: 1px solid #3a3d46;
+    border-radius: 10px;
+    padding: 6px;
+    color: #e6e6ea;
+}
+QListWidget#cardGrid::item:hover {
+    border: 1px solid #5b8def;
+    background: #30333c;
+}
+QListWidget#cardGrid::item:selected {
+    border: 2px solid #5b8def;
+    background: #30333c;
+}
+QTabWidget::pane {
+    border: none;
+    background: transparent;
+}
+QTabBar::tab {
+    background: transparent;
+    color: #9aa0ae;
+    padding: 8px 18px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    font-weight: 600;
+}
+QTabBar::tab:selected {
+    color: #ffffff;
+    border-bottom: 2px solid #5b8def;
+}
+QTabBar::tab:hover {
+    color: #e6e6ea;
+}
 QCheckBox {
     spacing: 8px;
 }
@@ -241,6 +279,43 @@ QListWidget {
 QListWidget::item:selected {
     background: #5b8def;
     color: #ffffff;
+}
+QListWidget#cardGrid {
+    background: transparent;
+    border: none;
+}
+QListWidget#cardGrid::item {
+    background: #ffffff;
+    border: 1px solid #d0d3da;
+    border-radius: 10px;
+    padding: 6px;
+}
+QListWidget#cardGrid::item:hover {
+    border: 1px solid #5b8def;
+    background: #f0f4ff;
+}
+QListWidget#cardGrid::item:selected {
+    border: 2px solid #5b8def;
+    background: #f0f4ff;
+}
+QTabWidget::pane {
+    border: none;
+    background: transparent;
+}
+QTabBar::tab {
+    background: transparent;
+    color: #5a5f6b;
+    padding: 8px 18px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    font-weight: 600;
+}
+QTabBar::tab:selected {
+    color: #1e1f24;
+    border-bottom: 2px solid #5b8def;
+}
+QTabBar::tab:hover {
+    color: #1e1f24;
 }
 QCheckBox::indicator {
     width: 16px;
