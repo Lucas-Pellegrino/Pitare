@@ -1,0 +1,16 @@
+# Build du .deb arm64 (Raspberry Pi 5) depuis un runner x64, via QEMU.
+# Le binaire PyInstaller ne se cross-compile pas : on construit EN arm64
+# dans un conteneur linux/arm64 (binfmt/QEMU preinstalles sur les runners GitHub).
+FROM --platform=linux/arm64 ubuntu:24.04
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 python3-pip python3-venv dpkg-dev git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY . .
+
+RUN pip install --break-system-packages pyinstaller PySide6 requests \
+    && pip install --break-system-packages -e . --no-deps
+
+RUN ./scripts/build_deb.sh
