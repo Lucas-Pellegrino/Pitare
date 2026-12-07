@@ -1,32 +1,34 @@
 """Mise a jour automatique du daemon Elementum au lancement.
 
-Interroge l'API GitHub des releases officielles (elgatito/elementum-binaries),
-telecharge le binaire adapte a la plateforme (linux arm64 pour RPi5, linux amd64,
-windows amd64) s'il est absent ou plus ancien, l'installe dans un repertoire gere
-par l'application, puis laisse le DaemonManager le lancer.
+Les binaires officiels sont publies dans le depot GitHub
+elgatito/elementum-binaries (un binaire par dossier de plateforme, ex.
+linux_x64/elementum, linux_arm64/elementum, windows_x64/elementum.exe).
+Au lancement : on compare le commit distant au stamp local, on telecharge
+le binaire de la plateforme s'il manque ou est obsolete, on l'installe dans
+un repertoire gere par l'application, puis le DaemonManager le lance.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import platform
 import sys
 import tempfile
-import zipfile
 from pathlib import Path
 
 import requests
 
 log = logging.getLogger(__name__)
 
-RELEASES_API = "https://api.github.com/repos/elgatito/elementum-binaries/releases/latest"
+BINARIES_REPO = "elgatito/elementum-binaries"
+COMMITS_API = f"https://api.github.com/repos/{BINARIES_REPO}/commits/master"
+RAW_BASE = f"https://raw.githubusercontent.com/{BINARIES_REPO}/master"
 
-ASSET_HINTS = {
-    "linux_arm64": [("linux",), ("arm64", "aarch64")],
-    "linux_amd64": [("linux",), ("amd64", "x86_64", "x64")],
-    "windows_amd64": [("windows", "win"), ("amd64", "x86_64", "x64")],
+PLATFORM_DIRS = {
+    "linux_arm64": "linux_arm64",
+    "linux_amd64": "linux_x64",
+    "windows_amd64": "windows_x64",
 }
 
 
@@ -49,42 +51,46 @@ def binary_name() -> str:
     return "elementum.exe" if sys.platform.startswith("win") else "elementum"
 
 
-def pick_asset(assets: list[dict], key: str) -> dict | None:
-    hints = ASSET_HINTS.get(key)
-    if not hints:
-        return None
-    best, best_score = None, float("-inf")
-    for asset in assets:
-        name = asset.get("name", "").lower()
-        if all(any(h in name for h in group) for group in hints):
-            score = len(name)
-            if name.endswith((".zip", ".tar.gz", ".tgz")):
-                score -= 1000
-            if score > best_score:
-                best, best_score = asset, score
-    return best
+def binary_url(key: str) -> str:
+    if key not in PLATFORM_DIRS:
+        raise UpdaterError(f"plateforme inconnue: {key}")
+    name = "elementum.exe" if key.startswith("windows") else "elementum"
+    return f"{RAW_BASE}/{PLATFORM_DIRS[key]}/{name}"
 
 
-def latest_release(session: requests.Session | None = None, timeout: float = 10.0) -> dict:
+def remote_version(session: requests.Session | None = None, timeout: float = 10.0) -> str:
     sess = session or requests.Session()
     try:
-        resp = sess.get(RELEASES_API, timeout=timeout, headers={"Accept": "application/vnd.github+json"})
+        resp = sess.get(COMMITS_API, timeout=timeout, headers={"Accept": "application/vnd.github+json"})
     except requests.RequestException as exc:
         raise UpdaterError(f"impossible de contacter l'API GitHub: {exc}") from exc
     if resp.status_code >= 400:
         raise UpdaterError(f"API GitHub: HTTP {resp.status_code}")
     try:
-        return resp.json()
-    except ValueError as exc:
-        raise UpdaterError("reponse GitHub non JSON") from exc
+        return resp.json()["sha"][:12]
+    except (ValueError, KeyError, TypeError) as exc:
+        raise UpdaterError("reponse GitHub inattendue") from exc
 
 
-def _download_binary(asset: dict, dest: Path, session: requests.Session, timeout: float) -> None:
-    url = asset.get("browser_download_url")
-    if not url:
-        raise UpdaterError("asset sans URL de telechargement")
+def download_release(
+    key: str,
+    dest_dir: Path,
+    session: requests.Session | None = None,
+    timeout: float = 120.0,
+) -> tuple[str, str]:
+    """Telecharge le binaire Elementum pour la plateforme donnee.
+
+    Retourne (chemin du binaire installe, version distante).
+    Utilise par l'updater au lancement et par les scripts de build.
+    """
+    sess = session or requests.Session()
+    version = remote_version(sess, timeout=min(timeout, 30.0))
+    url = binary_url(key)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / binary_name()
+    log.info("telechargement d'Elementum %s (%s) depuis %s", version, key, url)
     try:
-        resp = session.get(url, stream=True, timeout=timeout)
+        resp = sess.get(url, stream=True, timeout=timeout)
     except requests.RequestException as exc:
         raise UpdaterError(f"telechargement echoue: {exc}") from exc
     if resp.status_code >= 400:
@@ -94,26 +100,20 @@ def _download_binary(asset: dict, dest: Path, session: requests.Session, timeout
             tmp.write(chunk)
         tmp_path = Path(tmp.name)
     try:
-        if zipfile.is_zipfile(tmp_path):
-            with zipfile.ZipFile(tmp_path) as zf:
-                members = [m for m in zf.namelist() if "elementum" in m.lower() and not m.endswith("/")]
-                if not members:
-                    raise UpdaterError("archive sans binaire elementum")
-                with zf.open(members[0]) as src, open(dest, "wb") as out:
-                    out.write(src.read())
-        else:
-            os.replace(tmp_path, dest)
-            tmp_path = None
+        os.replace(tmp_path, dest)
     finally:
-        if tmp_path is not None and tmp_path.exists():
+        if tmp_path.exists():
             tmp_path.unlink()
+    if not sys.platform.startswith("win"):
+        dest.chmod(0o755)
+    return str(dest), version
 
 
 def ensure_elementum(
     install_dir: Path,
     session: requests.Session | None = None,
     force: bool = False,
-    timeout: float = 30.0,
+    timeout: float = 120.0,
 ) -> str:
     """Retourne le chemin du binaire elementum, en l'installant/maj si besoin."""
     install_dir.mkdir(parents=True, exist_ok=True)
@@ -121,28 +121,18 @@ def ensure_elementum(
     stamp = install_dir / "elementum.version"
     sess = session or requests.Session()
 
-    release = latest_release(sess, timeout=timeout)
-    tag = release.get("tag_name", "")
-    if not tag:
-        raise UpdaterError("release sans tag")
+    version = remote_version(sess, timeout=min(timeout, 30.0))
 
     if binary.exists() and not force:
         try:
-            if stamp.read_text(encoding="utf-8").strip() == tag:
+            if stamp.read_text(encoding="utf-8").strip() == version:
                 return str(binary)
         except OSError:
             pass
 
-    asset = pick_asset(release.get("assets", []), platform_key())
-    if asset is None:
-        raise UpdaterError(f"aucun asset pour la plateforme {platform_key()} dans {tag}")
-
-    log.info("installation/mise a jour d'Elementum %s depuis %s", tag, asset.get("name"))
-    _download_binary(asset, binary, sess, timeout)
-    if not sys.platform.startswith("win"):
-        binary.chmod(0o755)
-    stamp.write_text(tag, encoding="utf-8")
-    return str(binary)
+    path, version = download_release(platform_key(), install_dir, sess, timeout)
+    stamp.write_text(version, encoding="utf-8")
+    return path
 
 
 def read_installed_version(install_dir: Path) -> str | None:

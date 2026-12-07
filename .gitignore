@@ -9,3 +9,5 @@ venv/
 .ruff_cache/
 *.spec
 out/
+*.deb
+deb/

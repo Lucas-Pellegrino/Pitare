@@ -5,7 +5,14 @@ from unittest import mock
 import pytest
 
 from pitare import updater
-from pitare.updater import UpdaterError, ensure_elementum, pick_asset, platform_key
+from pitare.updater import (
+    UpdaterError,
+    binary_url,
+    download_release,
+    ensure_elementum,
+    platform_key,
+    remote_version,
+)
 
 
 class FakeResp:
@@ -22,27 +29,16 @@ class FakeResp:
 
 
 class FakeSession:
-    def __init__(self, release, content=b"#!/bin/sh\necho elementum\n"):
-        self.release = release
+    def __init__(self, sha="abcdef1234567890", content=b"#!/bin/sh\necho elementum\n"):
+        self.sha = sha
         self.content = content
         self.urls = []
 
     def get(self, url, **kwargs):
         self.urls.append(url)
         if "api.github.com" in url:
-            return FakeResp(self.release)
+            return FakeResp({"sha": self.sha})
         return FakeResp(status=200, content=self.content)
-
-
-RELEASE = {
-    "tag_name": "v0.2.0",
-    "assets": [
-        {"name": "elementum.linux.arm64.zip", "browser_download_url": "https://x/arm64.zip"},
-        {"name": "elementum.linux.amd64", "browser_download_url": "https://x/amd64"},
-        {"name": "elementum.windows.amd64.exe", "browser_download_url": "https://x/win.exe"},
-        {"name": "checksums.txt", "browser_download_url": "https://x/sums"},
-    ],
-}
 
 
 def test_platform_key_linux_arm64():
@@ -64,22 +60,39 @@ def test_platform_key_windows():
         assert platform_key() == "windows_amd64"
 
 
-def test_pick_asset_selects_platform_binary():
-    assert pick_asset(RELEASE["assets"], "linux_arm64")["name"] == "elementum.linux.arm64.zip"
-    assert pick_asset(RELEASE["assets"], "linux_amd64")["name"] == "elementum.linux.amd64"
-    assert pick_asset(RELEASE["assets"], "windows_amd64")["name"] == "elementum.windows.amd64.exe"
+def test_binary_url_maps_platform_dirs():
+    assert binary_url("linux_arm64").endswith("/linux_arm64/elementum")
+    assert binary_url("linux_amd64").endswith("/linux_x64/elementum")
+    assert binary_url("windows_amd64").endswith("/windows_x64/elementum.exe")
+    with pytest.raises(UpdaterError):
+        binary_url("linux_386")
+
+
+def test_remote_version_truncates_sha():
+    assert remote_version(FakeSession(sha="0123456789abcdefXYZ")) == "0123456789ab"
+
+
+def test_download_release_writes_binary_and_version(tmp_path):
+    with mock.patch.object(sys, "platform", "linux"), mock.patch(
+        "platform.machine", return_value="aarch64"
+    ):
+        session = FakeSession()
+        path, version = download_release("linux_arm64", tmp_path / "bin", session=session)
+    assert Path(path).read_bytes() == session.content
+    assert version == "abcdef123456"
+    assert any("raw.githubusercontent.com" in u for u in session.urls)
 
 
 def test_ensure_installs_when_missing(tmp_path):
     with mock.patch.object(sys, "platform", "linux"), mock.patch(
         "platform.machine", return_value="aarch64"
     ):
-        session = FakeSession(RELEASE)
+        session = FakeSession()
         path = ensure_elementum(tmp_path / "bin", session=session)
     binary = Path(path)
     assert binary.exists()
     assert binary.read_bytes() == session.content
-    assert (tmp_path / "bin" / "elementum.version").read_text() == "v0.2.0"
+    assert (tmp_path / "bin" / "elementum.version").read_text() == "abcdef123456"
 
 
 def test_ensure_skips_when_up_to_date(tmp_path):
@@ -89,39 +102,33 @@ def test_ensure_skips_when_up_to_date(tmp_path):
         install = tmp_path / "bin"
         install.mkdir()
         (install / "elementum").write_bytes(b"old")
-        (install / "elementum.version").write_text("v0.2.0")
-        session = FakeSession(RELEASE)
+        (install / "elementum.version").write_text("abcdef123456")
+        session = FakeSession()
         path = ensure_elementum(install, session=session)
     assert Path(path).read_bytes() == b"old"
-    assert session.urls == [updater.RELEASES_API]
+    assert all("raw.githubusercontent.com" not in u for u in session.urls)
 
 
-def test_ensure_updates_when_tag_differs(tmp_path):
+def test_ensure_updates_when_version_differs(tmp_path):
     with mock.patch.object(sys, "platform", "linux"), mock.patch(
         "platform.machine", return_value="aarch64"
     ):
         install = tmp_path / "bin"
         install.mkdir()
         (install / "elementum").write_bytes(b"old")
-        (install / "elementum.version").write_text("v0.1.0")
-        session = FakeSession(RELEASE)
+        (install / "elementum.version").write_text("oldversion00")
+        session = FakeSession()
         path = ensure_elementum(install, session=session)
     assert Path(path).read_bytes() == session.content
-    assert (install / "elementum.version").read_text() == "v0.2.0"
+    assert (install / "elementum.version").read_text() == "abcdef123456"
 
 
-def test_ensure_no_matching_asset_raises(tmp_path):
-    release = {"tag_name": "v9", "assets": [{"name": "macos.dmg", "browser_download_url": "u"}]}
-    with mock.patch.object(sys, "platform", "linux"), mock.patch(
-        "platform.machine", return_value="aarch64"
-    ), pytest.raises(UpdaterError):
-        ensure_elementum(tmp_path / "bin", session=FakeSession(release))
-
-
-def test_ensure_api_error_raises(tmp_path):
+def test_remote_version_api_error_raises(tmp_path):
     class BadSession:
         def get(self, url, **kwargs):
             return FakeResp(status=403)
 
+    with pytest.raises(UpdaterError):
+        remote_version(BadSession())
     with pytest.raises(UpdaterError):
         ensure_elementum(tmp_path / "bin", session=BadSession())
