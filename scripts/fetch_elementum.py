@@ -12,12 +12,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pitare.updater import ASSET_HINTS, download_release
+from pitare.updater import PLATFORM_DIRS, download_release
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--platform-key", required=True, choices=sorted(ASSET_HINTS))
+    parser.add_argument("--platform-key", required=True, choices=sorted(PLATFORM_DIRS))
     parser.add_argument("--dest", required=True, type=Path)
     args = parser.parse_args()
     path, tag = download_release(args.platform_key, args.dest)

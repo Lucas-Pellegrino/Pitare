@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build d'un paquet .deb autonome (Debian/Ubuntu, amd64 et arm64 pour Raspberry Pi 5).
 # Le paquet embarque Pitare (Python+Qt via PyInstaller) ET le binaire Elementum :
-# aucune installation manuelle, seul mpv reste une dependance apt (declaree Depends).
+# un seul fichier .deb suffit. mpv et les libs graphiques restent des
+# dependances apt declarees (installees automatiquement par dpkg/apt).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,10 +13,11 @@ case "${ARCH}" in
   *) echo "architecture non supportee: ${ARCH}" >&2; exit 1 ;;
 esac
 
-pip install pyinstaller
+pip install pyinstaller PySide6
 pyinstaller --onefile --name pitare \
     --add-data "pitare/providers/legal_providers.json:pitare/providers" \
-    pitare/__main__.py
+    --hidden-import PySide6.QtCore --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtGui \
+    main.py
 
 # Embarque le binaire Elementum de la bonne archi dans /usr/bin (donc dans le PATH).
 python scripts/fetch_elementum.py --platform-key "${KEY}" --dest deb/pitare/usr/bin
@@ -33,8 +35,10 @@ cat > deb/pitare/DEBIAN/control <<EOF
 Package: pitare
 Version: 0.1.0
 Architecture: ${ARCH}
-Depends: mpv
+Maintainer: Lucas Pellegrino
+Depends: mpv, libgl1, libegl1, libxkbcommon0, libdbus-1-3, libfontconfig1
 Description: Client natif de recherche et lecture de torrents (daemon Elementum embarque)
+ Pitare embarque son interface Qt et le daemon Elementum : un seul paquet suffit.
 EOF
-dpkg-deb --build deb/pitare "pitare_0.1.0_${ARCH}.deb"
-echo "Paquet autonome genere : pitare_0.1.0_${ARCH}.deb (mpv installe automatiquement via apt)"
+dpkg-deb --build --root-owner-group deb/pitare "pitare_0.1.0_${ARCH}.deb"
+echo "Paquet autonome genere : pitare_0.1.0_${ARCH}.deb"

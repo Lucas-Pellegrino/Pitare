@@ -77,9 +77,12 @@ lancement si la machine est hors ligne (le binaire embarque sert alors de repli 
 en ligne, la mise a jour auto vers la derniere release reste active).
 
 - **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
-  `pitare_0.1.0_<arch>.deb`. Installation : `sudo dpkg -i pitare_0.1.0_arm64.deb`
-  (`mpv` est tire automatiquement via la dependance `apt` declaree, ou
-  `sudo apt install -f` si besoin). Lancement : `pitare` ou l'entree de bureau.
+  `pitare_0.1.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
+  binaire `elementum` officiel). Installation : `sudo dpkg -i pitare_0.1.0_arm64.deb`
+  (`mpv`, `libgl1`, `libegl1`, `libxkbcommon0` sont tires automatiquement via les
+  dependances `apt` declarees). Lancement : `pitare` ou l'entree de bureau.
+  Les .deb amd64 et arm64 sont aussi construits automatiquement par la CI
+  (`.github/workflows/build-packages.yml`) a chaque push sur `main`.
 - **Windows x64** : `scripts/build_windows.bat` produit `pitare-windows-x64.zip`
   contenant un `pitare.exe` autonome (Pitare + Elementum + mpv embarques si
   `build\mpv.exe` est fourni, sinon mpv doit etre installe sur la cible).
