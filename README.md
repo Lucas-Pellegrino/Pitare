@@ -104,3 +104,5 @@ pytest
 Pitare est distribue sous **GPL v3 ou ulterieure** (voir [LICENSE](LICENSE)) pour rester
 coherent avec Elementum : tout code derive du daemon Elementum reste GPL v3 avec
 sources publiees.
+
+<!-- CI: build-packages genere les paquets et la release sur les tags v* -->
