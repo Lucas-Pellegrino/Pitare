@@ -32,8 +32,10 @@ def ensure_daemon_binary(settings: Settings) -> None:
 
 def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManager]:
     qt_app = QApplication.instance() or QApplication(sys.argv)
-    if settings.theme == "light":
-        qt_app.setStyle("Fusion")
+    qt_app.setStyle("Fusion")
+    from .ui.theme import stylesheet
+
+    qt_app.setStyleSheet(stylesheet(settings.theme))
 
     client = ElementumClient(
         host=settings.daemon_host,

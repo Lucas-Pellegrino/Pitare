@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-from importlib import resources
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -16,6 +14,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QStatusBar,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -46,51 +45,78 @@ class MainWindow(QMainWindow):
         self._status_timer.timeout.connect(self._poll_status)
 
         self.setWindowTitle("Pitare")
-        self.resize(900, 560)
+        self.resize(960, 600)
 
         central = QWidget(self)
         layout = QVBoxLayout(central)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        title = QLabel("Pitare")
+        title.setObjectName("title")
+        header.addWidget(title)
+        header.addStretch(1)
+        self.daemon_label = QLabel("")
+        self.daemon_label.setObjectName("subtitle")
+        header.addWidget(self.daemon_label)
+        layout.addLayout(header)
 
         search_row = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Titre, annee, film ou serie...")
+        self.search_input.setPlaceholderText("Rechercher un titre, une annee, un film ou une serie...")
+        self.search_input.setClearButtonEnabled(True)
         self.search_input.returnPressed.connect(self._on_search)
         search_btn = QPushButton("Rechercher")
+        search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         search_btn.clicked.connect(self._on_search)
         search_row.addWidget(self.search_input, 1)
         search_row.addWidget(search_btn)
         layout.addLayout(search_row)
 
         filter_row = QHBoxLayout()
+        filter_row.setSpacing(8)
         self.type_filter = QComboBox()
-        self.type_filter.addItems(["Tous", "film", "serie"])
+        self.type_filter.addItems(["Tous les types", "film", "serie"])
         self.quality_filter = QComboBox()
-        self.quality_filter.addItems(["Toutes", "720p", "1080p", "2160p", "4K"])
+        self.quality_filter.addItems(["Toutes qualites", "720p", "1080p", "2160p", "4K"])
         self.sort_order = QComboBox()
         self.sort_order.addItems(["Pertinence", "Seeders", "Taille"])
-        for w in (self.type_filter, self.quality_filter, self.sort_order):
-            w.currentIndexChanged.connect(self._apply_filters)
-        filter_row.addWidget(QLabel("Type:"))
-        filter_row.addWidget(self.type_filter)
-        filter_row.addWidget(QLabel("Qualite:"))
-        filter_row.addWidget(self.quality_filter)
-        filter_row.addWidget(QLabel("Tri:"))
-        filter_row.addWidget(self.sort_order)
+        for combo in (self.type_filter, self.quality_filter, self.sort_order):
+            combo.currentIndexChanged.connect(self._apply_filters)
+            filter_row.addWidget(combo)
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("subtitle")
         filter_row.addStretch(1)
+        filter_row.addWidget(self.count_label)
         layout.addLayout(filter_row)
 
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setHorizontalHeaderLabels(HEADERS)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
         self.table.doubleClicked.connect(self._on_play_selected)
         layout.addWidget(self.table, 1)
+
+        self.empty_label = QLabel("Lancez une recherche pour afficher les resultats.")
+        self.empty_label.setObjectName("empty")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_label)
+        self.empty_label.setVisible(True)
+        self.table.setVisible(False)
 
         bottom = QHBoxLayout()
         self.progress = QProgressBar()
         self.progress.setVisible(False)
+        self.progress.setFormat("Telechargement %p%")
         self.status_label = QLabel("")
+        self.status_label.setObjectName("status")
         stop_btn = QPushButton("Arreter")
+        stop_btn.setObjectName("danger")
+        stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         stop_btn.clicked.connect(self._on_stop)
         bottom.addWidget(self.progress, 1)
         bottom.addWidget(self.status_label)
@@ -98,31 +124,45 @@ class MainWindow(QMainWindow):
         layout.addLayout(bottom)
 
         self.setCentralWidget(central)
+        self.statusBar().showMessage("")
+        self._refresh_daemon_label()
+
+        menu = self.menuBar()
+        file_menu = menu.addMenu("&Fichier")
+        quit_action = file_menu.addAction("&Quitter")
+        quit_action.triggered.connect(self.close)
+        options_menu = menu.addMenu("&Options")
+        providers_action = options_menu.addAction("&Providers...")
+        providers_action.triggered.connect(self.open_providers_dialog)
+        settings_action = options_menu.addAction("&Parametres...")
+        settings_action.triggered.connect(self.open_settings_dialog)
+
+    def _refresh_daemon_label(self) -> None:
+        ok = self.client.ping()
+        self.daemon_label.setText(
+            f"daemon : {self.client.base_url} (en ligne)" if ok else f"daemon : {self.client.base_url} (hors ligne)"
+        )
 
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
         if not query:
             return
+        self.statusBar().showMessage(f"Recherche de \u00ab {query} \u00bb...")
         media_type = self.type_filter.currentText()
         try:
-            self.results = self.client.search(query, None if media_type == "Tous" else media_type)
+            self.results = self.client.search(query, None if media_type == "Tous les types" else media_type)
         except DaemonError as exc:
             QMessageBox.warning(self, "Daemon indisponible", str(exc))
             return
         if not self.results:
-            self.status_label.setText("Aucun resultat.")
+            self.statusBar().showMessage("Aucun resultat.")
+        else:
+            self.statusBar().showMessage(f"{len(self.results)} resultat(s) pour \u00ab {query} \u00bb")
         self._apply_filters()
 
     def _apply_filters(self) -> None:
         quality = self.quality_filter.currentText()
-        items = list(self.results)
-        if quality != "Toutes":
-            items = [r for r in items if quality.lower() in r.quality.lower()]
-        sort = self.sort_order.currentText()
-        if sort == "Seeders":
-            items.sort(key=lambda r: r.seeders, reverse=True)
-        elif sort == "Taille":
-            items.sort(key=lambda r: r.size, reverse=True)
+        items = self._visible_results()
         self.table.setRowCount(0)
         for row, r in enumerate(items):
             self.table.insertRow(row)
@@ -131,20 +171,26 @@ class MainWindow(QMainWindow):
             ):
                 item = QTableWidgetItem(value)
                 if col in (2, 3):
-                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight)
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        has_results = bool(items)
+        self.table.setVisible(has_results)
+        self.empty_label.setVisible(not has_results)
+        self.count_label.setText(f"{len(items)} / {len(self.results)} affiche(s)")
 
     def _selected_result(self) -> TorrentResult | None:
         row = self.table.currentRow()
-        if row < 0 or row >= len(self.results):
-            return None
         shown = self._visible_results()
-        return shown[row] if row < len(shown) else None
+        return shown[row] if 0 <= row < len(shown) else None
 
     def _visible_results(self) -> list[TorrentResult]:
         quality = self.quality_filter.currentText()
-        items = [r for r in self.results if quality == "Toutes" or quality.lower() in r.quality.lower()]
+        items = [
+            r for r in self.results
+            if quality == "Toutes qualites" or quality.lower() in r.quality.lower()
+        ]
         sort = self.sort_order.currentText()
         if sort == "Seeders":
             items.sort(key=lambda r: r.seeders, reverse=True)
@@ -181,6 +227,7 @@ class MainWindow(QMainWindow):
             return
         self.progress.setVisible(True)
         self.status_label.setText(f"Lecture : {result.title}")
+        self.statusBar().showMessage(f"Lecture en cours : {result.title}")
         self._status_timer.start()
 
     def _poll_status(self) -> None:
@@ -198,6 +245,7 @@ class MainWindow(QMainWindow):
         self.player.stop()
         self.progress.setVisible(False)
         self.status_label.setText("Lecture arretee.")
+        self.statusBar().showMessage("Lecture arretee.")
 
     def _subtitle_cache_dir(self) -> str:
         from ..config import default_config_dir
