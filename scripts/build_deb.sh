@@ -4,6 +4,7 @@
 # un seul fichier .deb suffit. mpv et les libs graphiques restent des
 # dependances apt declarees (installees automatiquement par dpkg/apt).
 set -euo pipefail
+export PIP_BREAK_SYSTEM_PACKAGES=1
 cd "$(dirname "$0")/.."
 
 ARCH="$(dpkg --print-architecture)"
