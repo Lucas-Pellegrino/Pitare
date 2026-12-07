@@ -21,7 +21,7 @@ pyinstaller --onefile --name pitare \
     main.py
 
 # Embarque le binaire Elementum de la bonne archi dans /usr/bin (donc dans le PATH).
-python scripts/fetch_elementum.py --platform-key "${KEY}" --dest deb/pitare/usr/bin
+python3 scripts/fetch_elementum.py --platform-key "${KEY}" --dest deb/pitare/usr/bin
 
 mkdir -p deb/pitare/DEBIAN deb/pitare/usr/share/applications
 cp dist/pitare deb/pitare/usr/bin/pitare
