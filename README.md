@@ -109,4 +109,15 @@ sources publiees.
 
 ## Captures d\x27\xc3\xa9cran
 
-Voir [`docs/screenshots/`](docs/screenshots/) : fenetre principale, resultats de recherche, filtre qualite, providers, parametres.
+Voir [`docs/screenshots/`](docs/screenshots/) — **régénérées automatiquement** par la CI (`.github/workflows/screenshots.yml`) à chaque modification de `pitare/ui/` :
+
+| Capture | Vue |
+|---|---|
+| `01-main-window.png` | Fenetre principale (etat vide) |
+| `02-search-results.png` | Resultats de recherche |
+| `03-filtered.png` | Filtre qualite applique |
+| `04-providers.png` | Providers (sources legales + ajout tiers) |
+| `05-settings.png` | Parametres |
+| `06-theme-light.png` | Theme clair |
+| `07-catalogue.png` | Catalogue (grille de cartes posters) |
+| `08-episode-picker.png` | Selecteur d'episode (packs/series) |

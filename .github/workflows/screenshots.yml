@@ -1,0 +1,29 @@
+name: screenshots
+
+# Regenere et commit automatiquement les captures d'ecran des vues
+# quand l'interface (ou le script de capture) change.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pitare/ui/**"
+      - "scripts/capture_screenshots.py"
+  workflow_dispatch:
+
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
+      - run: pip install PySide6 requests && pip install -e . --no-deps
+      - run: QT_QPA_PLATFORM=offscreen python3 scripts/capture_screenshots.py
+      - uses: stefanzweifel/git-auto-commit-action@v5
+        with:
+          commit_message: "docs: captures d'ecran auto-regénérées [skip ci]"
+          file_pattern: docs/screenshots/*.png
