@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 import os
 import platform
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -113,7 +114,7 @@ def download_release(
             tmp.write(chunk)
         tmp_path = Path(tmp.name)
     try:
-        os.replace(tmp_path, dest)
+        shutil.move(str(tmp_path), dest)
     finally:
         if tmp_path.exists():
             tmp_path.unlink()
