@@ -109,6 +109,34 @@ def _download_binary(asset: dict, dest: Path, session: requests.Session, timeout
             tmp_path.unlink()
 
 
+def download_release(
+    key: str,
+    dest_dir: Path,
+    session: requests.Session | None = None,
+    timeout: float = 60.0,
+) -> tuple[str, str]:
+    """Telecharge la derniere release pour la plateforme donnee.
+
+    Retourne (chemin du binaire installe, tag de la release).
+    Utilise aussi bien par l'updater au lancement que par les scripts de build.
+    """
+    sess = session or requests.Session()
+    release = latest_release(sess, timeout=timeout)
+    tag = release.get("tag_name", "")
+    if not tag:
+        raise UpdaterError("release sans tag")
+    asset = pick_asset(release.get("assets", []), key)
+    if asset is None:
+        raise UpdaterError(f"aucun asset pour la plateforme {key} dans {tag}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / binary_name()
+    log.info("telechargement d'Elementum %s (%s) depuis %s", tag, key, asset.get("name"))
+    _download_binary(asset, dest, sess, timeout)
+    if not sys.platform.startswith("win"):
+        dest.chmod(0o755)
+    return str(dest), tag
+
+
 def ensure_elementum(
     install_dir: Path,
     session: requests.Session | None = None,
@@ -133,16 +161,9 @@ def ensure_elementum(
         except OSError:
             pass
 
-    asset = pick_asset(release.get("assets", []), platform_key())
-    if asset is None:
-        raise UpdaterError(f"aucun asset pour la plateforme {platform_key()} dans {tag}")
-
-    log.info("installation/mise a jour d'Elementum %s depuis %s", tag, asset.get("name"))
-    _download_binary(asset, binary, sess, timeout)
-    if not sys.platform.startswith("win"):
-        binary.chmod(0o755)
+    path, tag = download_release(platform_key(), install_dir, sess, timeout)
     stamp.write_text(tag, encoding="utf-8")
-    return str(binary)
+    return path
 
 
 def read_installed_version(install_dir: Path) -> str | None:

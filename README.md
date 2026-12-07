@@ -69,11 +69,25 @@ Fichier JSON selon la plateforme (`~/.config/pitare/settings.json` sous Linux,
 chemin du cache torrents, chemin du lecteur externe, langue des sous-titres, compte
 OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
-## Packaging
+## Packaging (un seul fichier installable)
 
-- Linux x86_64 / Raspberry Pi 5 : `scripts/build_appimage.sh` (AppImage via PyInstaller)
-- Debian/Ubuntu : `scripts/build_deb.sh`
-- Windows x64 : `scripts/build_windows.bat`
+Les paquets embarquent **Pitare + le binaire Elementum** de la bonne architecture :
+aucune installation manuelle du daemon, et aucun telechargement au premier
+lancement si la machine est hors ligne (le binaire embarque sert alors de repli ;
+en ligne, la mise a jour auto vers la derniere release reste active).
+
+- **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
+  `pitare_0.1.0_<arch>.deb`. Installation : `sudo dpkg -i pitare_0.1.0_arm64.deb`
+  (`mpv` est tire automatiquement via la dependance `apt` declaree, ou
+  `sudo apt install -f` si besoin). Lancement : `pitare` ou l'entree de bureau.
+- **Windows x64** : `scripts/build_windows.bat` produit `pitare-windows-x64.zip`
+  contenant un `pitare.exe` autonome (Pitare + Elementum + mpv embarques si
+  `build\mpv.exe` est fourni, sinon mpv doit etre installe sur la cible).
+- **AppImage** (Linux x86_64 / RPi5) : `scripts/build_appimage.sh` produit le
+  binaire autonome dans `dist/` (mpv attendu sur le systeme).
+
+Pour embarquer manuellement le daemon dans un autre paquet :
+`python scripts/fetch_elementum.py --platform-key linux_arm64 --dest build/bin`.
 
 ## Tests
 
