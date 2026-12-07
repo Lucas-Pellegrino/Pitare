@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from importlib import resources
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -43,7 +44,7 @@ class ProvidersDialog(QDialog):
         self.legal_list = QListWidget()
         for provider in load_legal_providers():
             item = QListWidgetItem(f"{provider['name']} - {provider['description']}")
-            item.setCheckState(2 if provider.get("enabled", True) else 0)
+            item.setCheckState(Qt.CheckState.Checked if provider.get("enabled", True) else Qt.CheckState.Unchecked)
             self.legal_list.addItem(item)
         layout.addWidget(self.legal_list)
 
@@ -60,7 +61,7 @@ class ProvidersDialog(QDialog):
         add_btn.clicked.connect(self._on_add_custom)
         add_row.addWidget(self.custom_input, 1)
         add_row.addWidget(add_btn)
-        layout.addWidget(QHBoxLayout())  # espace
+        layout.addSpacing(8)
         layout.addLayout(add_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)

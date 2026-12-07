@@ -106,3 +106,7 @@ coherent avec Elementum : tout code derive du daemon Elementum reste GPL v3 avec
 sources publiees.
 
 <!-- CI: build-packages genere les paquets et la release sur les tags v* -->
+
+## Captures d\x27\xc3\xa9cran
+
+Voir [`docs/screenshots/`](docs/screenshots/) : fenetre principale, resultats de recherche, filtre qualite, providers, parametres.
