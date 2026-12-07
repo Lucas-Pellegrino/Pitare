@@ -5,7 +5,10 @@ cd /d "%~dp0.."
 pip install pyinstaller requests
 
 REM 1. Binaire Elementum embarque
-python scripts\fetch_elementum.py --platform-key windows_amd64 --dest build\bin
+python scripts\fetch_elementum.py --platform-key windows_amd64 --dest build\bin || exit /b 1
+if not exist build\bin\elementum.exe (
+  echo ECHEC: elementum.exe non telecharge & exit /b 1
+)
 
 REM 2. mpv embarque (build officiel mpv-x86_64, zip contenant mpv.exe + DLLs)
 if not exist build\mpv.exe (
@@ -27,6 +30,9 @@ if exist build\mpv.exe (
     --add-binary "build\bin\elementum.exe;." ^
     pitare\__main__.py
   echo "ATTENTION: mpv non embarque, installez mpv sur la cible ou fournissez build\mpv.exe"
+)
+if not exist dist\pitare.exe (
+  echo ECHEC: dist\pitare.exe introuvable & exit /b 1
 )
 powershell -Command "Compress-Archive -Path dist\pitare.exe -DestinationPath pitare-windows-x64.zip -Force"
 echo Exe autonome genere : dist\pitare.exe et pitare-windows-x64.zip

@@ -8,6 +8,8 @@ on:
 
 jobs:
   deb-amd64:
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -22,6 +24,8 @@ jobs:
           path: pitare_0.1.0_amd64.deb
 
   deb-arm64:
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     # Pas de runner arm64 public gratuit : on build le .deb arm64 dans un
     # conteneur linux/arm64 (QEMU) depuis un runner x64 standard.
     runs-on: ubuntu-24.04
@@ -34,6 +38,8 @@ jobs:
           path: pitare_0.1.0_arm64.deb
 
   exe-windows:
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4

@@ -58,10 +58,18 @@ def binary_url(key: str) -> str:
     return f"{RAW_BASE}/{PLATFORM_DIRS[key]}/{name}"
 
 
+def _github_headers() -> dict:
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
+
+
 def remote_version(session: requests.Session | None = None, timeout: float = 10.0) -> str:
     sess = session or requests.Session()
     try:
-        resp = sess.get(COMMITS_API, timeout=timeout, headers={"Accept": "application/vnd.github+json"})
+        resp = sess.get(COMMITS_API, timeout=timeout, headers=_github_headers())
     except requests.RequestException as exc:
         raise UpdaterError(f"impossible de contacter l'API GitHub: {exc}") from exc
     if resp.status_code >= 400:
@@ -84,7 +92,10 @@ def download_release(
     Utilise par l'updater au lancement et par les scripts de build.
     """
     sess = session or requests.Session()
-    version = remote_version(sess, timeout=min(timeout, 30.0))
+    try:
+        version = remote_version(sess, timeout=min(timeout, 30.0))
+    except UpdaterError:
+        version = "unknown"
     url = binary_url(key)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / binary_name()
@@ -95,6 +106,8 @@ def download_release(
         raise UpdaterError(f"telechargement echoue: {exc}") from exc
     if resp.status_code >= 400:
         raise UpdaterError(f"telechargement: HTTP {resp.status_code}")
+    if version == "unknown":
+        version = resp.headers.get("Last-Modified", "unknown")
     with tempfile.NamedTemporaryFile(delete=False) as tmp:
         for chunk in resp.iter_content(chunk_size=1 << 20):
             tmp.write(chunk)
