@@ -132,6 +132,12 @@ def pump(app, n=20):
         app.processEvents()
 
 
+def wait_worker(worker, timeout=5000):
+    if worker is not None and worker.isRunning():
+        worker.wait(timeout)
+    QApplication.instance().processEvents()
+
+
 def main() -> int:
     server = HTTPServer(("127.0.0.1", 7070), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -151,14 +157,19 @@ def main() -> int:
 
     window.search_tab.search_input.setText("Big Buck Bunny")
     window.search_tab._on_search()
+    wait_worker(window.search_tab._worker)
     pump(app)
     window.grab().save(str(OUT / "02-search-results.png"))
 
-    # 03: fiche ouverte dans le panneau de droite (film -> streams)
-    if window.search_tab.table.rowCount():
-        window.search_tab._on_cell_changed(0)
+    # 03: fiche ouverte plein ecran (film -> streams)
+    if window.search_tab.grid.count():
+        window.search_tab.grid.setCurrentRow(0)
+        window.search_tab._on_open()
+        wait_worker(window.detail_page._worker, 8000)
         pump(app, 60)
     window.grab().save(str(OUT / "03-search-detail.png"))
+    window._on_detail_back()
+    pump(app)
 
     d = ProvidersDialog(settings)
     d.show()
@@ -178,15 +189,19 @@ def main() -> int:
     app.setStyleSheet(stylesheet("dark"))
 
     window.sidebar.set_current(1)
+    wait_worker(window.catalogue._worker)
     pump(app, 120)
     window.grab().save(str(OUT / "07-catalogue.png"))
 
-    # 07b: catalogue, fiche serie -> saisons dans le panneau droit
+    # 07b: catalogue, fiche serie -> saisons plein ecran
     from pitare.daemon.client import TorrentResult
     show = TorrentResult(title="Serie demo", uri="", media_type="show", extra={"tmdb_id": 1})
-    window.catalogue.panel.show_media(show)
+    window._show_detail(show)
+    wait_worker(window.detail_page._worker, 8000)
     pump(app, 60)
     window.grab().save(str(OUT / "07b-catalogue-seasons.png"))
+    window._on_detail_back()
+    pump(app)
 
     d = EpisodeDialog("Ma serie S01", video_files(FILES))
     d.show()
