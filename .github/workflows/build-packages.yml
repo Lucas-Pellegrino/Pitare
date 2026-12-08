@@ -20,8 +20,8 @@ jobs:
       - run: bash scripts/build_deb.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_0.1.0_amd64.deb
-          path: pitare_0.1.0_amd64.deb
+          name: pitare_0.2.0_amd64.deb
+          path: pitare_0.2.0_amd64.deb
 
   deb-arm64:
     env:
@@ -35,8 +35,8 @@ jobs:
       - run: bash scripts/build_deb_arm64.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_0.1.0_arm64.deb
-          path: pitare_0.1.0_arm64.deb
+          name: pitare_0.2.0_arm64.deb
+          path: pitare_0.2.0_arm64.deb
 
   exe-windows:
     env:

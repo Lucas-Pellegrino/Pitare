@@ -1,5 +1,7 @@
 # Pitare
 
+Version 0.2.0 — UI v3 (sidebar, listes pro, catalogue filtres/tri/pagination/fiche), lecteur mpv + fallback VLC, Burst auto.
+
 Client desktop **natif** de recherche et lecture de torrents, base sur le daemon
 [Elementum](https://github.com/elgatito/elementum) (GPL v3). Aucune web app, aucun
 navigateur, aucun Electron : l'interface Qt consomme l'API JSON **locale** du daemon
