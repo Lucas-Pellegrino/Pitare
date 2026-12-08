@@ -55,7 +55,10 @@ jobs:
           path: pitare-windows-x64.zip
 
   release:
-    needs: [deb-amd64, deb-arm64, exe-windows]
+    # Phase Windows prioritaire : la release ne publie QUE le zip Windows.
+    # Les jobs deb continuent de tourner (le code reste valide et teste en CI)
+    # mais ne bloquent pas la release et leurs artefacts ne sont pas publies.
+    needs: [exe-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -64,9 +67,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          pattern: pitare*
+          pattern: pitare-windows-x64.zip
           merge-multiple: true
       - name: Publish GitHub release with packages
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/pitare*
+          files: artifacts/pitare-windows-x64.zip
