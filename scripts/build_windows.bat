@@ -26,12 +26,12 @@ if exist build\mpv.exe (
     --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
     --add-binary "build\bin\elementum.exe;." ^
     --add-binary "build\mpv.exe;." ^
-    pitare\__main__.py
+    main.py
 ) else (
   pyinstaller --onefile --windowed --name pitare ^
     --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
     --add-binary "build\bin\elementum.exe;." ^
-    pitare\__main__.py
+    main.py
   echo "ATTENTION: mpv non embarque, installez mpv sur la cible ou fournissez build\mpv.exe"
 )
 if not exist dist\pitare.exe (

@@ -3,32 +3,47 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import traceback
+from pathlib import Path
 
 
-def _write_crash_log() -> str:
-    from .config import default_config_dir
+def _write_crash_log(text: str) -> str:
+    """Ecrit la traceback dans le premier emplacement accessible, retourne son chemin."""
+    candidates: list[Path] = []
+    try:
+        from pitare.config import default_config_dir
 
-    log_path = default_config_dir() / "pitare-crash.log"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("a", encoding="utf-8") as fh:
-        fh.write(traceback.format_exc())
-        fh.write("\n")
-    return str(log_path)
+        candidates.append(default_config_dir() / "pitare-crash.log")
+    except Exception:
+        pass
+    try:
+        candidates.append(Path(sys.executable).parent / "pitare-crash.log")
+    except Exception:
+        pass
+    candidates.append(Path(tempfile.gettempdir()) / "pitare-crash.log")
+    for log_path in candidates:
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(text)
+                fh.write("\n")
+            return str(log_path)
+        except Exception:
+            continue
+    return "?"
 
 
 def main() -> int:
     try:
-        from .app import main as app_main
+        from pitare.app import main as app_main
 
         return app_main()
     except SystemExit:
         raise
     except BaseException:
-        try:
-            log_path = _write_crash_log()
-        except Exception:
-            log_path = "?"
+        text = traceback.format_exc()
+        log_path = _write_crash_log(text)
         try:
             from PySide6.QtWidgets import QApplication, QMessageBox
 
@@ -36,8 +51,8 @@ def main() -> int:
             QMessageBox.critical(
                 None,
                 "Pitare - erreur au lancement",
-                "Pitare a rencontre une erreur et va se fermer.\n"
-                f"Le detail est journalise dans :\n{log_path}",
+                "Pitare a rencontre une erreur et va se fermer.\n\n"
+                f"{text}\nJournal : {log_path}",
             )
         except Exception:
             pass

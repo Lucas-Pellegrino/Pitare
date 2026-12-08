@@ -1,3 +1,5 @@
 import sys
-from pitare.app import main
+
+from pitare.__main__ import main
+
 sys.exit(main())

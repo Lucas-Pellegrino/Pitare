@@ -18,7 +18,7 @@ python scripts/fetch_elementum.py --platform-key "${KEY}" --dest build/bin
 pyinstaller --onefile --name pitare \
     --add-data "pitare/providers/legal_providers.json:pitare/providers" \
     --add-binary "build/bin/elementum:." \
-    pitare/__main__.py
+    main.py
 
 # Etape AppImageKit (appimagetool) a executer sur la cible si disponible :
 #   appimagetool dist/pitare Pitare-${ARCH}.AppImage
