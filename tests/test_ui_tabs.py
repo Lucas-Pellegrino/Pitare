@@ -33,7 +33,7 @@ class FakeSession:
     def __init__(self, routes):
         self.routes = routes
 
-    def request(self, method, url, params=None, json=None, timeout=None):
+    def request(self, method, url, params=None, json=None, timeout=None, stream=False):
         routes = self.routes
 
         class Resp:

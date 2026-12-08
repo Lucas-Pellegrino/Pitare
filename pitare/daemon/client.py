@@ -7,6 +7,7 @@ elgatito/elementum) : /api/system/info, /api/search (TMDB), /api/movies/{id}/str
 
 from __future__ import annotations
 
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -230,14 +231,44 @@ class ElementumClient:
                 items += [i for i in page if isinstance(i, dict)]
         return [self._media_to_result(i) for i in items]
 
-    def search_torrents(self, query: str) -> list[TorrentResult]:
+    def search_torrents(self, query: str, progress_cb=None) -> list[TorrentResult]:
         """Recherche brute (texte libre) sur les providers de torrents du daemon.
 
         Endpoint ajoute par le patch Pitare (patches/elementum/) :
-        GET /api/search/torrents?query=... — absent du daemon tant que la CI
-        n'a pas reconstruit l'artefact elementum-windows-x64.
+        GET /api/search/torrents?query=...
+
+        Daemon patche : reponse NDJSON streamee — lignes {"type":"progress",
+        "done", "total", "waiting"} suivies de {"type":"results","streams":[...]} ;
+        progress_cb(done, total, waiting) est appele a chaque etape.
+        Daemon non patche (reponse JSON classique) : repli sans progression.
         """
-        data = self._get("api/search/torrents", params={"query": query}, timeout=180.0)
+        try:
+            resp = self._session.request(
+                "GET", self._url("api/search/torrents"), params={"query": query},
+                timeout=180.0, stream=True,
+            )
+        except requests.RequestException as exc:
+            raise DaemonError(f"daemon injoignable sur {self.base_url}: {exc}") from exc
+        if resp.status_code >= 400:
+            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /api/search/torrents")
+        content_type = (getattr(resp, "headers", {}) or {}).get("Content-Type", "")
+        if "x-ndjson" in content_type:
+            items: list = []
+            for line in resp.iter_lines(decode_unicode=True):
+                if not line:
+                    continue
+                try:
+                    evt = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(evt, dict):
+                    continue
+                if evt.get("type") == "progress" and progress_cb is not None:
+                    progress_cb(int(evt.get("done") or 0), int(evt.get("total") or 1), list(evt.get("waiting") or []))
+                elif evt.get("type") == "results":
+                    items = evt.get("streams") or []
+            return [self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)]
+        data = resp.json()
         items = data if isinstance(data, list) else data.get("streams", data.get("items", []))
         return [self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)]
 

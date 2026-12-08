@@ -19,7 +19,7 @@ class FakeSession:
         self.handler = handler
         self.calls = []
 
-    def request(self, method, url, params=None, json=None, timeout=None):
+    def request(self, method, url, params=None, json=None, timeout=None, stream=False):
         self.calls.append((method, url, params, json))
         return self.handler(method, url, params=params, payload=json)
 
@@ -421,3 +421,33 @@ def test_play_without_tmdb_id_sends_fake_xxhash_id():
     client_with(handler).play(uri, 0, "movie", info_hash="a" * 40)
     assert sent["tmdb_id"] == (_xxh64(uri.encode()) or 1)
     assert sent["tmdb_id"] >= 1
+
+
+def test_search_torrents_ndjson_streams_progress():
+    """Daemon patche : reponse NDJSON, progress_cb appele a chaque ligne, results final."""
+    lines = [
+        '{"type":"progress","done":1,"total":3,"waiting":["YTS","1337x"]}',
+        '{"type":"progress","done":2,"total":3,"waiting":["YTS"]}',
+        '{"type":"results","streams":[{"uri":"magnet:?xt=urn:btih:' + 'c'*40 + '","name":"Sintel.1080p","resolution":"1080p","info_hash":"' + 'c'*40 + '"}]}',
+    ]
+
+    class StreamResp:
+        status_code = 200
+        headers = {"Content-Type": "application/x-ndjson"}
+
+        def iter_lines(self, decode_unicode=False):
+            return iter(lines)
+
+    class StreamSession:
+        def request(self, method, url, params=None, json=None, timeout=None, stream=False):
+            assert url.endswith("/api/search/torrents")
+            assert stream is True
+            return StreamResp()
+
+    events = []
+    client = ElementumClient(session=StreamSession())
+    results = client.search_torrents("sintel", progress_cb=lambda d, t, w: events.append((d, t, list(w))))
+    assert events == [(1, 3, ["YTS", "1337x"]), (2, 3, ["YTS"])]
+    assert len(results) == 1
+    assert results[0].title == "Sintel.1080p"
+    assert results[0].uri.startswith("magnet:?xt=urn:btih:cccc")

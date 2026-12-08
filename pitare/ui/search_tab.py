@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QProgressBar,
     QPushButton,
     QStackedWidget,
     QTableWidget,
@@ -44,6 +45,7 @@ class _SearchWorker(QThread):
 
     done = Signal(list)
     failed = Signal(str)
+    progress = Signal(int, int, list)  # done, total, waiting (recherche brute NDJSON)
 
     def __init__(self, fn) -> None:
         super().__init__()
@@ -105,6 +107,11 @@ class SearchTab(QWidget):
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("searchProgress")
+        self.progress_bar.setFixedWidth(220)
+        self.progress_bar.setVisible(False)
+        bar.addWidget(self.progress_bar)
         rlayout.addLayout(bar)
 
         self.raw_warning = QLabel(tr("search.raw.warning"))
@@ -215,18 +222,32 @@ class SearchTab(QWidget):
         if not query or self._worker is not None and self._worker.isRunning():
             return
         if self.raw_mode:
-            fn = lambda: self.client.search_torrents(query)
+            def fn(progress_cb=lambda *a: None):
+                return self.client.search_torrents(query, progress_cb=progress_cb)
         else:
             media_type = self.type_filter.currentText()
             fn = lambda: self.client.search(query, None if media_type == "Tous les types" else media_type)
         self.page = 0
         self._sort_col = -1
         self._set_loading(True, tr("search.running"))
-        worker = _SearchWorker(fn)
+        worker = _SearchWorker(lambda: fn(progress_cb=self._emit_progress) if self.raw_mode else fn())
         worker.done.connect(self._on_search_done)
         worker.failed.connect(self._on_search_failed)
+        worker.progress.connect(self._on_progress)
         self._worker = worker
         worker.start()
+
+    def _emit_progress(self, done: int, total: int, waiting: list) -> None:
+        w = self._worker
+        if w is not None:
+            w.progress.emit(done, total, waiting)
+
+    def _on_progress(self, done: int, total: int, waiting: list) -> None:
+        if not self._loading:
+            return
+        self.progress_bar.setRange(0, max(1, total))
+        self.progress_bar.setValue(done)
+        self.count_label.setText(tr("search.progress").format(done=done, total=total, n=len(waiting)))
 
     def _set_loading(self, loading: bool, message: str = "") -> None:
         self._loading = loading
@@ -235,6 +256,10 @@ class SearchTab(QWidget):
         self.results_stack.setVisible(not loading and bool(self.results))
         self.count_label.setText(message if loading else tr("search.count").format(n=len(self.results)))
         self.search_input.setEnabled(not loading)
+        self.progress_bar.setVisible(loading)
+        if loading:
+            # TMDB : pas d'evenements de progression -> barre indeterminee (busy)
+            self.progress_bar.setRange(0, 0 if not self.raw_mode else 100)
 
     def _on_search_done(self, results: list) -> None:
         self._worker = None

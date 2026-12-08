@@ -45,6 +45,7 @@ STRINGS = {
         "catalog.count": "{n} titres",
         "search.empty_results": "Aucun resultat.",
         "search.running": "Recherche en cours...",
+        "search.progress": "Recherche : {done}/{total} providers ({n} en attente)",
         "search.count": "{n} resultat(s)",
     },
     "en": {
@@ -91,6 +92,7 @@ STRINGS = {
         "catalog.count": "{n} titles",
         "search.empty_results": "No results.",
         "search.running": "Searching...",
+        "search.progress": "Searching: {done}/{total} providers ({n} waiting)",
         "search.count": "{n} result(s)",
     },
 }

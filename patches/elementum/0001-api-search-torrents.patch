@@ -1,23 +1,35 @@
 diff --git a/api/json/search_torrents.go b/api/json/search_torrents.go
 new file mode 100644
-index 0000000..12fdda1
+index 0000000..5cc9d22
 --- /dev/null
 +++ b/api/json/search_torrents.go
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,83 @@
 +package jsonapi
 +
 +import (
++	"context"
++	"encoding/json"
 +	"net/http"
 +	"strconv"
++	"strings"
 +
 +	"github.com/cespare/xxhash/v2"
 +	"github.com/gin-gonic/gin"
 +
++	"github.com/elgatito/elementum/bittorrent"
++	"github.com/elgatito/elementum/config"
 +	"github.com/elgatito/elementum/providers"
++	"github.com/elgatito/elementum/providers/burst"
 +	"github.com/elgatito/elementum/xbmc"
 +)
 +
-+// SearchTorrents recherche brute (texte libre) sur les providers configures.
++// SearchTorrents recherche brute (texte libre) sur les providers configures (Burst),
++// et streame la progression en NDJSON :
++//
++//	{"type":"progress","done":2,"total":8,"waiting":["YTS","1337x"]}
++//	{"type":"results","streams":[...]}
++//
++// Le client peut aussi parler a un daemon non patche : reponse JSON classique (liste).
 +// Mise en cache sous la cle xxhash(query), comme la route Kodi /search.
 +func (Server) SearchTorrents(c *gin.Context) {
 +	query := c.Query("query")
@@ -35,16 +47,45 @@ index 0000000..12fdda1
 +		fail(c, providersUnavailable)
 +		return
 +	}
-+	searchers := providers.GetSearchers(host, providers.CallbackHost(c, host))
-+	if len(searchers) == 0 {
-+		fail(c, providersUnavailable)
-+		return
++
++	c.Header("Content-Type", "application/x-ndjson")
++	c.Header("Cache-Control", "no-cache")
++	w := c.Writer
++	flusher, _ := w.(http.Flusher)
++	writeLine := func(v any) {
++		b, err := json.Marshal(v)
++		if err != nil {
++			return
++		}
++		w.Write(b)
++		w.Write([]byte("\n"))
++		if flusher != nil {
++			flusher.Flush()
++		}
 +	}
-+	torrents := providers.Search(host, searchers, query)
++
++	q := burst.Query{Method: "general", Title: query, Titles: map[string]string{"source": query, "original": query}}
++	q.Language = strings.ToLower(strings.SplitN(config.Get().Language, "-", 2)[0])
++	ctx, cancel := context.WithTimeout(context.Background(), providers.SearchTimeout())
++	defer cancel()
++	results := burst.Search(ctx, providers.ProvidersDir(), q, func(done, total int, waiting []string) {
++		writeLine(map[string]any{"type": "progress", "done": done, "total": total, "waiting": waiting})
++	})
++
++	// Conversion identique a builtinSearcher.search : JSON Burst -> TorrentFile.
++	torrents := make([]*bittorrent.TorrentFile, 0)
++	if b, err := json.Marshal(results); err != nil {
++		log.Errorf("Failed to encode built-in results: %s", err)
++	} else if err := json.Unmarshal(b, &torrents); err != nil {
++		log.Errorf("Failed to decode built-in results: %s", err)
++	}
++	for _, t := range torrents {
++		t.Icon = config.KodiPath(t.Icon)
++	}
 +	if err := providers.SetCachedTorrents(key, torrents); err != nil {
 +		log.Warningf("Caching raw search for %q: %v", query, err)
 +	}
-+	c.JSON(http.StatusOK, toStreams(torrents))
++	writeLine(map[string]any{"type": "results", "streams": toStreams(torrents)})
 +}
 diff --git a/api/json/server.go b/api/json/server.go
 index d6d338f..43d0cbd 100644
