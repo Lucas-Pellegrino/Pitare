@@ -40,7 +40,11 @@ RAW_SORT_KEYS = {0: ("title", False), 1: ("quality", False), 2: ("size", True), 
 
 
 class _SearchWorker(QThread):
-    """Recherche dans un thread : les providers mettent ~30 s, l'UI ne doit pas geler."""
+    """Recherche dans un thread : les providers mettent ~30 s, l'UI ne doit pas geler.
+
+    Annulation cooperative : poser `cancelled` -> le resultat est ignore a la fin
+    (jamais de terminate() : unsafe sur un thread bloque dans un appel HTTP).
+    """
 
     done = Signal(list)
     failed = Signal(str)
@@ -49,12 +53,17 @@ class _SearchWorker(QThread):
     def __init__(self, fn) -> None:
         super().__init__()
         self._fn = fn
+        self.cancelled = False
 
     def run(self) -> None:
         try:
-            self.done.emit(self._fn())
+            result = self._fn()
         except DaemonError as exc:
-            self.failed.emit(str(exc))
+            if not self.cancelled:
+                self.failed.emit(str(exc))
+            return
+        if not self.cancelled:
+            self.done.emit(result)
 
 
 class SearchTab(QWidget):
@@ -66,6 +75,7 @@ class SearchTab(QWidget):
         self.client = client
         self.results: list[TorrentResult] = []
         self._worker: _SearchWorker | None = None
+        self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
         self._loading = False
         self.page = 0
         self._sort_col = -1
@@ -243,14 +253,16 @@ class SearchTab(QWidget):
         """Annule la recherche en cours (worker termine proprement, signaux deconnectes)."""
         w = self._worker
         if w is not None and w.isRunning():
+            w.cancelled = True  # le resultat sera ignore quand le HTTP sera termine
             try:
                 w.done.disconnect(self._on_search_done)
                 w.failed.disconnect(self._on_search_failed)
                 w.progress.disconnect(self._on_progress)
             except (TypeError, RuntimeError):
                 pass
-            w.terminate()
-            w.wait(2000)
+            # on garde la reference jusqu'a la fin reelle du thread (jamais de terminate)
+            self._graveyard.append(w)
+            w.finished.connect(lambda w=w: self._graveyard.remove(w) if w in self._graveyard else None)
         self._worker = None
         self._set_loading(False)
         self.empty_label.setText(tr("search.cancelled"))

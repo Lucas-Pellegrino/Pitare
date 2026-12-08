@@ -381,7 +381,7 @@ def test_search_tab_cancel_stops_worker(app):
     orig = client.search
 
     def slow_search(query, media_type=None):
-        _time.sleep(5)
+        _time.sleep(1)
         return orig(query, media_type)
 
     client.search = slow_search
@@ -395,3 +395,26 @@ def test_search_tab_cancel_stops_worker(app):
     assert not tab._loading
     assert tab.empty_box.isVisibleTo(tab)
     assert tab.empty_label.text()  # message d'annulation
+
+
+def test_cancel_worker_thread_ends_cleanly(app):
+    """Le worker annule termine son thread (pas de QThread detruit vivant a la sortie)."""
+    import time as _time
+
+    from pitare.ui.search_tab import SearchTab
+
+    client = ElementumClient(session=FakeSession([("/api/search", {"items": []})]))
+
+    def slow_search(query, media_type=None):
+        _time.sleep(1)
+        return []
+
+    client.search = slow_search
+    tab = SearchTab(client)
+    tab.search_input.setText("lent")
+    tab._on_search()
+    tab._on_cancel()
+    deadline = _time.monotonic() + 5
+    while tab._graveyard and _time.monotonic() < deadline:
+        QTest.qWait(50)
+    assert tab._graveyard == []
