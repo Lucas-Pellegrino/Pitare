@@ -1,8 +1,10 @@
 name: build-packages
 
 on:
+  # Builds lourds (daemon cross-compile, exe Windows, deb arm64 sous QEMU) :
+  # uniquement sur les tags v* (release) ou en manuel, pour preserver le
+  # quota Actions. Le workflow screenshots reste sur les push main.
   push:
-    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
