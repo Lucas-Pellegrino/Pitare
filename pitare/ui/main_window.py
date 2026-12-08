@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -41,7 +41,7 @@ from .history_view import HistoryView
 from .mini_player import MiniPlayer
 from .sidebar import NavSidebar
 
-HEADERS = ["Titre", "Qualite", "Taille (Mo)", "Seeders", "Source"]
+HEADERS = ["", "Titre", "Qualite", "Taille (Mo)", "Seeders", "Source"]
 EPISODE_RE = re.compile(r"^(?P<base>.*?)\s*[Ss](?P<season>\d{1,2})[Ee](?P<episode>\d{1,3})\s*$")
 
 
@@ -133,17 +133,32 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(44)
         self.table.doubleClicked.connect(self._on_play_selected)
         self.table.currentCellChanged.connect(self._on_cell_changed)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_context_menu)
         slayout.addWidget(self.table, 1)
 
+        empty_box = QWidget()
+        empty_box.setObjectName("emptyBox")
+        empty_layout = QVBoxLayout(empty_box)
+        empty_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.setSpacing(8)
+        empty_icon = QLabel("\U0001F50D")
+        empty_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_icon.setStyleSheet("font-size: 44px;")
+        empty_layout.addWidget(empty_icon)
         self.empty_label = QLabel(tr("empty"))
-        self.empty_label.setObjectName("empty")
+        self.empty_label.setObjectName("emptyTitle")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        slayout.addWidget(self.empty_label)
+        empty_layout.addWidget(self.empty_label)
+        empty_hint = QLabel("Films, series, S01E02, ISO Linux...")
+        empty_hint.setObjectName("emptyHint")
+        empty_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addWidget(empty_hint)
+        slayout.addWidget(empty_box, 1)
+        self.empty_box = empty_box
         self.empty_label.setVisible(True)
         self.table.setVisible(False)
 
@@ -221,7 +236,7 @@ class MainWindow(QMainWindow):
             query = f"{episode.group('base')} S{int(episode.group('season')):02d}E{int(episode.group('episode')):02d}"
         self.statusBar().showMessage(f"Recherche de \u00ab {query} \u00bb...")
         self.empty_label.setText("Recherche en cours...")
-        self.empty_label.setVisible(True)
+        self.empty_box.setVisible(True)
         self.table.setVisible(False)
         media_type = self.type_filter.currentText()
         try:
@@ -240,20 +255,27 @@ class MainWindow(QMainWindow):
         self.table.setRowCount(0)
         for row, r in enumerate(items):
             self.table.insertRow(row)
+            from .thumbnails import placeholder_pixmap
+
+            thumb = QTableWidgetItem()
+            thumb.setIcon(placeholder_pixmap(r.title, QSize(56, 32)).toIcon() if False else __import__("PySide6.QtGui", fromlist=["QIcon"]).QIcon(placeholder_pixmap(r.title, QSize(56, 32))))
+            self.table.setItem(row, 0, thumb)
             for col, value in enumerate(
-                [r.title, r.quality, format_size(r.size), str(r.seeders), r.source]
+                [r.title, r.quality, format_size(r.size), str(r.seeders), r.source], start=1
             ):
                 item = QTableWidgetItem(value)
-                item.setToolTip(r.title if col == 0 else value)
-                if col in (2, 3):
+                item.setToolTip(r.title if col == 1 else value)
+                if col in (3, 4):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(0, 64)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setStretchLastSection(True)
         has = bool(items)
         self.table.setVisible(has)
-        self.empty_label.setVisible(not has)
+        self.empty_box.setVisible(not has)
         self.count_label.setText(f"{len(items)} / {len(self.results)}")
 
     def _visible_results(self) -> list[TorrentResult]:

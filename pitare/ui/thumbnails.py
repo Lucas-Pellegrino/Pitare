@@ -9,7 +9,7 @@ import requests
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 
-CARD_SIZE = QSize(260, 146)
+CARD_SIZE = QSize(200, 267)
 
 
 def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
@@ -90,3 +90,40 @@ class ThumbnailLoader(QObject):
             return
         self._pending.add(key)
         self._pool.start(_FetchTask(key, url, cache_file, self._signals))
+
+
+def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#6c8cff") -> QPixmap:
+    """Peint la carte complete : poster 2:3 + overlay degrade + titre + chip qualite."""
+    card = QPixmap(CARD_SIZE)
+    card.fill(Qt.GlobalColor.transparent)
+    p = QPainter(card)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    radius = 14
+    path_rect = card.rect().adjusted(0, 0, -1, -1)
+    from PySide6.QtGui import QPainterPath
+    path = QPainterPath()
+    path.addRoundedRect(path_rect, radius, radius)
+    p.setClipPath(path)
+    if poster.isNull():
+        poster = placeholder_pixmap(title, CARD_SIZE)
+    p.drawPixmap(card.rect(), poster.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
+    overlay = QLinearGradient(0, CARD_SIZE.height() * 0.45, 0, CARD_SIZE.height())
+    overlay.setColorAt(0.0, QColor(0, 0, 0, 0))
+    overlay.setColorAt(1.0, QColor(0, 0, 0, 215))
+    p.fillRect(card.rect(), overlay)
+    if quality:
+        chip_w = 12 + 8 * len(quality)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(accent))
+        p.drawRoundedRect(card.width() - chip_w - 10, 10, chip_w, 20, 10, 10)
+        p.setPen(QColor(255, 255, 255))
+        p.setFont(QFont("DejaVu Sans", 9, QFont.Weight.Bold))
+        p.drawText(card.width() - chip_w - 10, 10, chip_w, 20, Qt.AlignmentFlag.AlignCenter, quality)
+    p.setPen(QColor(255, 255, 255))
+    p.setFont(QFont("DejaVu Sans", 10, QFont.Weight.Bold))
+    metrics = p.fontMetrics()
+    title_elided = metrics.elidedText(title, Qt.TextElideMode.ElideRight, CARD_SIZE.width() - 20)
+    p.drawText(10, CARD_SIZE.height() - 12 - metrics.height(), CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
+    p.end()
+    return card

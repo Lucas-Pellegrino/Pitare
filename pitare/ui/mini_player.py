@@ -28,7 +28,7 @@ class MiniPlayer(QWidget):
         self.setVisible(False)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setContentsMargins(16, 10, 16, 10)
         layout.setSpacing(10)
 
         self.title_label = QLabel("")

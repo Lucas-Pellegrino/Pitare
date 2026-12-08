@@ -26,6 +26,7 @@ class DetailsPanel(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
+        self._chips = []
         self.setObjectName("detailsPanel")
         self.setMinimumWidth(280)
         self.setMaximumWidth(340)
@@ -38,7 +39,7 @@ class DetailsPanel(QWidget):
 
         self.poster = QLabel()
         self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.poster.setFixedHeight(230)
+        self.poster.setFixedHeight(300)
         layout.addWidget(self.poster)
 
         self.title_label = QLabel("")
@@ -46,14 +47,17 @@ class DetailsPanel(QWidget):
         self.title_label.setWordWrap(True)
         layout.addWidget(self.title_label)
 
+        self.chips_row = QHBoxLayout()
+        self.chips_row.setSpacing(6)
+        layout.addLayout(self.chips_row)
         self.meta_label = QLabel("")
         self.meta_label.setObjectName("subtitle")
         self.meta_label.setWordWrap(True)
         layout.addWidget(self.meta_label)
-
-        self.badges = QLabel("")
-        self.badges.setObjectName("subtitle")
-        layout.addWidget(self.badges)
+        self.synopsis = QLabel("")
+        self.synopsis.setObjectName("subtitle")
+        self.synopsis.setWordWrap(True)
+        layout.addWidget(self.synopsis)
 
         self.play_btn = QPushButton(tr("play"))
         self.play_btn.clicked.connect(lambda: self.result and self.play_clicked.emit(self.result))
@@ -88,13 +92,22 @@ class DetailsPanel(QWidget):
             self.clear()
             return
         self.title_label.setText(result.title)
-        meta = f"{result.quality} - {format_size(result.size)} - {result.seeders} seeders - {result.source}"
+        for chip in self._chips:
+            chip.deleteLater()
+        self._chips = []
+        for text in [result.quality or "?", format_size(result.size), f"{result.seeders} seeders", result.source]:
+            if not text:
+                continue
+            chip = QLabel(text)
+            chip.setObjectName("chip")
+            self.chips_row.addWidget(chip)
+            self._chips.append(chip)
+        meta = ""
         if progress > 0:
-            meta += f"\n{tr('resume')} : {progress * 100:.0f}%"
+            meta = f"{tr('resume')} : {progress * 100:.0f}%"
         self.meta_label.setText(meta)
-        color = next((c for q, c in QUALITY_COLORS.items() if q in result.quality.lower()), "#5b8def")
-        self.badges.setText(f'<span style="color:{color};font-weight:700">{result.quality or "?"}</span>')
-        self.poster.setPixmap(placeholder_pixmap(result.title).scaledToHeight(200, Qt.TransformationMode.SmoothTransformation))
+        self.synopsis.setText(f"{result.source} - torrent")
+        self.poster.setPixmap(placeholder_pixmap(result.title).scaledToHeight(300, Qt.TransformationMode.SmoothTransformation))
         self.fav_btn.setText(tr("favorite.remove") if is_favorite else tr("favorite.add"))
         self.placeholder.setVisible(False)
         self.play_btn.setEnabled(True)
@@ -106,7 +119,7 @@ class DetailsPanel(QWidget):
         self.result = None
         self.title_label.setText("")
         self.meta_label.setText("")
-        self.badges.setText("")
+        self.synopsis.setText("")
         self.poster.clear()
         self.placeholder.setVisible(True)
         self.play_btn.setEnabled(False)

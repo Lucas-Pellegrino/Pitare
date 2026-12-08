@@ -65,7 +65,7 @@ class CatalogueWidget(QWidget):
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
         self.grid.setIconSize(CARD_SIZE)
         self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.grid.setSpacing(14)
+        self.grid.setSpacing(16)
         self.grid.setMovement(QListWidget.Movement.Static)
         self.grid.setWordWrap(True)
         self.grid.doubleClicked.connect(self._on_play)
@@ -89,24 +89,29 @@ class CatalogueWidget(QWidget):
             return
         self.grid.clear()
         self.status_label.setText(f"{len(self.results)} resultat(s)")
+        from .thumbnails import compose_card, placeholder_pixmap
+
         for r in self.results:
             item = QListWidgetItem()
-            item.setText(f"{r.title}\n{r.quality} \u00b7 {r.seeders} seeders")
+            item.setText("")
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
             self.grid.addItem(item)
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
             url = r.extra.get("image") or r.extra.get("poster") or r.extra.get("cover")
             self.loader.request(r.uri or r.title, url, r.title)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
+        from .thumbnails import compose_card
+
         for i in range(self.grid.count()):
             item = self.grid.item(i)
             result = item.data(Qt.ItemDataRole.UserRole)
             item_key = result.uri or result.title
             if item_key == key:
-                item.setIcon(pix)
+                item.setIcon(compose_card(pix, result.title, result.quality))
 
     def _on_play(self) -> None:
         item = self.grid.currentItem()
