@@ -37,8 +37,10 @@ source de contenu pirate.
 
 ## Installation
 
-Prérequis : Python ≥ 3.10, `mpv`, et le binaire du daemon `elementum` disponible dans
-le `PATH` (ou indique dans les parametres).
+Prérequis : Python ≥ 3.10, et le binaire du daemon `elementum` disponible dans
+le `PATH` (ou indique dans les parametres). Sous Windows, si `mpv` n'est ni embarque
+dans le paquet ni dans le `PATH`, l'app telecharge automatiquement le mpv portable
+officiel dans `%APPDATA%\pitare\bin\mpv` (VLC reste le fallback).
 
 ```bash
 pip install -e .

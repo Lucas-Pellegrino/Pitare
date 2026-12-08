@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 import sys
 from pathlib import Path
 
@@ -71,6 +72,15 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
     bundled_mpv = bundled_resource("mpv.exe" if sys.platform.startswith("win") else "mpv")
     if bundled_mpv and player_path in ("", "mpv"):
         player_path = bundled_mpv
+    elif not shutil.which(player_path or "mpv"):
+        # Ni mpv embarque ni mpv dans le PATH : on installe mpv portable
+        # dans %APPDATA%\pitare\bin\mpv (Windows uniquement).
+        from .player import ensure_portable_mpv
+
+        portable = ensure_portable_mpv(Path(default_config_dir()) / "bin")
+        if portable:
+            player_path = portable
+            settings.player_path = portable
     player = make_player(settings.player_choice, player_path)
     window = MainWindow(settings, client, player)
     return qt_app, window, manager

@@ -13,6 +13,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
 
 class PlayerError(Exception):
@@ -221,6 +222,52 @@ def available_players() -> list[str]:
         if shutil.which(name):
             found.append(name)
     return found
+
+
+MPV_PORTABLE_URL = "https://github.com/mpv-player/mpv/releases/download/latest/mpv-x86_64.zip"
+
+
+def ensure_portable_mpv(install_dir: Path, session=None) -> str | None:
+    """Windows : installe mpv portable (zip officiel mpv-x86_64) dans install_dir/mpv.
+
+    Retourne le chemin de mpv.exe, ou None si la plateforme n'est pas Windows
+    ou si le telechargement echoue (l'app repli alors sur VLC / mpv du PATH).
+    """
+    if not sys.platform.startswith("win"):
+        return None
+    dest_dir = Path(install_dir) / "mpv"
+    exe = dest_dir / "mpv.exe"
+    if exe.exists():
+        return str(exe)
+    import zipfile
+
+    import requests
+
+    sess = session or requests.Session()
+    try:
+        resp = sess.get(MPV_PORTABLE_URL, stream=True, timeout=120)
+        if resp.status_code >= 400:
+            return None
+        import tempfile
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as tmp:
+            for chunk in resp.iter_content(chunk_size=1 << 20):
+                tmp.write(chunk)
+            zip_path = tmp.name
+        try:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(zip_path) as zf:
+                zf.extractall(dest_dir)
+        finally:
+            os.unlink(zip_path)
+    except Exception:
+        return None
+    # le zip contient mpv.exe a la racine
+    if exe.exists():
+        return str(exe)
+    for candidate in dest_dir.rglob("mpv.exe"):
+        return str(candidate)
+    return None
 
 
 def make_player(choice: str = "auto", player_path: str = "mpv") -> Player | VlcPlayer:
