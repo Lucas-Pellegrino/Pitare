@@ -63,6 +63,10 @@ class SearchTab(QWidget):
         search_btn = QPushButton(tr("search.button"))
         search_btn.clicked.connect(self._on_search)
         bar.addWidget(search_btn)
+        self.mode_filter = QComboBox()
+        self.mode_filter.addItems([tr("search.mode.tmdb"), tr("search.mode.providers")])
+        self.mode_filter.currentIndexChanged.connect(self._on_mode_changed)
+        bar.addWidget(self.mode_filter)
         self.type_filter = QComboBox()
         self.type_filter.addItems(["Tous les types", "film", "serie", "tv"])
         self.type_filter.currentIndexChanged.connect(self._on_search)
@@ -71,6 +75,12 @@ class SearchTab(QWidget):
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
         rlayout.addLayout(bar)
+
+        self.raw_warning = QLabel(tr("search.raw.warning"))
+        self.raw_warning.setObjectName("subtitle")
+        self.raw_warning.setWordWrap(True)
+        self.raw_warning.setVisible(False)
+        rlayout.addWidget(self.raw_warning)
 
         self.grid = QListWidget()
         self.grid.setObjectName("cardGrid")
@@ -117,19 +127,32 @@ class SearchTab(QWidget):
     def show_results(self) -> None:
         self.stack.setCurrentIndex(0)
 
+    @property
+    def raw_mode(self) -> bool:
+        return self.mode_filter.currentText() == tr("search.mode.providers")
+
+    def _on_mode_changed(self) -> None:
+        raw = self.raw_mode
+        self.type_filter.setEnabled(not raw)
+        self.raw_warning.setVisible(raw)
+        self._on_search()
+
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
         if not query:
             return
-        media_type = self.type_filter.currentText()
         self.status_text = tr("search.running")
         self.empty_label.setText(self.status_text)
         self.empty_box.setVisible(True)
         self.grid.setVisible(False)
         try:
-            self.results = self.client.search(
-                query, None if media_type == "Tous les types" else media_type
-            )
+            if self.raw_mode:
+                self.results = self.client.search_torrents(query)
+            else:
+                media_type = self.type_filter.currentText()
+                self.results = self.client.search(
+                    query, None if media_type == "Tous les types" else media_type
+                )
         except DaemonError as exc:
             self.results = []
             self.empty_label.setText(tr("catalog.error").format(exc=exc))
@@ -145,8 +168,11 @@ class SearchTab(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             self.grid.addItem(item)
-            year = r.extra.get("year") if isinstance(r.extra, dict) else None
-            chip = str(year) if year else (r.media_type or "")
+            if r.uri:  # torrent direct (recherche brute) : chip = qualite
+                chip = r.quality or ""
+            else:
+                year = r.extra.get("year") if isinstance(r.extra, dict) else None
+                chip = str(year) if year else (r.media_type or "")
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
@@ -164,8 +190,11 @@ class SearchTab(QWidget):
             item = self.grid.item(i)
             result = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(result, TorrentResult) and result.title == key:
-                year = result.extra.get("year") if isinstance(result.extra, dict) else None
-                chip = str(year) if year else (result.media_type or "")
+                if result.uri:
+                    chip = result.quality or ""
+                else:
+                    year = result.extra.get("year") if isinstance(result.extra, dict) else None
+                    chip = str(year) if year else (result.media_type or "")
                 item.setIcon(compose_card(pix, result.title, chip))
 
     def _on_open(self) -> None:
@@ -173,6 +202,10 @@ class SearchTab(QWidget):
         if item is None:
             return
         result = item.data(Qt.ItemDataRole.UserRole)
-        if isinstance(result, TorrentResult):
-            self.detail.show_media(result)
-            self.stack.setCurrentIndex(1)
+        if not isinstance(result, TorrentResult):
+            return
+        if result.uri:  # torrent direct (recherche brute) : lecture immediate
+            self.play_requested.emit(result)
+            return
+        self.detail.show_media(result)
+        self.stack.setCurrentIndex(1)

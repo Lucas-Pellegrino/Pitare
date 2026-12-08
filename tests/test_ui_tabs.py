@@ -236,3 +236,30 @@ def test_main_window_builds_with_tabs(app):
     window = MainWindow(load_settings(), client, Player("mpv"))
     assert window.stack.count() == 4  # Recherche, Catalogue, Telechargements, Historique
     assert window.stack.widget(0) is window.search_tab
+
+
+def test_search_tab_raw_mode_lists_torrents_and_plays(app):
+    from pitare.ui.search_tab import SearchTab
+
+    routes = [("/api/search/torrents", [{
+        "uri": "magnet:?xt=urn:btih:" + "c" * 40, "name": "Big.Buck.Bunny.1080p",
+        "resolution": "1080p", "size_bytes": 1_500_000_000, "seeds": 42,
+        "provider": "YTS", "info_hash": "c" * 40,
+    }])]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    tab.mode_filter.setCurrentText("Providers")  # mode brut
+    assert tab.raw_mode
+    assert tab.type_filter.isEnabled() is False
+    assert tab.raw_warning.isVisibleTo(tab) or tab.raw_warning.isVisible()
+    tab.search_input.setText("big buck bunny")
+    tab._on_search()
+    assert len(tab.results) == 1
+    assert tab.grid.count() == 1
+    assert tab.stack.currentIndex() == 0  # pas de page detail pour un torrent direct
+    played = []
+    tab.play_requested.connect(lambda r: played.append(r))
+    tab.grid.setCurrentRow(0)
+    tab._on_open()
+    assert len(played) == 1
+    assert played[0].uri.startswith("magnet:?xt=urn:btih:cccc")
