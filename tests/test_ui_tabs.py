@@ -465,3 +465,32 @@ def test_detail_seasons_rendered_as_rich_rows(app):
     item = page.list_area.item(0)
     assert item.sizeHint().height() == 64
     assert page.list_area.itemWidget(item) is not None  # ligne riche
+
+
+def test_detail_header_enriched_with_show_details(app):
+    """La fiche serie affiche chips (genres, saisons, statut) et le casting."""
+    routes = [
+        ("/api/shows/1399", {
+            "type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "rating": 8.5, "year": 2011,
+            "genres": ["Drama", "Fantastique"], "number_of_seasons": 8, "episode_runtime": 55,
+            "status": "Termin\u00E9e", "overview": "Winter is coming.",
+            "cast": [{"name": "Emilia Clarke"}, {"name": "Peter Dinklage"}],
+            "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 10}],
+        }),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    page = MediaDetailPage(client)
+    media = TorrentResult(title="Game of Thrones", uri="", media_type="show", extra={"tmdb_id": 1399})
+    page.show_media(media)
+    assert wait_view(page, "seasons")
+    chips = []
+    for i in range(page.chips_row.count()):
+        w = page.chips_row.itemAt(i).widget()
+        if w is not None:
+            chips.append(w.text())
+    assert any("Drama" in c for c in chips)
+    assert any("8 saisons" in c for c in chips)
+    assert any("Termin\u00E9e" in c for c in chips)
+    assert "\u2605 8.5" in chips
+    assert "Emilia Clarke" in page.cast_label.text()
+    assert page.overview_label.text() == "Winter is coming."

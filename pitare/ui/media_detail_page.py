@@ -125,10 +125,20 @@ class MediaDetailPage(QWidget):
         self.meta_label.setObjectName("subtitle")
         self.meta_label.setWordWrap(True)
         right.addWidget(self.meta_label)
+        # ligne de chips : note, annee, genres, saisons, duree, statut...
+        self.chips_widget = QWidget()
+        self.chips_row = QHBoxLayout(self.chips_widget)
+        self.chips_row.setContentsMargins(0, 0, 0, 0)
+        self.chips_row.setSpacing(6)
+        right.addWidget(self.chips_widget)
         self.overview_label = QLabel("")
         self.overview_label.setObjectName("body")
         self.overview_label.setWordWrap(True)
         right.addWidget(self.overview_label)
+        self.cast_label = QLabel("")
+        self.cast_label.setObjectName("subtitle")
+        self.cast_label.setWordWrap(True)
+        right.addWidget(self.cast_label)
         right.addStretch(1)
         info_row.addLayout(right, 1)
         self.content_layout.addLayout(info_row)
@@ -297,6 +307,45 @@ class MediaDetailPage(QWidget):
         self._view = view
         self._render()
 
+    def _populate_header(self, extra: dict) -> None:
+        """Remplit meta + chips + casting depuis les infos disponibles (extra recherche + fiche daemon)."""
+        meta_parts = [str(extra.get("year") or ""), str(extra.get("media_type") or extra.get("type") or "")]
+        rating = extra.get("rating")
+        if isinstance(rating, (int, float)):
+            meta_parts.append(f"\u2605 {rating:.1f}")
+        self.meta_label.setText(" \u00B7 ".join(p for p in meta_parts if p))
+        # chips
+        while self.chips_row.count():
+            w = self.chips_row.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        chips = []
+        if isinstance(rating, (int, float)):
+            chips.append(f"\u2605 {rating:.1f}")
+        if extra.get("year"):
+            chips.append(str(extra.get("year")))
+        for g in (extra.get("genres") or []):
+            chips.append(str(g))
+        if extra.get("number_of_seasons"):
+            chips.append(tr("detail.seasons_count").format(n=extra.get("number_of_seasons")))
+        if extra.get("episode_runtime"):
+            chips.append(tr("detail.min_per_ep").format(n=extra.get("episode_runtime")))
+        if extra.get("runtime"):
+            chips.append(tr("detail.minutes").format(n=extra.get("runtime")))
+        if extra.get("status"):
+            chips.append(str(extra.get("status")))
+        for text in chips:
+            c = QLabel(text)
+            c.setObjectName("chip")
+            self.chips_row.addWidget(c)
+        self.chips_row.addStretch(1)
+        # casting
+        cast = extra.get("cast") or []
+        names = [str(m.get("name") or "") for m in cast[:6] if isinstance(m, dict) and m.get("name")]
+        self.cast_label.setText((tr("detail.cast") + " " + ", ".join(names)) if names else "")
+        overview = extra.get("overview")
+        self.overview_label.setText(str(overview) if overview else "")
+
     def _breadcrumb(self) -> str:
         names = {"media": "", "seasons": tr("detail.seasons"), "episodes": tr("detail.episodes"), "streams": tr("panel.streams")}
         parts = []
@@ -336,20 +385,24 @@ class MediaDetailPage(QWidget):
         if name == "media":
             result = payload
             self.title_label.setText(result.title)
-            extra = result.extra if isinstance(result.extra, dict) else {}
-            meta_parts = [str(extra.get("year") or ""), str(result.media_type or "")]
-            rating = extra.get("rating")
-            if isinstance(rating, (int, float)):
-                meta_parts.append(f"\u2605 {rating:.1f}")
-            self.meta_label.setText(" \u00B7 ".join(p for p in meta_parts if p))
-            overview = extra.get("overview")
-            self.overview_label.setText(str(overview) if overview else "")
+            extra = dict(result.extra) if isinstance(result.extra, dict) else {}
+            extra.setdefault("media_type", result.media_type)
+            self._populate_header(extra)
             self.poster_label.setPixmap(placeholder_pixmap(result.title, CARD_SIZE))
         elif name == "seasons":
-            # le header garde les infos du média ; la liste n'affiche que les saisons
+            # le header garde les infos du média, enrichies avec la fiche daemon (genres, casting...)
             from .rows import RowWidget
 
             show = payload if isinstance(payload, dict) else {}
+            media = next((p for n, p in self._stack if n == "media"), None)
+            if isinstance(media, TorrentResult):
+                extra = dict(media.extra) if isinstance(media.extra, dict) else {}
+                for k in ("genres", "cast", "episode_runtime", "number_of_seasons",
+                          "number_of_episodes", "status", "rating", "year", "overview"):
+                    if show.get(k) not in (None, "", []):
+                        extra[k] = show.get(k)
+                extra.setdefault("media_type", media.media_type)
+                self._populate_header(extra)
             for season in show.get("seasons", []):
                 item = QListWidgetItem()
                 item.setSizeHint(QSize(0, 64))
