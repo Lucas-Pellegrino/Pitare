@@ -27,12 +27,14 @@ REM erreurs sont journalisees dans %APPDATA%\pitare\pitare-crash.log)
 if exist build\mpv.exe (
   pyinstaller --onefile --windowed --name pitare ^
     --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+    --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
     --add-binary "build\bin\elementum.exe;." ^
     --add-binary "build\mpv.exe;." ^
     main.py
 ) else (
   pyinstaller --onefile --windowed --name pitare ^
     --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+    --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
     --add-binary "build\bin\elementum.exe;." ^
     main.py
   echo "ATTENTION: mpv non embarque, installez mpv sur la cible ou fournissez build\mpv.exe"

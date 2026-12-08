@@ -17,6 +17,7 @@ python scripts/fetch_elementum.py --platform-key "${KEY}" --dest build/bin
 
 pyinstaller --onefile --name pitare \
     --add-data "pitare/providers/legal_providers.json:pitare/providers" \
+    --add-data "pitare/daemon/elementum_default_settings.json:pitare/daemon" \
     --add-binary "build/bin/elementum:." \
     main.py
 

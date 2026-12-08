@@ -45,11 +45,14 @@ class DaemonManager:
         import platform as _platform
 
         path = self.work_dir / "settings.json"
-        required = {"download_storage", "download_path", "torrents_path", "library_path"}
+        # Marqueur d'un fichier complet : les chemins requis + un setting qui
+        # n'existait que dans les defaults complets (sinon buffer_timeout=0 et
+        # la lecture echoue instantanement).
+        required = {"download_storage", "download_path", "torrents_path", "library_path", "buffer_timeout"}
         if path.exists():
             # Un fichier invalide (ex: genere par une ancienne version avec un
-            # Settings vide) fait paniquer le daemon : on le detecte et on le
-            # regenere proprement.
+            # Settings incomplet) fait paniquer ou mal fonctionner le daemon :
+            # on le detecte et on le regenere proprement.
             try:
                 existing = json.loads(path.read_text(encoding="utf-8"))
                 if existing.get("Version") == 1 and required <= set(existing.get("Settings") or {}):
@@ -64,6 +67,18 @@ class DaemonManager:
         os_name = "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
         for sub in ("downloads", "torrents", "library", "temp"):
             (self.work_dir / sub).mkdir(parents=True, exist_ok=True)
+        # Defaults complets du settings.xml officiel de l'addon (sinon le daemon
+        # logue "Setting 'buffer_timeout' not found" etc. et prend 0 : le
+        # buffering echoue instantanement). On remplace juste les chemins.
+        defaults_path = Path(__file__).resolve().parent / "elementum_default_settings.json"
+        settings = json.loads(defaults_path.read_text(encoding="utf-8"))
+        settings.update(
+            {
+                "download_path": str(self.work_dir / "downloads"),
+                "torrents_path": str(self.work_dir / "torrents"),
+                "library_path": str(self.work_dir / "library"),
+            }
+        )
         bundle = {
             "Version": 1,
             "Info": {
@@ -76,14 +91,7 @@ class DaemonManager:
                 "TempPath": str(self.work_dir / "temp"),
             },
             "Platform": {"OS": os_name, "Arch": _platform.machine()},
-            "Settings": {
-                # Requis : sans ces chemins le daemon panique au 1er
-                # chargement ("Cannot write to download location").
-                "download_storage": 1,
-                "download_path": str(self.work_dir / "downloads"),
-                "torrents_path": str(self.work_dir / "torrents"),
-                "library_path": str(self.work_dir / "library"),
-            },
+            "Settings": settings,
             "Language": "en",
             "Region": "US",
         }
