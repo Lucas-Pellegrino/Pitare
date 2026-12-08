@@ -7,6 +7,7 @@ elgatito/elementum) : /api/system/info, /api/search (TMDB), /api/movies/{id}/str
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,6 +18,32 @@ import requests
 
 class DaemonError(Exception):
     """Erreur de communication avec le daemon (absent, indisponible, reponse invalide)."""
+
+
+_BTIH_RE = re.compile(r"[0-9a-fA-F]{40}")
+
+
+def to_magnet_uri(uri: str, info_hash: str = "", title: str = "") -> str:
+    """Normalise une URI de stream en magnet:?xt=urn:btih:... (exige par POST /api/playback).
+
+    Burst renvoie selon les providers une page web (https://.../torrent/<hash>#...),
+    une URL de .torrent ou un magnet. Le daemon refuse tout ce qui n'est pas un
+    magnet ("uri is not a playable stream") : on reconstruit le magnet depuis le
+    hash btih (info_hash ou extrait de l'URI).
+    """
+    uri = (uri or "").strip()
+    if uri.startswith("magnet:"):
+        return uri
+    btih = ""
+    for candidate in (info_hash, uri):
+        m = _BTIH_RE.search(candidate or "")
+        if m:
+            btih = m.group(0).lower()
+            break
+    if not btih:
+        return uri
+    dn = f"&dn={quote(title)}" if title else ""
+    return f"magnet:?xt=urn:btih:{btih}{dn}"
 
 
 @dataclass
@@ -64,7 +91,17 @@ class ElementumClient:
         if resp.status_code == 204:
             return {}
         if resp.status_code >= 400:
-            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /{path}")
+            detail = ""
+            try:
+                body = resp.json()
+                err = body.get("error") if isinstance(body, dict) else None
+                if isinstance(err, dict):
+                    detail = f": {err.get('message')}"
+                elif err:
+                    detail = f": {err}"
+            except ValueError:
+                pass
+            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /{path}{detail}")
         try:
             return resp.json()
         except ValueError:
@@ -148,7 +185,7 @@ class ElementumClient:
         Retourne la session. Si state == 'choosing_file' et aucun file_index fourni,
         la session est retournee telle quelle (files dedans) pour choix par le client.
         """
-        payload: dict[str, Any] = {"uri": uri, "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
+        payload: dict[str, Any] = {"uri": to_magnet_uri(uri), "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
         if media_type == "episode":
             payload["season"] = int(season or 0)
             payload["episode"] = int(episode or 1)
@@ -162,6 +199,8 @@ class ElementumClient:
                 return session
             session = self._post("api/playback", payload)
         sid = session.get("id")
+        if session.get("state") == "ready" and session.get("stream_url"):
+            return session
         deadline = time.monotonic() + wait_seconds
         while time.monotonic() < deadline:
             session = self._get(f"api/playback/{sid}")
@@ -218,9 +257,15 @@ class ElementumClient:
 
     @staticmethod
     def _stream_to_result(stream: dict, tmdb_id: int, kind: str) -> TorrentResult:
+        title = str(stream.get("name") or stream.get("title") or "")
+        uri = to_magnet_uri(
+            str(stream.get("uri") or ""),
+            info_hash=str(stream.get("info_hash") or ""),
+            title=title,
+        )
         return TorrentResult(
-            title=str(stream.get("name") or stream.get("title") or ""),
-            uri=str(stream.get("uri") or ""),
+            title=title,
+            uri=uri,
             quality=str(stream.get("resolution") or ""),
             size=int(stream.get("size_bytes") or 0),
             seeders=int(stream.get("seeds") or 0),

@@ -101,6 +101,53 @@ def test_streams_movie():
     assert s.extra["tmdb_id"] == 603
 
 
+def test_streams_https_uri_is_normalized_to_magnet():
+    """Burst renvoie des pages web (https://.../torrent/<hash>#...) : /api/playback
+    exige un magnet, donc l'URI doit etre reconstruite depuis info_hash."""
+    from pitare.daemon.client import to_magnet_uri
+
+    assert to_magnet_uri("magnet:?xt=urn:btih:ABC") == "magnet:?xt=urn:btih:ABC"
+    assert to_magnet_uri(
+        "https://bitsearch.to/torrent/A779FA758F2229586EEBC2E5960EB32FE5659596#torrent-comments|User-Agent=x",
+        info_hash="/torrent/a779fa758f2229586eebc2e5960eb32fe5659596#torrent-comments",
+        title="Sintel",
+    ) == "magnet:?xt=urn:btih:a779fa758f2229586eebc2e5960eb32fe5659596&dn=Sintel"
+    # sans hash btih valide (40 hexa), on ne peut pas reconstruire de magnet
+    assert to_magnet_uri("https://example.com/page", info_hash="/torrent/666da89bcf6b5b0715b6f41f") == "https://example.com/page"
+
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/movies/45745/streams")
+        return make_response([
+            {"uri": "https://yts.pw/torrent/download/A779FA758F2229586EEBC2E5960EB32FE5659596",
+             "name": "Sintel 720p", "info_hash": "A779FA758F2229586EEBC2E5960EB32FE5659596"},
+        ])
+
+    streams = client_with(handler).streams(45745, "movie")
+    assert streams[0].uri == "magnet:?xt=urn:btih:a779fa758f2229586eebc2e5960eb32fe5659596&dn=Sintel%20720p"
+
+
+def test_play_normalizes_non_magnet_uri():
+    seen = []
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST" and url.endswith("/api/playback"):
+            seen.append(payload["uri"])
+            return make_response({"id": "s9", "state": "ready",
+                                  "stream_url": "http://127.0.0.1:65220/api/stream/s9/0?sig=x"}, status=201)
+        raise AssertionError(url)
+
+    import pitare.daemon.client as client_mod
+    orig_sleep = client_mod.time.sleep
+    client_mod.time.sleep = lambda s: None
+    try:
+        session = client_with(handler).play(
+            "https://bitsearch.to/torrent/A779FA758F2229586EEBC2E5960EB32FE5659596#torrent-comments", 45745, "movie", wait_seconds=1)
+    finally:
+        client_mod.time.sleep = orig_sleep
+    assert seen == ["magnet:?xt=urn:btih:a779fa758f2229586eebc2e5960eb32fe5659596"]
+    assert session["state"] == "ready"
+
+
 def test_streams_episode_requires_season_episode():
     c = client_with(lambda *a, **k: make_response([]))
     with pytest.raises(DaemonError):
