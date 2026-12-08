@@ -139,6 +139,51 @@ def test_search_tab_search_then_media_opens_panel(app):
     assert len(tab.panel.streams) == 1
 
 
+def test_catalogue_lists_grid_and_drill_down(app):
+    from pitare.ui.catalogue import CatalogueWidget
+
+    routes = [
+        ("/api/movies/lists/popular", {"items": [
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
+        ]}),
+        matrix_streams_route(),
+        ("/api/shows/1399", {
+            "type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
+            "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 10}],
+        }),
+        ("/api/shows/1399/seasons/1", {
+            "season_number": 1, "name": "Season 1",
+            "episodes": [{"tmdb_id": 62085, "season_number": 1, "episode_number": 1, "name": "Winter Is Coming"}],
+        }),
+        ("/api/shows/1399/seasons/1/episodes/1/streams", [{
+            "uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "GoT.S01E01.1080p",
+            "resolution": "1080p", "info_hash": "b" * 40,
+        }]),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = CatalogueWidget(client)
+    assert len(tab.all_results) == 1
+    assert tab.grid.count() == 1
+    tab._on_open() if tab.grid.currentItem() else None
+    tab.grid.setCurrentRow(0)
+    tab._on_open()
+    assert wait_view(tab.panel, "streams")  # film -> streams directement
+    # maintenant une serie : on recharge la liste shows
+    routes.insert(0, ("/api/shows/lists/popular", {"items": [
+        {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011},
+    ]}))
+    tab.list_filter.setCurrentIndex(4)  # Series populaires
+    assert tab.grid.count() == 1
+    tab.grid.setCurrentRow(0)
+    tab._on_open()
+    assert wait_view(tab.panel, "seasons")
+    tab.panel.open_season(1)
+    assert wait_view(tab.panel, "episodes")
+    tab.panel.open_episode(1, 1)
+    assert wait_view(tab.panel, "streams")
+    assert len(tab.panel.streams) == 1
+
+
 def test_main_window_builds_with_tabs(app):
     from pitare.config import load_settings
     from pitare.player import Player
@@ -147,6 +192,7 @@ def test_main_window_builds_with_tabs(app):
     client = ElementumClient(session=FakeSession([
         ("/api/system/info", {"version": "stub"}),
         ("/api/search", {"items": []}),
+        ("/api/movies/lists/popular", {"items": []}),
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))
     assert window.stack.count() == 4  # Recherche, Catalogue, Telechargements, Historique

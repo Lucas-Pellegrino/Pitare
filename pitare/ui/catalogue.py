@@ -1,77 +1,37 @@
-"""Onglet Catalogue v3 : grille simple de cartes + filtres/tri + pagination + fiche au clic."""
+"""Onglet Catalogue : listes TMDB officielles en grille de cartes (gauche) +
+MediaDetailPanel (droite) pour la navigation fiche -> saisons -> episodes -> streams."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
-    QDialogButtonBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
 
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
-from ..media import format_size
+from .media_detail_panel import MediaDetailPanel
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
-CATEGORIES = [
-    ("Tout", "", ""),
-    ("Films", "movie", "movie"),
-    ("Séries TV", "tv series", "tv"),
-    ("Émissions TV", "tv shows", "tv"),
-    ("Domaine public", "public domain", "movie"),
-    ("Distributions Linux", "linux distribution iso", "other"),
-    ("Creative Commons", "creative commons", "movie"),
+LISTS = [
+    ("Films populaires", "movies", "popular"),
+    ("Films mieux notes", "movies", "top_rated"),
+    ("Films a l'affiche", "movies", "now_playing"),
+    ("Films a venir", "movies", "upcoming"),
+    ("Series populaires", "shows", "popular"),
+    ("Series mieux notees", "shows", "top_rated"),
+    ("Series a l'air", "shows", "on_the_air"),
 ]
 
 PAGE_SIZE = 24
-
-
-class CardDetailDialog(QDialog):
-    play_clicked = Signal(object)
-
-    def __init__(self, result: TorrentResult, parent=None) -> None:
-        super().__init__(parent)
-        self.result = result
-        self.setWindowTitle(result.title)
-        self.resize(560, 480)
-        layout = QVBoxLayout(self)
-        top = QHBoxLayout()
-        poster = QLabel()
-        poster.setPixmap(placeholder_pixmap(result.title, QSize(160, 214)))
-        poster.setFixedSize(160, 214)
-        top.addWidget(poster)
-        meta = QVBoxLayout()
-        title = QLabel(result.title)
-        title.setObjectName("pageTitle")
-        title.setWordWrap(True)
-        meta.addWidget(title)
-        for line in [
-            f"Qualite : {result.quality or '-'}",
-            f"Taille : {format_size(result.size) or '-'}",
-            f"Seeders : {result.seeders}",
-            f"Source : {result.source or '-'}",
-            f"Type : {result.media_type or '-'}",
-        ]:
-            lbl = QLabel(line)
-            lbl.setObjectName("subtitle")
-            meta.addWidget(lbl)
-        meta.addStretch(1)
-        top.addLayout(meta, 1)
-        layout.addLayout(top)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
-        play = QPushButton("\u25B6  Lire")
-        play.clicked.connect(lambda: self.play_clicked.emit(self.result))
-        buttons.addButton(play, QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
 
 
 class CatalogueWidget(QWidget):
@@ -86,32 +46,39 @@ class CatalogueWidget(QWidget):
         self.page = 0
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(12)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(8)
 
-        title = QLabel("Catalogue")
-        title.setObjectName("pageTitle")
-        layout.addWidget(title)
-
-        filters = QHBoxLayout()
-        filters.setSpacing(8)
-        self.category_filter = QComboBox()
-        self.category_filter.addItems([c[0] for c in CATEGORIES])
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        bar.addWidget(QLabel("Liste :"))
+        self.list_filter = QComboBox()
+        self.list_filter.addItems([name for name, _, _ in LISTS])
+        self.list_filter.currentIndexChanged.connect(self.reload)
+        bar.addWidget(self.list_filter)
         self.quality_filter = QComboBox()
         self.quality_filter.addItems(["Toutes qualites", "720p", "1080p", "2160p", "4K"])
+        self.quality_filter.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(QLabel("Qualite :"))
+        bar.addWidget(self.quality_filter)
         self.sort_order = QComboBox()
-        self.sort_order.addItems(["Pertinence", "Seeders", "Taille", "Titre"])
-        for combo in (self.category_filter, self.quality_filter, self.sort_order):
-            combo.currentIndexChanged.connect(self.reload)
-        filters.addWidget(QLabel("Categorie :"))
-        filters.addWidget(self.category_filter)
-        filters.addWidget(QLabel("Qualite :"))
-        filters.addWidget(self.quality_filter)
-        filters.addWidget(QLabel("Tri :"))
-        filters.addWidget(self.sort_order)
-        filters.addStretch(1)
-        layout.addLayout(filters)
+        self.sort_order.addItems(["Pertinence", "Titre", "Annee"])
+        self.sort_order.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(QLabel("Tri :"))
+        bar.addWidget(self.sort_order)
+        bar.addStretch(1)
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("subtitle")
+        bar.addWidget(self.count_label)
+        layout.addLayout(bar)
 
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        layout.addWidget(splitter, 1)
+
+        left = QWidget()
+        llayout = QVBoxLayout(left)
+        llayout.setContentsMargins(0, 0, 0, 0)
+        llayout.setSpacing(8)
         self.grid = QListWidget()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
@@ -119,8 +86,8 @@ class CatalogueWidget(QWidget):
         self.grid.setIconSize(CARD_SIZE)
         self.grid.setSpacing(16)
         self.grid.setWordWrap(True)
-        self.grid.clicked.connect(self._on_open_detail)
-        layout.addWidget(self.grid, 1)
+        self.grid.clicked.connect(self._on_open)
+        llayout.addWidget(self.grid, 1)
 
         pager = QHBoxLayout()
         self.prev_btn = QPushButton("\u25C0  Precedent")
@@ -136,33 +103,26 @@ class CatalogueWidget(QWidget):
         pager.addWidget(self.page_label)
         pager.addWidget(self.next_btn)
         pager.addStretch(1)
-        layout.addLayout(pager)
+        llayout.addLayout(pager)
 
         self.status_label = QLabel("")
         self.status_label.setObjectName("subtitle")
-        layout.addWidget(self.status_label)
+        llayout.addWidget(self.status_label)
+        splitter.addWidget(left)
+
+        self.panel = MediaDetailPanel(client)
+        self.panel.play_requested.connect(self.play_requested)
+        splitter.addWidget(self.panel)
+        splitter.setStretchFactor(0, 1)
 
         self.reload()
 
     def reload(self) -> None:
         self.page = 0
-        cat_name = self.category_filter.currentText()
-        query, media_type = "", ""
-        for name, q, t in CATEGORIES:
-            if name == cat_name:
-                query, media_type = q, t
-                break
+        _, kind, list_name = LISTS[self.list_filter.currentIndex()]
         self.status_label.setText("Chargement du catalogue...")
         try:
-            if query:
-                self.all_results = self.client.search(query, media_type or None)
-            else:
-                self.all_results = []
-                for _, q, t in CATEGORIES[1:]:
-                    try:
-                        self.all_results += self.client.search(q, t or None)
-                    except DaemonError:
-                        pass
+            self.all_results = self.client.list(kind, list_name)
         except DaemonError as exc:
             self.status_label.setText(f"Erreur daemon : {exc}")
             self.all_results = []
@@ -172,12 +132,10 @@ class CatalogueWidget(QWidget):
         quality = self.quality_filter.currentText()
         items = [r for r in self.all_results if quality == "Toutes qualites" or quality.lower() in r.quality.lower()]
         sort = self.sort_order.currentText()
-        if sort == "Seeders":
-            items.sort(key=lambda r: r.seeders, reverse=True)
-        elif sort == "Taille":
-            items.sort(key=lambda r: r.size, reverse=True)
-        elif sort == "Titre":
+        if sort == "Titre":
             items.sort(key=lambda r: r.title.lower())
+        elif sort == "Annee":
+            items.sort(key=lambda r: (r.extra.get("year") or 0) if isinstance(r.extra, dict) else 0, reverse=True)
         return items
 
     def _render_page(self) -> None:
@@ -189,15 +147,16 @@ class CatalogueWidget(QWidget):
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
-            item.setToolTip(f"{r.title} - {r.quality} - {r.seeders} seeders - {r.source}")
+            item.setToolTip(r.title)
             self.grid.addItem(item)
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
-            url = r.extra.get("image") or r.extra.get("poster") or r.extra.get("cover")
-            self.loader.request(r.uri or r.title, url, r.title)
+            url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
+            self.loader.request(r.title, url, r.title)
         self.page_label.setText(f"Page {self.page + 1} / {pages}")
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
         self.status_label.setText(f"{len(items)} titres")
+        self.count_label.setText(f"{len(items)} titres")
 
     def _prev_page(self) -> None:
         if self.page > 0:
@@ -208,14 +167,13 @@ class CatalogueWidget(QWidget):
         self.page += 1
         self._render_page()
 
-    def _on_open_detail(self) -> None:
+    def _on_open(self) -> None:
         item = self.grid.currentItem()
         if item is None:
             return
         result = item.data(Qt.ItemDataRole.UserRole)
-        dialog = CardDetailDialog(result, self)
-        dialog.play_clicked.connect(self.play_requested)
-        dialog.exec()
+        if isinstance(result, TorrentResult):
+            self.panel.show_media(result)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
@@ -223,5 +181,5 @@ class CatalogueWidget(QWidget):
         for i in range(self.grid.count()):
             item = self.grid.item(i)
             result = item.data(Qt.ItemDataRole.UserRole)
-            if (result.uri or result.title) == key:
+            if isinstance(result, TorrentResult) and result.title == key:
                 item.setIcon(compose_card(pix, result.title, result.quality))
