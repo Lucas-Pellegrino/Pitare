@@ -174,7 +174,7 @@ class CatalogueWidget(QWidget):
         content = QWidget()
         self.content_layout = QVBoxLayout(content)
         self.content_layout.setContentsMargins(24, 16, 24, 24)
-        self.content_layout.setSpacing(24)
+        self.content_layout.setSpacing(32)
         for name, query, media_type in CATEGORIES:
             row = CardRow(name, client, self.loader)
             row.play_requested.connect(self.play_requested)
