@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from importlib import resources
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -41,11 +41,18 @@ class ProvidersDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Providers preconfigures (contenu libre de droits) :"))
+        from .rows import RowWidget
+
         self.legal_list = QListWidget()
         for provider in load_legal_providers():
-            item = QListWidgetItem(f"{provider['name']} - {provider['description']}")
+            item = QListWidgetItem()
+            item.setSizeHint(QSize(0, 56))
             item.setCheckState(Qt.CheckState.Checked if provider.get("enabled", True) else Qt.CheckState.Unchecked)
             self.legal_list.addItem(item)
+            self.legal_list.setItemWidget(
+                item,
+                RowWidget(title=provider["name"], subtitle=provider["description"], meta="legal"),
+            )
         layout.addWidget(self.legal_list)
 
         layout.addWidget(QLabel("Providers tiers ajoutes par l'utilisateur :"))

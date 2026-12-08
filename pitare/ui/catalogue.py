@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -47,10 +47,15 @@ class CatalogueWidget(QWidget):
         splitter = QSplitter(Qt.Orientation.Horizontal)
         layout.addWidget(splitter)
 
+        from .rows import RowWidget
+
         self.category_list = QListWidget()
-        self.category_list.setMaximumWidth(240)
+        self.category_list.setMaximumWidth(280)
         for name, _, _ in CATEGORIES:
-            self.category_list.addItem(QListWidgetItem(name))
+            item = QListWidgetItem()
+            item.setSizeHint(QSize(0, 48))
+            self.category_list.addItem(item)
+            self.category_list.setItemWidget(item, RowWidget(title=name, subtitle="categorie", icon_size=0))
         self.category_list.currentRowChanged.connect(self._on_category)
         splitter.addWidget(self.category_list)
 

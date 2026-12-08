@@ -133,7 +133,7 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(56)
         self.table.doubleClicked.connect(self._on_play_selected)
         self.table.currentCellChanged.connect(self._on_cell_changed)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -260,18 +260,28 @@ class MainWindow(QMainWindow):
             thumb = QTableWidgetItem()
             thumb.setIcon(placeholder_pixmap(r.title, QSize(56, 32)).toIcon() if False else __import__("PySide6.QtGui", fromlist=["QIcon"]).QIcon(placeholder_pixmap(r.title, QSize(56, 32))))
             self.table.setItem(row, 0, thumb)
+            title_item = QTableWidgetItem(f"{r.title}\n{r.source} - {r.seeders} seeders")
+            title_item.setToolTip(r.title)
+            self.table.setItem(row, 1, title_item)
             for col, value in enumerate(
-                [r.title, r.quality, format_size(r.size), str(r.seeders), r.source], start=1
+                [r.quality, format_size(r.size), str(r.seeders)], start=2
             ):
                 item = QTableWidgetItem(value)
-                item.setToolTip(r.title if col == 1 else value)
                 if col in (3, 4):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
+            src_item = QTableWidgetItem(r.source)
+            src_item.setForeground(__import__("PySide6.QtGui", fromlist=["QBrush"]).QBrush(__import__("PySide6.QtGui", fromlist=["QColor"]).QColor("#9aa3b2")))
+            self.table.setItem(row, 5, src_item)
+        self.table.setWordWrap(True)
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 64)
         self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.table.setColumnWidth(1, max(self.table.columnWidth(1), 300))
+        for c in (2, 3, 4):
+            self.table.setColumnWidth(c, 90)
+        self.table.setColumnWidth(5, 150)
         self.table.horizontalHeader().setStretchLastSection(True)
         has = bool(items)
         self.table.setVisible(has)

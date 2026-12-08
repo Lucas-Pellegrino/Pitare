@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -53,13 +53,23 @@ class HistoryView(QWidget):
         entries = self.library.history()
         self.list.setVisible(bool(entries))
         self.empty_label.setVisible(not entries)
+        from .rows import RowWidget
+        from .thumbnails import placeholder_pixmap
+
         for entry in entries:
             prog = entry.get("progress", 0) * 100
-            watched = " [vu]" if self.library.is_watched(entry["uri"]) else ""
-            fav = " *" if self.library.is_favorite(entry["uri"]) else ""
-            item = QListWidgetItem(f"{entry.get('title', entry['uri'])}{fav}{watched} - {prog:.0f}%")
+            flags = ("vu " if self.library.is_watched(entry["uri"]) else "") + ("favori" if self.library.is_favorite(entry["uri"]) else "")
+            item = QListWidgetItem()
+            item.setSizeHint(QSize(0, 56))
             item.setData(Qt.ItemDataRole.UserRole, entry)
+            row = RowWidget(
+                title=entry.get("title", entry["uri"]),
+                subtitle=flags.strip() or "lecture precedente",
+                meta=f"{prog:.0f}%",
+                icon=placeholder_pixmap(entry.get("title", "?"), QSize(44, 44)),
+            )
             self.list.addItem(item)
+            self.list.setItemWidget(item, row)
 
     def _current(self) -> dict | None:
         item = self.list.currentItem()

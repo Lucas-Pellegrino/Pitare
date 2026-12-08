@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -26,13 +26,17 @@ class EpisodeDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(f"{len(files)} fichier(s) video dans ce torrent :"))
+        from .rows import RowWidget
+
         self.list = QListWidget()
         for i, f in enumerate(files):
             name = f.get("name", f"fichier {i}")
             size = format_size(int(f.get("size") or 0))
-            item = QListWidgetItem(f"{name}   ({size})" if size else name)
+            item = QListWidgetItem()
+            item.setSizeHint(QSize(0, 56))
             item.setData(Qt.ItemDataRole.UserRole, i)
             self.list.addItem(item)
+            self.list.setItemWidget(item, RowWidget(title=name, subtitle="fichier video", meta=size, icon_size=40))
         if self.list.count():
             self.list.setCurrentRow(0)
         self.list.doubleClicked.connect(self.accept)

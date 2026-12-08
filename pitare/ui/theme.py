@@ -163,6 +163,9 @@ QListWidget::item:selected {{
     font-weight: 600;
 }}
 
+QLabel#rowSubtitle, QLabel#rowMeta {{ color: MUTED; }}
+QListWidget::item {{ padding: 4px; }}
+
 QListWidget#sidebar {{
     background: {t['bg_rail']};
     border: none;
@@ -253,4 +256,4 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
 
 
 def stylesheet(theme: str, accent: str = "#6c8cff", density: str = "comfortable", tv: bool = False) -> str:
-    return _scaled(_qss(tokens(theme, accent)).replace("ACCENT", accent), density, tv)
+    return _scaled(_qss(tokens(theme, accent)).replace("ACCENT", accent).replace("MUTED", tokens(theme, accent)["muted"]), density, tv)

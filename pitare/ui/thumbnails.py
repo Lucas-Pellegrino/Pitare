@@ -124,6 +124,6 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#6c8c
     p.setFont(QFont("DejaVu Sans", 10, QFont.Weight.Bold))
     metrics = p.fontMetrics()
     title_elided = metrics.elidedText(title, Qt.TextElideMode.ElideRight, CARD_SIZE.width() - 20)
-    p.drawText(10, CARD_SIZE.height() - 12 - metrics.height(), CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
+    p.drawText(10, CARD_SIZE.height() - 16 - metrics.height(), CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
     p.end()
     return card
