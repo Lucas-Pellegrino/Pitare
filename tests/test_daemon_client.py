@@ -207,3 +207,23 @@ def test_connection_error_raises_daemon_error():
 
     with pytest.raises(DaemonError):
         client_with(handler).search("x")
+
+
+def test_daemon_manager_writes_settings_file_and_args(tmp_path):
+    import json
+
+    from pitare.daemon.manager import DaemonManager
+
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    m = DaemonManager(c, "elementum", work_dir=tmp_path / "daemon")
+    args = m._args()
+    assert any(a.startswith("-configPath=") for a in args)
+    assert "-localHost=127.0.0.1" in args
+    assert "-localPort=65220" in args
+    settings_file = tmp_path / "daemon" / "settings.json"
+    assert settings_file.exists()
+    bundle = json.loads(settings_file.read_text())
+    assert bundle["Version"] == 1
+    assert bundle["Info"]["ID"] == "plugin.video.elementum"
+    assert bundle["Platform"]["OS"]
+    assert isinstance(bundle["Settings"], dict)

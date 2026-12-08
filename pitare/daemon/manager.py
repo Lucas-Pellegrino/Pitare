@@ -35,11 +35,42 @@ class DaemonManager:
     def is_running(self) -> bool:
         return self.client.ping()
 
+    def _ensure_settings_file(self) -> Path:
+        """Ecrit un settings.json minimal valide (settings-file-v1) s'il manque.
+
+        Le daemon le cree aussi lui-meme, mais on le fait cote Pitare pour eviter
+        les erreurs 'Could not get configurations' au 1er lancement.
+        """
+        import json
+        import platform as _platform
+
+        path = self.work_dir / "settings.json"
+        if not path.exists():
+            os_name = "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
+            bundle = {
+                "Version": 1,
+                "Info": {
+                    "ID": "plugin.video.elementum",
+                    "Name": "Elementum",
+                    "Version": "0.2.0",
+                    "Path": "",
+                    "Profile": str(self.work_dir),
+                    "Home": str(self.work_dir),
+                    "TempPath": str(self.work_dir / "temp"),
+                },
+                "Platform": {"OS": os_name, "Arch": _platform.machine()},
+                "Settings": {},
+                "Language": "en",
+                "Region": "US",
+            }
+            path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+        return path
+
     def _args(self) -> list[str]:
         args = [self.daemon_path]
         if self.work_dir is not None:
             self.work_dir.mkdir(parents=True, exist_ok=True)
-            args.append(f"-configPath={self.work_dir / 'settings.json'}")
+            args.append(f"-configPath={self._ensure_settings_file()}")
         args.append("-localHost=127.0.0.1")
         args.append(f"-localPort={self.client.port}")
         # Mode autonome rapide : pas de backup DB ni de synchro librairie au
