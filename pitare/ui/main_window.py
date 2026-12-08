@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -49,6 +49,30 @@ def format_size(size_bytes: int) -> str:
     return f"{size_bytes / (1024 ** 2):.0f}" if size_bytes else "-"
 
 
+class _StreamsWorker(QThread):
+    """Recherche les streams dans un thread : Burst agrege des dizaines de
+    providers et la reponse depasse souvent 30 s (le gel de l'UI et le timeout
+    30 s provoquaient 'daemon injoignable ... Read timed out')."""
+
+    done = Signal(object)  # list[TorrentResult]
+    failed = Signal(str)
+
+    def __init__(self, client: ElementumClient, tmdb_id: int, kind: str,
+                 season: int | None, episode: int | None) -> None:
+        super().__init__()
+        self._client = client
+        self._tmdb_id = tmdb_id
+        self._kind = kind
+        self._season = season
+        self._episode = episode
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self._client.streams(self._tmdb_id, self._kind, self._season, self._episode))
+        except DaemonError as exc:
+            self.failed.emit(str(exc))
+
+
 class MainWindow(QMainWindow):
     def __init__(self, settings: Settings, client: ElementumClient, player: Player) -> None:
         super().__init__()
@@ -62,6 +86,8 @@ class MainWindow(QMainWindow):
         self.session_id: str | None = None
         self._media_back: list[TorrentResult] | None = None
         self._streams_of: str = ""
+        self._streams_worker: _StreamsWorker | None = None
+        self._streams_pending: TorrentResult | None = None
         set_language(settings.language)
 
         self._status_timer = QTimer(self)
@@ -277,24 +303,49 @@ class MainWindow(QMainWindow):
         self._apply_filters()
 
     def _show_streams(self, media: TorrentResult, season: int | None = None, episode: int | None = None) -> None:
-        """Affiche les streams (torrents) d'un media TMDB dans la table de resultats."""
+        """Affiche les streams (torrents) d'un media TMDB dans la table de resultats.
+
+        La recherche Burst peut durer plusieurs dizaines de secondes : elle
+        tourne dans un QThread pour ne pas figer l'UI.
+        """
         tmdb_id = media.extra.get("tmdb_id")
         kind = media.media_type or "movie"
         self.statusBar().showMessage(f"Recherche des streams pour \u00ab {media.title} \u00bb...")
         self.empty_label.setText("Recherche des streams...")
         self.empty_box.setVisible(True)
         self.table.setVisible(False)
-        try:
-            streams = self.client.streams(tmdb_id, kind, season, episode)
-        except DaemonError as exc:
-            QMessageBox.warning(self, "Daemon indisponible", str(exc))
+        if self._streams_worker is not None and self._streams_worker.isRunning():
+            self._streams_worker.terminate()
+            self._streams_worker.wait(2000)
+        self._streams_pending = media
+        worker = _StreamsWorker(self.client, tmdb_id, kind, season, episode)
+        worker.done.connect(self._on_streams_done)
+        worker.failed.connect(self._on_streams_failed)
+        worker.finished.connect(lambda w=worker: self._clear_streams_worker(w))
+        self._streams_worker = worker
+        worker.start()
+
+    def _clear_streams_worker(self, worker: _StreamsWorker) -> None:
+        if self._streams_worker is worker:
+            self._streams_worker = None
+
+    def _on_streams_done(self, streams: list) -> None:
+        media = self._streams_pending
+        self._streams_pending = None
+        if media is None:
             return
         if self._media_back is None:
             self._media_back = list(self.results)
         self._streams_of = media.title
         self.results = streams
+        self.empty_box.setVisible(False)
+        self.table.setVisible(True)
         self.statusBar().showMessage(f"{len(streams)} stream(s) pour \u00ab {media.title} \u00bb (double-clic pour lire)")
         self._apply_filters()
+
+    def _on_streams_failed(self, message: str) -> None:
+        self._streams_pending = None
+        QMessageBox.warning(self, "Daemon indisponible", message)
 
     def _apply_filters(self) -> None:
         items = self._visible_results()

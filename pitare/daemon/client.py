@@ -83,9 +83,11 @@ class ElementumClient:
         prefix = f"/{self.api_prefix}" if self.api_prefix else ""
         return f"{self.base_url}{prefix}/{path.lstrip('/')}"
 
-    def _request(self, method: str, path: str, params: dict | None = None, payload: dict | None = None) -> Any:
+    def _request(self, method: str, path: str, params: dict | None = None, payload: dict | None = None,
+                 timeout: float | None = None) -> Any:
         try:
-            resp = self._session.request(method, self._url(path), params=params, json=payload, timeout=self.timeout)
+            resp = self._session.request(method, self._url(path), params=params, json=payload,
+                                         timeout=timeout if timeout is not None else self.timeout)
         except requests.RequestException as exc:
             raise DaemonError(f"daemon injoignable sur {self.base_url}: {exc}") from exc
         if resp.status_code == 204:
@@ -107,8 +109,8 @@ class ElementumClient:
         except ValueError:
             return {}
 
-    def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
-        return self._request("GET", path, params=params)
+    def _get(self, path: str, params: dict[str, Any] | None = None, timeout: float | None = None) -> Any:
+        return self._request("GET", path, params=params, timeout=timeout)
 
     def _post(self, path: str, payload: dict[str, Any] | None = None) -> Any:
         return self._request("POST", path, payload=payload or {})
@@ -164,7 +166,9 @@ class ElementumClient:
         else:
             path = f"api/movies/{int(tmdb_id)}/streams"
             kind = "movie"
-        data = self._get(path)
+        # Burst agrege des dizaines de providers : la reponse peut depasser
+        # largement 30 s (mesure : ~31 s pour un film populaire).
+        data = self._get(path, timeout=180.0)
         items = data if isinstance(data, list) else data.get("streams", data.get("results", []))
         if not isinstance(items, list):
             raise DaemonError(f"format de reponse {path} inattendu")
