@@ -21,6 +21,22 @@ class DaemonError(Exception):
 
 
 _BTIH_RE = re.compile(r"[0-9a-fA-F]{40}")
+_MAGNET_RE = re.compile(r"magnet:\?[^\"'\s<>]+")
+
+
+def _extract_magnet(html_text: str) -> str:
+    """Extrait le premier magnet valide (btih 40 hex ou 32 base32) d'une page HTML.
+
+    Les pages Burst echappent le HTML (&#x3D;, &amp;) : on unescape avant.
+    """
+    import html as _html
+
+    for raw in _MAGNET_RE.findall(html_text or ""):
+        m = _html.unescape(raw)
+        mm = re.search(r"xt=urn:btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})", m)
+        if mm:
+            return f"magnet:?xt=urn:btih:{mm.group(1)}"
+    return ""
 
 
 def to_magnet_uri(uri: str, info_hash: str = "", title: str = "") -> str:
@@ -174,6 +190,34 @@ class ElementumClient:
             raise DaemonError(f"format de reponse {path} inattendu")
         return [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
 
+    def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:
+        """URI prete pour POST /api/playback : magnet avec un btih valide exigé.
+
+        - magnet deja valide -> tel quel
+        - btih 40 hex connu (info_hash / uri) -> magnet reconstruit
+        - sinon, page HTML (Burst, ex. bitsearch.to avec headers |Key=Value) :
+          on la telecharge et on extrait le magnet embarque.
+        """
+        m = to_magnet_uri(uri, info_hash, title)
+        if m.startswith("magnet:"):
+            return m
+        if m.startswith(("http://", "https://")):
+            parts = m.split("|")
+            url, headers = parts[0].split("#")[0], {}
+            for p in parts[1:]:
+                if "=" in p:
+                    k, v = p.split("=", 1)
+                    headers[k] = v
+            try:
+                resp = self._session.get(url, headers=headers, timeout=20)
+                if resp.status_code == 200:
+                    found = _extract_magnet(resp.text)
+                    if found:
+                        return found
+            except requests.RequestException:
+                pass
+        return m
+
     def play(
         self,
         uri: str,
@@ -183,13 +227,14 @@ class ElementumClient:
         episode: int | None = None,
         file_index: int | None = None,
         wait_seconds: float = 180.0,
+        info_hash: str = "",
     ) -> dict:
         """POST /api/playback puis poll GET /api/playback/{id} jusqu'a ready (stream_url dispo).
 
         Retourne la session. Si state == 'choosing_file' et aucun file_index fourni,
         la session est retournee telle quelle (files dedans) pour choix par le client.
         """
-        payload: dict[str, Any] = {"uri": to_magnet_uri(uri), "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
+        payload: dict[str, Any] = {"uri": self._resolve_uri(uri, info_hash), "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
         if media_type == "episode":
             payload["season"] = int(season or 0)
             payload["episode"] = int(episode or 1)

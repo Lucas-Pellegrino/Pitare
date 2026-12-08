@@ -463,7 +463,8 @@ class MainWindow(QMainWindow):
         season = result.extra.get("season")
         episode = result.extra.get("episode")
         try:
-            session = self.client.play(result.uri, tmdb_id, kind, season, episode)
+            session = self.client.play(result.uri, tmdb_id, kind, season, episode,
+                                       info_hash=str(result.extra.get("info_hash") or ""))
             if session.get("state") == "choosing_file":
                 files = session.get("files") or []
                 videos = video_files(
@@ -477,7 +478,8 @@ class MainWindow(QMainWindow):
                     if not dialog.exec():
                         return
                     file_index = dialog.selected_index
-                session = self.client.play(result.uri, tmdb_id, kind, season, episode, file_index=file_index)
+                session = self.client.play(result.uri, tmdb_id, kind, season, episode, file_index=file_index,
+                                           info_hash=str(result.extra.get("info_hash") or ""))
             stream_url = session.get("stream_url")
             if not stream_url:
                 raise DaemonError("le daemon n'a pas renvoye d'URL de stream")

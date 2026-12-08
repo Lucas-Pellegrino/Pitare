@@ -148,6 +148,45 @@ def test_play_normalizes_non_magnet_uri():
     assert session["state"] == "ready"
 
 
+def test_play_resolves_burst_html_page_to_magnet():
+    """Les pages Burst (bitsearch.to/...|User-Agent=...) ne sont pas des magnets :
+    le client telecharge la page (avec les headers |Key=Value) et extrait le
+    magnet embarque (HTML echappe) avant le POST /api/playback."""
+    seen = []
+    page = ('<a href="magnet:?xt&#x3D;urn:btih:A779FA758F2229586EEBC2E5960EB32FE5659596'
+            '&amp;dn&#x3D;Sintel">dl</a>')
+
+    class PageResp:
+        status_code = 200
+        text = page
+
+    class Sess(FakeSession):
+        def get(self, url, headers=None, timeout=0):
+            assert url == "https://bitsearch.to/torrent/666da89bcf6b5b0715b6f41f"
+            assert headers and headers["User-Agent"].startswith("Mozilla")
+            return PageResp()
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST" and url.endswith("/api/playback"):
+            seen.append(payload["uri"])
+            return make_response({"id": "s7", "state": "ready",
+                                  "stream_url": "http://127.0.0.1:65220/api/stream/s7/0?sig=x"}, status=201)
+        raise AssertionError(url)
+
+    import pitare.daemon.client as client_mod
+    orig_sleep = client_mod.time.sleep
+    client_mod.time.sleep = lambda s: None
+    try:
+        session = ElementumClient(session=Sess(handler)).play(
+            "https://bitsearch.to/torrent/666da89bcf6b5b0715b6f41f#torrent-comments"
+            "|User-Agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+            45745, "movie", wait_seconds=1)
+    finally:
+        client_mod.time.sleep = orig_sleep
+    assert seen == ["magnet:?xt=urn:btih:A779FA758F2229586EEBC2E5960EB32FE5659596"]
+    assert session["state"] == "ready"
+
+
 def test_streams_episode_requires_season_episode():
     c = client_with(lambda *a, **k: make_response([]))
     with pytest.raises(DaemonError):
