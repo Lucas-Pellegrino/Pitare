@@ -116,3 +116,38 @@ def test_panel_back_button_returns_to_media(app):
     assert wait_view(panel, "streams")
     panel.back()
     assert panel.view == "media"
+
+
+def test_search_tab_search_then_media_opens_panel(app):
+    from pitare.ui.search_tab import SearchTab
+
+    routes = [
+        ("/api/search", {"items": [
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
+        ]}),
+        matrix_streams_route(),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    tab.type_filter.setCurrentText("film")
+    tab.search_input.setText("matrix")
+    tab._on_search()
+    assert len(tab.results) == 1
+    assert tab.table.rowCount() == 1
+    tab._on_cell_changed(0)
+    assert wait_view(tab.panel, "streams")
+    assert len(tab.panel.streams) == 1
+
+
+def test_main_window_builds_with_tabs(app):
+    from pitare.config import load_settings
+    from pitare.player import Player
+    from pitare.ui.main_window import MainWindow
+
+    client = ElementumClient(session=FakeSession([
+        ("/api/system/info", {"version": "stub"}),
+        ("/api/search", {"items": []}),
+    ]))
+    window = MainWindow(load_settings(), client, Player("mpv"))
+    assert window.stack.count() == 4  # Recherche, Catalogue, Telechargements, Historique
+    assert window.stack.widget(0) is window.search_tab
