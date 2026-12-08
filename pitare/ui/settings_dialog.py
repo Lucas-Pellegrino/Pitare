@@ -20,6 +20,9 @@ from ..config import Settings
 class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, parent=None) -> None:
         super().__init__(parent)
+        from .theme import apply_dialog_shadow
+
+        apply_dialog_shadow(self)
         self.settings = settings
         self.setWindowTitle("Parametres")
 

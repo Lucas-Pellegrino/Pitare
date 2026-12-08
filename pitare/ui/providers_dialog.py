@@ -36,6 +36,9 @@ def load_legal_providers() -> list[dict]:
 class ProvidersDialog(QDialog):
     def __init__(self, settings: Settings, parent=None) -> None:
         super().__init__(parent)
+        from .theme import apply_dialog_shadow
+
+        apply_dialog_shadow(self)
         self.settings = settings
         self.setWindowTitle("Providers")
         self.resize(520, 420)

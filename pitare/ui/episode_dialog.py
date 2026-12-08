@@ -20,6 +20,9 @@ __all__ = ["EpisodeDialog", "format_size", "video_files"]
 class EpisodeDialog(QDialog):
     def __init__(self, title: str, files: list[dict], parent=None) -> None:
         super().__init__(parent)
+        from .theme import apply_dialog_shadow
+
+        apply_dialog_shadow(self)
         self.setWindowTitle(f"Choisir un fichier - {title}")
         self.resize(640, 420)
         self.selected_index: int | None = None

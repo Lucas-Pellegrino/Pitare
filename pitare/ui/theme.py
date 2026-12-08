@@ -164,7 +164,28 @@ QListWidget::item:selected {{
 }}
 
 QLabel#rowSubtitle, QLabel#rowMeta {{ color: MUTED; }}
-QListWidget::item {{ padding: 4px; }}
+
+QSplitter::handle {{ background: {t['border']}; }}
+QSplitter::handle:horizontal {{ width: 1px; }}
+QSplitter::handle:vertical {{ height: 1px; }}
+
+QToolTip {{
+    background: {t['surface_2']};
+    color: {t['text']};
+    border: 1px solid {t['border_strong']};
+    border-radius: {r['sm']}px;
+    padding: 6px 10px;
+}}
+
+QMenu {{
+    background: {t['surface']};
+    border: 1px solid {t['border_strong']};
+    border-radius: {r['sm']}px;
+}}
+QMenu::item {{ padding: 8px 14px; border-radius: {r['sm']}px; }}
+QMenu::item:selected {{ background: {t['accent_soft']}; }}
+
+QScrollArea {{ background: transparent; border: none; }}
 
 QListWidget#sidebar {{
     background: {t['bg_rail']};
@@ -257,3 +278,15 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
 
 def stylesheet(theme: str, accent: str = "#6c8cff", density: str = "comfortable", tv: bool = False) -> str:
     return _scaled(_qss(tokens(theme, accent)).replace("ACCENT", accent).replace("MUTED", tokens(theme, accent)["muted"]), density, tv)
+
+
+def apply_dialog_shadow(dialog) -> None:
+    """Ombre portee douce sur les dialogues (le QSS ne sait pas faire d'ombres)."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QGraphicsDropShadowEffect
+
+    eff = QGraphicsDropShadowEffect(dialog)
+    eff.setBlurRadius(24)
+    eff.setOffset(0, 4)
+    eff.setColor(QColor(0, 0, 0, 90))
+    dialog.setGraphicsEffect(eff)
