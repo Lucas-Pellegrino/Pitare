@@ -51,13 +51,17 @@ def ensure_daemon_binary(settings: Settings) -> None:
             settings.daemon_path = bundled
 
 
-def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManager]:
+def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow, DaemonManager]:
     qt_app = QApplication.instance() or QApplication(sys.argv)
     qt_app.setStyle("Fusion")
     from .ui.theme import stylesheet
 
     qt_app.setStyleSheet(stylesheet(settings.theme, settings.accent_color, settings.density, settings.tv_mode))
 
+    from .i18n import tr
+
+    if splash is not None:
+        splash.show_message(tr("splash.daemon"))
     client = ElementumClient(
         host=settings.daemon_host,
         port=settings.daemon_port,
@@ -75,23 +79,42 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
     elif not shutil.which(player_path or "mpv"):
         # Ni mpv embarque ni mpv dans le PATH : on installe mpv portable
         # dans %APPDATA%\pitare\bin\mpv (Windows uniquement).
+        if splash is not None:
+            splash.show_message(tr("splash.player.check"))
         from .player import ensure_portable_mpv
 
+        if splash is not None:
+            splash.show_message(tr("splash.player.download"))
         portable = ensure_portable_mpv(Path(default_config_dir()) / "bin")
         if portable:
             player_path = portable
             settings.player_path = portable
     player = make_player(settings.player_choice, player_path)
+    if splash is not None:
+        splash.show_message(tr("splash.ui"))
     window = MainWindow(settings, client, player)
     return qt_app, window, manager
 
 
 def main() -> int:
-    settings = load_settings()
-    ensure_daemon_binary(settings)
-    qt_app, window, manager = build_app(settings)
+    from .i18n import set_language, tr
 
-    if not manager.ensure_running():
+    settings = load_settings()
+    set_language(settings.language)
+    qt_app = QApplication.instance() or QApplication(sys.argv)
+    from .ui.splash import Splash
+
+    splash = Splash(qt_app, settings.accent_color)
+    splash.show_message(tr("splash.starting"))
+    ensure_daemon_binary(settings)
+    qt_app, window, manager = build_app(settings, splash=splash)
+
+    splash.show_message(tr("splash.start"))
+    daemon_ok = manager.ensure_running()
+    splash.show_message(tr("splash.ready"))
+    splash.finish(window)
+
+    if not daemon_ok:
         log_path = default_config_dir() / "daemon" / "elementum.log"
         QMessageBox.warning(
             window,

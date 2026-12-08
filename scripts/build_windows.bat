@@ -26,9 +26,10 @@ if not exist build\mpv.exe (
   if exist build\mpv\mpv.exe copy /y build\mpv\mpv.exe build\mpv.exe
 )
 
-REM Le exe DOIT embarquer mpv : hors de question de publier un build sans lecteur.
+REM Exe LEGER volontairement : mpv n'est PAS embarque, il est telecharge au
+REM premier lancement dans %APPDATA%\pitare\bin\mpv (voir ensure_portable_mpv).
 if not exist build\mpv.exe (
-  echo ECHEC: mpv portable introuvable apres telechargement, build annule & exit /b 1
+  echo INFO: mpv non embarque (choix exe leger), telecharge au premier lancement
 )
 
 REM 3. Exe onefile avec binaires embarques (--windowed : pas de console, les
