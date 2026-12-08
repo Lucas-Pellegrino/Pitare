@@ -9,7 +9,7 @@ principale.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -29,6 +29,25 @@ from ..i18n import tr
 from .media_detail_page import MediaDetailPage
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
+SORT_RAW = ["Pertinence", "Seeds", "Taille", "Titre"]
+
+
+class _SearchWorker(QThread):
+    """Recherche dans un thread : les providers mettent ~30 s, l'UI ne doit pas geler."""
+
+    done = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, fn) -> None:
+        super().__init__()
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self._fn())
+        except DaemonError as exc:
+            self.failed.emit(str(exc))
+
 
 class SearchTab(QWidget):
     play_requested = Signal(object)  # TorrentResult (stream) emis par la page detail
@@ -37,6 +56,8 @@ class SearchTab(QWidget):
         super().__init__()
         self.client = client
         self.results: list[TorrentResult] = []
+        self._worker: _SearchWorker | None = None
+        self._loading = False
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
 
@@ -71,6 +92,12 @@ class SearchTab(QWidget):
         self.type_filter.addItems(["Tous les types", "film", "serie", "tv"])
         self.type_filter.currentIndexChanged.connect(self._on_search)
         bar.addWidget(self.type_filter)
+        self.sort_filter = QComboBox()
+        self.sort_filter.addItems(SORT_RAW)
+        self.sort_filter.currentIndexChanged.connect(self._render)
+        self.sort_filter.setVisible(False)
+        bar.addWidget(QLabel(tr("filter.sort") + " :"))
+        bar.addWidget(self.sort_filter)
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
@@ -135,34 +162,60 @@ class SearchTab(QWidget):
         raw = self.raw_mode
         self.type_filter.setEnabled(not raw)
         self.raw_warning.setVisible(raw)
+        self.sort_filter.setVisible(raw)
         self._on_search()
 
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
-        if not query:
+        if not query or self._worker is not None and self._worker.isRunning():
             return
-        self.status_text = tr("search.running")
-        self.empty_label.setText(self.status_text)
-        self.empty_box.setVisible(True)
-        self.grid.setVisible(False)
-        try:
-            if self.raw_mode:
-                self.results = self.client.search_torrents(query)
-            else:
-                media_type = self.type_filter.currentText()
-                self.results = self.client.search(
-                    query, None if media_type == "Tous les types" else media_type
-                )
-        except DaemonError as exc:
-            self.results = []
-            self.empty_label.setText(tr("catalog.error").format(exc=exc))
-            self.count_label.setText("")
-            return
+        if self.raw_mode:
+            fn = lambda: self.client.search_torrents(query)
+        else:
+            media_type = self.type_filter.currentText()
+            fn = lambda: self.client.search(query, None if media_type == "Tous les types" else media_type)
+        self._set_loading(True, tr("search.running"))
+        worker = _SearchWorker(fn)
+        worker.done.connect(self._on_search_done)
+        worker.failed.connect(self._on_search_failed)
+        self._worker = worker
+        worker.start()
+
+    def _set_loading(self, loading: bool, message: str = "") -> None:
+        self._loading = loading
+        self.empty_label.setText(message)
+        self.empty_box.setVisible(loading or not self.results)
+        self.grid.setVisible(not loading and bool(self.results))
+        self.count_label.setText(message if loading else tr("search.count").format(n=len(self.results)))
+        self.search_input.setEnabled(not loading)
+
+    def _on_search_done(self, results: list) -> None:
+        self._worker = None
+        self.results = results
+        self._set_loading(False)
         self._render()
 
+    def _on_search_failed(self, message: str) -> None:
+        self._worker = None
+        self.results = []
+        self._set_loading(False)
+        self.empty_label.setText(tr("catalog.error").format(exc=message))
+        self.empty_box.setVisible(True)
+        self.grid.setVisible(False)
+        self.count_label.setText("")
+
     def _render(self) -> None:
+        items = list(self.results)
+        if self.raw_mode:
+            order = self.sort_filter.currentText()
+            if order == "Seeds":
+                items.sort(key=lambda r: r.seeders, reverse=True)
+            elif order == "Taille":
+                items.sort(key=lambda r: r.size, reverse=True)
+            elif order == "Titre":
+                items.sort(key=lambda r: r.title.lower())
         self.grid.clear()
-        for r in self.results:
+        for r in items:
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)

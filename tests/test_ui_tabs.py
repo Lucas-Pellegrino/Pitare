@@ -4,6 +4,7 @@ import os
 import time
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -53,6 +54,15 @@ def wait_view(page, expected, timeout=5.0):
     while page.view != expected and time.monotonic() < deadline:
         QTest.qWait(50)
     return page.view == expected
+
+
+def wait_search(tab, timeout=5.0):
+    """Pompe la boucle jusqu'a la fin du worker de recherche."""
+    deadline = time.monotonic() + timeout
+    while (tab._worker is not None and tab._worker.isRunning()) and time.monotonic() < deadline:
+        QTest.qWait(50)
+    QTest.qWait(50)
+    return tab._worker is None
 
 
 def matrix_streams_route():
@@ -161,6 +171,10 @@ def test_search_tab_search_then_card_opens_detail_page(app):
     tab.type_filter.setCurrentText("film")
     tab.search_input.setText("matrix")
     tab._on_search()
+    assert tab._loading  # loader actif pendant la recherche
+    assert not tab.search_input.isEnabled()
+    assert wait_search(tab)
+    assert not tab._loading
     assert len(tab.results) == 1
     assert tab.grid.count() == 1  # grille de cartes, plus de table
     assert tab.stack.currentIndex() == 0
@@ -254,6 +268,7 @@ def test_search_tab_raw_mode_lists_torrents_and_plays(app):
     assert tab.raw_warning.isVisibleTo(tab) or tab.raw_warning.isVisible()
     tab.search_input.setText("big buck bunny")
     tab._on_search()
+    assert wait_search(tab)
     assert len(tab.results) == 1
     assert tab.grid.count() == 1
     assert tab.stack.currentIndex() == 0  # pas de page detail pour un torrent direct
@@ -263,3 +278,25 @@ def test_search_tab_raw_mode_lists_torrents_and_plays(app):
     tab._on_open()
     assert len(played) == 1
     assert played[0].uri.startswith("magnet:?xt=urn:btih:cccc")
+
+
+def test_search_tab_raw_mode_sortable(app):
+    from pitare.ui.search_tab import SearchTab
+
+    routes = [("/api/search/torrents", [
+        {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
+         "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
+        {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Alpha.720p", "resolution": "720p",
+         "size_bytes": 900, "seeds": 50, "info_hash": "b" * 40},
+    ])]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    tab.mode_filter.setCurrentText("Providers")
+    tab.search_input.setText("x")
+    tab._on_search()
+    assert wait_search(tab)
+    titles = [tab.grid.item(i).data(Qt.ItemDataRole.UserRole).title for i in range(tab.grid.count())]
+    assert titles == ["Zeta.1080p", "Alpha.720p"]  # pertinence = ordre daemon
+    tab.sort_filter.setCurrentText("Seeds")
+    titles = [tab.grid.item(i).data(Qt.ItemDataRole.UserRole).title for i in range(tab.grid.count())]
+    assert titles == ["Alpha.720p", "Zeta.1080p"]

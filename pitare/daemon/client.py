@@ -23,6 +23,70 @@ class DaemonError(Exception):
 _BTIH_RE = re.compile(r"[0-9a-fA-F]{40}")
 _MAGNET_RE = re.compile(r"magnet:\?[^\"'\s<>]+")
 
+# --- xxhash64 (seed 0), pour les id TMDB bidons des torrents bruts -------------
+# Identique a github.com/cespare/xxhash/v2 Sum64String utilise par la route Kodi
+# /search (fakeTmdbID = xxhash(query)) : /api/playback exige tmdb_id >= 1.
+_XXH_P1 = 0x9E3779B185EBCA87
+_XXH_P2 = 0xC2B2AE3D27D4EB4F
+_XXH_P3 = 0x165667B19E3779F9
+_XXH_P4 = 0x85EBCA77C2B2AE63
+_XXH_P5 = 0x27D4EB2F165667C5
+_M64 = 0xFFFFFFFFFFFFFFFF
+
+
+def _rotl64(x: int, r: int) -> int:
+    return ((x << r) | (x >> (64 - r))) & _M64
+
+
+def _xxh64_round(acc: int, lane: int) -> int:
+    return (_rotl64((acc + lane * _XXH_P2) & _M64, 31) * _XXH_P1) & _M64
+
+
+def _xxh64_merge(acc: int, val: int) -> int:
+    return ((acc ^ _xxh64_round(0, val)) * _XXH_P1 + _XXH_P4) & _M64
+
+
+def _xxh64(data: bytes, seed: int = 0) -> int:
+    """XXH64(data, seed) — vecteurs de reference : '' -> 0xEF46DB3751D8E999, 'abc' -> 0x44BC2CF5AD770999."""
+    length = len(data)
+    i = 0
+    if length >= 32:
+        v1 = (seed + _XXH_P1 + _XXH_P2) & _M64
+        v2 = (seed + _XXH_P2) & _M64
+        v3 = seed & _M64
+        v4 = (seed - _XXH_P1) & _M64
+        while i + 32 <= length:
+            v1 = _xxh64_round(v1, int.from_bytes(data[i : i + 8], "little"))
+            v2 = _xxh64_round(v2, int.from_bytes(data[i + 8 : i + 16], "little"))
+            v3 = _xxh64_round(v3, int.from_bytes(data[i + 16 : i + 24], "little"))
+            v4 = _xxh64_round(v4, int.from_bytes(data[i + 24 : i + 32], "little"))
+            i += 32
+        h = (_rotl64(v1, 1) + _rotl64(v2, 7) + _rotl64(v3, 12) + _rotl64(v4, 18)) & _M64
+        h = _xxh64_merge(h, v1)
+        h = _xxh64_merge(h, v2)
+        h = _xxh64_merge(h, v3)
+        h = _xxh64_merge(h, v4)
+    else:
+        h = (seed + _XXH_P5) & _M64
+    h = (h + length) & _M64
+    while i + 8 <= length:
+        h = ((_rotl64((h ^ _xxh64_round(0, int.from_bytes(data[i : i + 8], "little"))), 27) * _XXH_P1) + _XXH_P4) & _M64
+        i += 8
+    if i + 4 <= length:
+        h = (h ^ (int.from_bytes(data[i : i + 4], "little") * _XXH_P1)) & _M64
+        h = ((_rotl64(h, 23) * _XXH_P2) + _XXH_P3) & _M64
+        i += 4
+    while i < length:
+        h = (h ^ (data[i] * _XXH_P5)) & _M64
+        h = (_rotl64(h, 11) * _XXH_P1) & _M64
+        i += 1
+    h ^= h >> 33
+    h = (h * _XXH_P2) & _M64
+    h ^= h >> 29
+    h = (h * _XXH_P3) & _M64
+    h ^= h >> 32
+    return h
+
 
 def _extract_magnet(html_text: str) -> str:
     """Extrait le premier magnet valide (btih 40 hex ou 32 base32) d'une page HTML.
@@ -264,7 +328,13 @@ class ElementumClient:
 
         Retourne la session. Si state == 'choosing_file' et aucun file_index fourni,
         la session est retournee telle quelle (files dedans) pour choix par le client.
+
+        Sans tmdb_id (torrent brut, recherche providers), un id bidon xxhash64(uri)
+        est envoye : /api/playback exige tmdb_id >= 1 (sert de cle de cache, comme
+        la route Kodi /search qui utilise xxhash(query)).
         """
+        if int(tmdb_id) < 1:
+            tmdb_id = _xxh64(uri.encode("utf-8")) or 1
         payload: dict[str, Any] = {"uri": self._resolve_uri(uri, info_hash), "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
         if media_type == "episode":
             payload["season"] = int(season or 0)

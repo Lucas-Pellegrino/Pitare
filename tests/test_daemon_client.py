@@ -395,3 +395,29 @@ def test_search_torrents_maps_streams():
     assert r.seeders == 42
     assert r.size == 1_500_000_000
     assert r.source == "YTS"
+
+
+def test_xxh64_reference_vectors():
+    from pitare.daemon.client import _xxh64
+
+    assert _xxh64(b"") == 0xEF46DB3751D8E999
+    assert _xxh64(b"abc") == 0x44BC2CF5AD770999
+
+
+def test_play_without_tmdb_id_sends_fake_xxhash_id():
+    """Torrent brut (recherche providers) : /api/playback exige tmdb_id >= 1.
+    On envoie xxhash64(uri), comme la route Kodi /search (xxhash(query))."""
+    from pitare.daemon.client import _xxh64
+
+    sent = {}
+
+    def handler(method, url, params=None, payload=None):
+        if url.endswith("/api/playback") and method == "POST":
+            sent.update(payload)
+            return make_response({"id": "s1", "state": "ready", "stream_url": "http://127.0.0.1:65220/api/stream/s1/0"})
+        raise AssertionError(url)
+
+    uri = "magnet:?xt=urn:btih:" + "a" * 40
+    client_with(handler).play(uri, 0, "movie", info_hash="a" * 40)
+    assert sent["tmdb_id"] == (_xxh64(uri.encode()) or 1)
+    assert sent["tmdb_id"] >= 1
