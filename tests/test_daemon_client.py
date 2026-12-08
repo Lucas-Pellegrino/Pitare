@@ -335,3 +335,42 @@ def test_daemon_manager_repairs_invalid_settings_file(tmp_path):
     bundle = json.loads(bad.read_text())
     assert "download_path" in bundle["Settings"]
     assert (work / "settings.json.bak").exists()
+
+
+def test_list_movies_returns_media():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/movies/lists/popular")
+        return make_response({"items": [
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999},
+        ]})
+
+    results = client_with(handler).list("movies", "popular")
+    assert len(results) == 1
+    assert results[0].title == "The Matrix"
+    assert results[0].extra["tmdb_id"] == 603
+
+
+def test_show_returns_details_with_seasons():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/shows/1399")
+        return make_response({
+            "type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
+            "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 10}],
+            "number_of_seasons": 8,
+        })
+
+    show = client_with(handler).show(1399)
+    assert show["title"] == "Game of Thrones"
+    assert show["seasons"][0]["season_number"] == 1
+
+
+def test_season_returns_episodes():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/shows/1399/seasons/1")
+        return make_response({
+            "season_number": 1, "name": "Season 1",
+            "episodes": [{"tmdb_id": 62085, "season_number": 1, "episode_number": 1, "name": "Winter Is Coming"}],
+        })
+
+    season = client_with(handler).season(1399, 1)
+    assert season["episodes"][0]["name"] == "Winter Is Coming"

@@ -166,6 +166,26 @@ class ElementumClient:
                 items += [i for i in page if isinstance(i, dict)]
         return [self._media_to_result(i) for i in items]
 
+    def list(self, media_kind: str, list_name: str, genre: int | None = None, page: int = 1) -> list[TorrentResult]:
+        """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        params: dict[str, Any] = {"page": int(page)}
+        if genre:
+            params["genre"] = int(genre)
+        data = self._get(f"api/{kind}/lists/{quote(str(list_name), safe='')}", params=params, timeout=60.0)
+        page_items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+        if not isinstance(page_items, list):
+            raise DaemonError(f"format de reponse inattendu pour {kind}/lists/{list_name}")
+        return [self._media_to_result(i) for i in page_items if isinstance(i, dict)]
+
+    def show(self, tmdb_id: int) -> dict:
+        """Fiche serie : GET /api/shows/{id} (details + resume des saisons)."""
+        return self._get(f"api/shows/{int(tmdb_id)}", timeout=60.0)
+
+    def season(self, tmdb_id: int, season_number: int) -> dict:
+        """Saison avec ses episodes : GET /api/shows/{id}/seasons/{s}."""
+        return self._get(f"api/shows/{int(tmdb_id)}/seasons/{int(season_number)}", timeout=60.0)
+
     def streams(
         self,
         tmdb_id: int,
