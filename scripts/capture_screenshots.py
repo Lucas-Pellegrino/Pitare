@@ -130,10 +130,10 @@ def main() -> int:
     window.grab().save(str(OUT / "06-theme-light.png"))
     app.setStyleSheet(stylesheet("dark"))
 
-    tabs = window.findChild(QTabWidget)
-    tabs.setCurrentWidget(window.catalogue)
+    window.sidebar.setCurrentRow(1)
+    pump(app)
     window.catalogue.category_list.setCurrentRow(2)
-    pump(app, 40)
+    pump(app, 60)
     window.grab().save(str(OUT / "07-catalogue.png"))
 
     d = EpisodeDialog("Ma serie S01", video_files(FILES["files"]))
