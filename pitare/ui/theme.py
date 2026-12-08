@@ -106,7 +106,7 @@ QTableWidget {{
     selection-color: {t['text']};
     outline: none;
 }}
-QTableWidget::item {{ padding: 6px 10px; border: none; }}
+QTableWidget::item {{ padding: 8px 10px; border: none; color: {t['text']}; }}
 QTableWidget::item:hover {{ background: {t['surface_2']}; }}
 QTableWidget::item:selected {{
     background: {t['accent_soft']};
@@ -148,9 +148,20 @@ QListWidget {{
     padding: 4px;
     outline: none;
 }}
-QListWidget::item {{ padding: 9px 10px; border-radius: {r['sm']}px; color: {t['text']}; }}
-QListWidget::item:hover {{ background: {t['surface_2']}; }}
-QListWidget::item:selected {{ background: {t['accent']}; color: #ffffff; }}
+QListWidget::item {{
+    padding: 12px 12px;
+    border-radius: {r['sm']}px;
+    color: {t['text']};
+    font-size: {ty['body'] + 1}px;
+    border-left: 3px solid transparent;
+}}
+QListWidget::item:hover {{ background: {t['surface_2']}; border-left: 3px solid {t['border_strong']}; }}
+QListWidget::item:selected {{
+    background: {t['accent_soft']};
+    border-left: 3px solid {t['accent']};
+    color: {t['text']};
+    font-weight: 600;
+}}
 
 QListWidget#sidebar {{
     background: {t['bg_rail']};
