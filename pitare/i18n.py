@@ -103,6 +103,7 @@ STRINGS = {
         "detail.season_label": "Saison {n} \u2014 {name} ({count} \u00E9p.)",
         "detail.episode_label": "E{n:02d} \u2014 {name}",
         "detail.default_season": "Saison {n}",
+        "detail.episode_count": "{count} \u00E9pisodes",
     },
     "en": {
         "app.title": "Pitare",
@@ -206,6 +207,7 @@ STRINGS = {
         "detail.season_label": "Season {n} \u2014 {name} ({count} eps)",
         "detail.episode_label": "E{n:02d} \u2014 {name}",
         "detail.default_season": "Season {n}",
+        "detail.episode_count": "{count} episodes",
     },
 }
 

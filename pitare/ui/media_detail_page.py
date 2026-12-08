@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -133,9 +133,10 @@ class MediaDetailPage(QWidget):
         info_row.addLayout(right, 1)
         self.content_layout.addLayout(info_row)
 
-        # liste de contenu (seasons / episodes)
+        # liste de contenu (seasons / episodes) — lignes riches, grande zone cliquable
         self.list_area = QListWidget()
         self.list_area.setObjectName("detailList")
+        self.list_area.setMinimumHeight(280)
         self.list_area.itemClicked.connect(self._on_item_clicked)
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
         self.content_layout.addWidget(self.list_area, 1)
@@ -345,32 +346,38 @@ class MediaDetailPage(QWidget):
             self.overview_label.setText(str(overview) if overview else "")
             self.poster_label.setPixmap(placeholder_pixmap(result.title, CARD_SIZE))
         elif name == "seasons":
+            # le header garde les infos du média ; la liste n'affiche que les saisons
+            from .rows import RowWidget
+
             show = payload if isinstance(payload, dict) else {}
-            self.title_label.setText(str(show.get("title") or ""))
-            self.meta_label.setText("")
-            self.overview_label.setText("")
             for season in show.get("seasons", []):
-                label = tr("detail.season_label").format(
-                    n=season.get("season_number"), name=season.get("name") or "",
-                    count=season.get("episode_count", "?"))
-                item = QListWidgetItem(label)
+                item = QListWidgetItem()
+                item.setSizeHint(QSize(0, 64))
                 item.setData(Qt.ItemDataRole.UserRole, season)
                 self.list_area.addItem(item)
+                self.list_area.setItemWidget(item, RowWidget(
+                    title=tr("detail.default_season").format(n=season.get("season_number")),
+                    subtitle=str(season.get("name") or ""),
+                    meta=tr("detail.episode_count").format(count=season.get("episode_count", "?")),
+                    icon=placeholder_pixmap(f"S{season.get('season_number')}", QSize(44, 44)),
+                ))
         elif name == "episodes":
+            from .rows import RowWidget
+
             season = payload if isinstance(payload, dict) else {}
-            self.title_label.setText(str(season.get("name") or tr("detail.default_season").format(n=season.get("season_number"))))
-            self.meta_label.setText("")
-            self.overview_label.setText("")
             for ep in season.get("episodes", []):
-                label = tr("detail.episode_label").format(n=int(ep.get("episode_number") or 0), name=ep.get("name") or "")
-                item = QListWidgetItem(label)
+                item = QListWidgetItem()
+                item.setSizeHint(QSize(0, 64))
                 item.setData(Qt.ItemDataRole.UserRole, ep)
                 self.list_area.addItem(item)
+                self.list_area.setItemWidget(item, RowWidget(
+                    title=tr("detail.episode_label").format(n=int(ep.get("episode_number") or 0), name=ep.get("name") or ""),
+                    subtitle=str(ep.get("overview") or ""),
+                    meta=str(ep.get("air_date") or ""),
+                    icon=placeholder_pixmap(f"E{int(ep.get('episode_number') or 0):02d}", QSize(44, 44)),
+                ))
         elif name == "streams":
             self.streams = list(payload or [])
-            self.title_label.setText(tr("panel.streams"))
-            self.meta_label.setText("")
-            self.overview_label.setText("")
             self.streams_table.setSortingEnabled(False)  # remplissage non trie
             self.streams_table.setRowCount(0)
             for stream in self.streams:

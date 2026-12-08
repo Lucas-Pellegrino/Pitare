@@ -445,3 +445,23 @@ def test_detail_header_renders_immediately_while_list_loads(app):
     assert wait_view(page, "streams")
     assert page._list_state == "ready"
     assert page.streams_table.rowCount() == 1
+
+
+def test_detail_seasons_rendered_as_rich_rows(app):
+    """Saisons en lignes riches 64px avec widget, header media conserve."""
+    routes = [
+        ("/api/shows/1399", {
+            "type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
+            "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 10}],
+        }),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    page = MediaDetailPage(client)
+    media = TorrentResult(title="Game of Thrones", uri="", media_type="show", extra={"tmdb_id": 1399})
+    page.show_media(media)
+    assert wait_view(page, "seasons")
+    assert page.title_label.text() == "Game of Thrones"  # header media conservé
+    assert page.list_area.count() == 1
+    item = page.list_area.item(0)
+    assert item.sizeHint().height() == 64
+    assert page.list_area.itemWidget(item) is not None  # ligne riche
