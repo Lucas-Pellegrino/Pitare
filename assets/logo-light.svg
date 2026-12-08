@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 48" width="192" height="48">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6c8cff"/>
+      <stop offset="1" stop-color="#5b7cf5"/>
+    </linearGradient>
+  </defs>
+  <!-- mark -->
+  <rect x="0" y="0" width="48" height="48" rx="11" fill="url(#g)"/>
+  <path d="M19 15.5 L19 32.5 L33.5 24 Z" fill="#ffffff"/>
+  <path d="M37 19.5 a6 6 0 0 1 0 9" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.85"/>
+  <path d="M40.5 16.5 a10.5 10.5 0 0 1 0 15" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.45"/>
+  <!-- wordmark "pitare" (#16181d) -->
+  <g fill="none" stroke="#16181d" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M62 46 V10"/>
+    <path d="M80 20 a9 9 0 1 1 -18 0 a9 9 0 1 1 18 0"/>
+    <path d="M90 19 V34"/>
+    <path d="M94 15 H106"/>
+    <path d="M100 7 V29 q0 5 5 5"/>
+    <path d="M134 24 a9 9 0 1 1 -18 0 a9 9 0 1 1 18 0"/>
+    <path d="M134 15 V34"/>
+    <path d="M144 15 V34"/>
+    <path d="M144 21 C144 15.5 148 13.5 152.5 13.5"/>
+    <path d="M162 24 H180"/>
+    <path d="M180 24 A9 9 0 1 0 179 28.5"/>
+  </g>
+  <circle cx="90" cy="9.5" r="3.4" fill="#16181d"/>
+</svg>

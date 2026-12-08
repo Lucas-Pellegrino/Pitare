@@ -1,10 +1,10 @@
-"""Onglet Recherche : recherche TMDB -> grille de cartes (posters) -> page detail plein ecran.
+"""Onglet Recherche : TMDB -> grille de cartes (posters) -> page detail plein ecran ;
+Providers (brut) -> liste triable paginee de torrents, clic = lecture directe.
 
-Un QStackedWidget bascule entre la page resultats (grille de cartes avec
-vignettes TMDB chargees en async) et la page detail MediaDetailPage :
-film -> streams, serie -> saisons -> episodes -> streams. La lecture part
-de la page detail (signal play_requested) et est geree par la fenetre
-principale.
+Un QStackedWidget bascule entre la page resultats et la page detail
+MediaDetailPage (film -> streams, serie -> saisons -> episodes -> streams).
+Les recherches tournent dans un QThread (loader 'Recherche en cours') :
+les providers mettent ~30 s, l'UI ne doit pas geler.
 """
 
 from __future__ import annotations
@@ -13,12 +13,15 @@ from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
     QStackedWidget,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -26,10 +29,14 @@ from PySide6.QtWidgets import (
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
+from ..media import format_size
 from .media_detail_page import MediaDetailPage
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
-SORT_RAW = ["Pertinence", "Seeds", "Taille", "Titre"]
+RAW_HEADERS = ["Titre", "Qualite", "Taille", "Seeds", "Provider"]
+RAW_PAGE_SIZE = 50
+# colonnes triables : index -> (champ, desc par defaut)
+RAW_SORT_KEYS = {0: ("title", False), 1: ("quality", False), 2: ("size", True), 3: ("seeders", True), 4: ("source", False)}
 
 
 class _SearchWorker(QThread):
@@ -50,7 +57,7 @@ class _SearchWorker(QThread):
 
 
 class SearchTab(QWidget):
-    play_requested = Signal(object)  # TorrentResult (stream) emis par la page detail
+    play_requested = Signal(object)  # TorrentResult (stream) emis par la page detail ou la liste brute
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -58,6 +65,9 @@ class SearchTab(QWidget):
         self.results: list[TorrentResult] = []
         self._worker: _SearchWorker | None = None
         self._loading = False
+        self.page = 0
+        self._sort_col = -1
+        self._sort_desc = False
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
 
@@ -92,12 +102,6 @@ class SearchTab(QWidget):
         self.type_filter.addItems(["Tous les types", "film", "serie", "tv"])
         self.type_filter.currentIndexChanged.connect(self._on_search)
         bar.addWidget(self.type_filter)
-        self.sort_filter = QComboBox()
-        self.sort_filter.addItems(SORT_RAW)
-        self.sort_filter.currentIndexChanged.connect(self._render)
-        self.sort_filter.setVisible(False)
-        bar.addWidget(QLabel(tr("filter.sort") + " :"))
-        bar.addWidget(self.sort_filter)
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
@@ -109,6 +113,10 @@ class SearchTab(QWidget):
         self.raw_warning.setVisible(False)
         rlayout.addWidget(self.raw_warning)
 
+        # resultats : cards (TMDB) ou table (Providers)
+        self.results_stack = QStackedWidget()
+        rlayout.addWidget(self.results_stack, 1)
+
         self.grid = QListWidget()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
@@ -117,7 +125,45 @@ class SearchTab(QWidget):
         self.grid.setSpacing(16)
         self.grid.setWordWrap(True)
         self.grid.clicked.connect(self._on_open)
-        rlayout.addWidget(self.grid, 1)
+        self.results_stack.addWidget(self.grid)
+
+        self.table = QTableWidget(0, len(RAW_HEADERS))
+        self.table.setObjectName("rawTable")
+        self.table.setHorizontalHeaderLabels(RAW_HEADERS)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(30)
+        self.table.setSortingEnabled(False)  # tri gere nous-memes (pagination)
+        header = self.table.horizontalHeader()
+        header.sectionClicked.connect(self._on_sort_header)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for c in (1, 2, 3, 4):
+            header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.clicked.connect(self._on_open)
+        self.results_stack.addWidget(self.table)
+
+        # pagination (mode Providers)
+        self.pager_widget = QWidget()
+        pager = QHBoxLayout(self.pager_widget)
+        pager.setContentsMargins(0, 0, 0, 0)
+        self.prev_btn = QPushButton("\u25C0  Precedent")
+        self.prev_btn.setObjectName("secondary")
+        self.next_btn = QPushButton("Suivant  \u25B6")
+        self.next_btn.setObjectName("secondary")
+        self.page_label = QLabel("")
+        self.page_label.setObjectName("subtitle")
+        self.prev_btn.clicked.connect(self._prev_page)
+        self.next_btn.clicked.connect(self._next_page)
+        pager.addStretch(1)
+        pager.addWidget(self.prev_btn)
+        pager.addWidget(self.page_label)
+        pager.addWidget(self.next_btn)
+        pager.addStretch(1)
+        self.pager_widget.setVisible(False)
+        rlayout.addWidget(self.pager_widget)
 
         empty_box = QWidget()
         empty_box.setObjectName("emptyBox")
@@ -138,7 +184,7 @@ class SearchTab(QWidget):
         elayout.addWidget(hint)
         rlayout.addWidget(empty_box, 1)
         self.empty_box = empty_box
-        self.grid.setVisible(False)
+        self.results_stack.setVisible(False)
 
         self.stack.addWidget(results_page)
 
@@ -162,7 +208,6 @@ class SearchTab(QWidget):
         raw = self.raw_mode
         self.type_filter.setEnabled(not raw)
         self.raw_warning.setVisible(raw)
-        self.sort_filter.setVisible(raw)
         self._on_search()
 
     def _on_search(self) -> None:
@@ -174,6 +219,8 @@ class SearchTab(QWidget):
         else:
             media_type = self.type_filter.currentText()
             fn = lambda: self.client.search(query, None if media_type == "Tous les types" else media_type)
+        self.page = 0
+        self._sort_col = -1
         self._set_loading(True, tr("search.running"))
         worker = _SearchWorker(fn)
         worker.done.connect(self._on_search_done)
@@ -185,7 +232,7 @@ class SearchTab(QWidget):
         self._loading = loading
         self.empty_label.setText(message)
         self.empty_box.setVisible(loading or not self.results)
-        self.grid.setVisible(not loading and bool(self.results))
+        self.results_stack.setVisible(not loading and bool(self.results))
         self.count_label.setText(message if loading else tr("search.count").format(n=len(self.results)))
         self.search_input.setEnabled(not loading)
 
@@ -201,40 +248,91 @@ class SearchTab(QWidget):
         self._set_loading(False)
         self.empty_label.setText(tr("catalog.error").format(exc=message))
         self.empty_box.setVisible(True)
-        self.grid.setVisible(False)
+        self.results_stack.setVisible(False)
         self.count_label.setText("")
 
-    def _render(self) -> None:
+    # --- tri + pagination (mode Providers) -----------------------------------
+
+    def _on_sort_header(self, col: int) -> None:
+        if not self.raw_mode:
+            return
+        if self._sort_col == col:
+            self._sort_desc = not self._sort_desc
+        else:
+            self._sort_col = col
+            _, self._sort_desc = RAW_SORT_KEYS[col]
+        self.page = 0
+        self._render()
+
+    def _sorted(self) -> list[TorrentResult]:
         items = list(self.results)
+        if self._sort_col in RAW_SORT_KEYS:
+            key = RAW_SORT_KEYS[self._sort_col][0]
+            items.sort(key=lambda r: (getattr(r, key) or "").lower() if isinstance(getattr(r, key), str) else (getattr(r, key) or 0), reverse=self._sort_desc)
+        return items
+
+    def _prev_page(self) -> None:
+        if self.page > 0:
+            self.page -= 1
+            self._render()
+
+    def _next_page(self) -> None:
+        self.page += 1
+        self._render()
+
+    # --- rendu ---------------------------------------------------------------
+
+    def _render(self) -> None:
+        has = bool(self.results)
+        self.results_stack.setVisible(has and not self._loading)
+        self.empty_box.setVisible(not has or self._loading)
+        if not has:
+            self.empty_label.setText(tr("search.empty_results"))
+        self.count_label.setText(tr("search.count").format(n=len(self.results)))
+        self.pager_widget.setVisible(self.raw_mode and has)
         if self.raw_mode:
-            order = self.sort_filter.currentText()
-            if order == "Seeds":
-                items.sort(key=lambda r: r.seeders, reverse=True)
-            elif order == "Taille":
-                items.sort(key=lambda r: r.size, reverse=True)
-            elif order == "Titre":
-                items.sort(key=lambda r: r.title.lower())
+            self.results_stack.setCurrentWidget(self.table)
+            self._render_table()
+        else:
+            self.results_stack.setCurrentWidget(self.grid)
+            self._render_grid()
+
+    def _render_grid(self) -> None:
         self.grid.clear()
-        for r in items:
+        for r in self.results:
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             self.grid.addItem(item)
-            if r.uri:  # torrent direct (recherche brute) : chip = qualite
-                chip = r.quality or ""
-            else:
-                year = r.extra.get("year") if isinstance(r.extra, dict) else None
-                chip = str(year) if year else (r.media_type or "")
+            year = r.extra.get("year") if isinstance(r.extra, dict) else None
+            chip = str(year) if year else (r.media_type or "")
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
-        has = bool(self.results)
-        self.grid.setVisible(has)
-        self.empty_box.setVisible(not has)
-        if not has:
-            self.empty_label.setText(tr("search.empty_results"))
-        self.count_label.setText(tr("search.count").format(n=len(self.results)))
+
+    def _render_table(self) -> None:
+        items = self._sorted()
+        pages = max(1, (len(items) + RAW_PAGE_SIZE - 1) // RAW_PAGE_SIZE)
+        self.page = min(self.page, pages - 1)
+        self.table.setRowCount(0)
+        for r in items[self.page * RAW_PAGE_SIZE : (self.page + 1) * RAW_PAGE_SIZE]:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            title = QTableWidgetItem(r.title)
+            title.setData(Qt.ItemDataRole.UserRole, r)
+            self.table.setItem(row, 0, title)
+            self.table.setItem(row, 1, QTableWidgetItem(r.quality or "-"))
+            self.table.setItem(row, 2, QTableWidgetItem(format_size(r.size) if r.size else "-"))
+            seeds = QTableWidgetItem(str(r.seeders))
+            seeds.setData(Qt.ItemDataRole.UserRole, r.seeders)
+            self.table.setItem(row, 3, seeds)
+            self.table.setItem(row, 4, QTableWidgetItem(r.source or "-"))
+        self.page_label.setText(f"Page {self.page + 1} / {pages}")
+        self.prev_btn.setEnabled(self.page > 0)
+        self.next_btn.setEnabled(self.page < pages - 1)
+        self.table.horizontalHeader().setSortIndicator(self._sort_col if self._sort_col >= 0 else -1,
+                                                        Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
@@ -243,22 +341,22 @@ class SearchTab(QWidget):
             item = self.grid.item(i)
             result = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(result, TorrentResult) and result.title == key:
-                if result.uri:
-                    chip = result.quality or ""
-                else:
-                    year = result.extra.get("year") if isinstance(result.extra, dict) else None
-                    chip = str(year) if year else (result.media_type or "")
+                year = result.extra.get("year") if isinstance(result.extra, dict) else None
+                chip = str(year) if year else (result.media_type or "")
                 item.setIcon(compose_card(pix, result.title, chip))
 
     def _on_open(self) -> None:
+        if self.raw_mode:
+            item = self.table.item(self.table.currentRow(), 0)
+            result = item.data(Qt.ItemDataRole.UserRole) if item else None
+            if isinstance(result, TorrentResult):
+                self.play_requested.emit(result)  # torrent direct : lecture immediate
+            return
         item = self.grid.currentItem()
         if item is None:
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(result, TorrentResult):
-            return
-        if result.uri:  # torrent direct (recherche brute) : lecture immediate
-            self.play_requested.emit(result)
             return
         self.detail.show_media(result)
         self.stack.setCurrentIndex(1)

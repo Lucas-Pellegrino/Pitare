@@ -49,18 +49,24 @@ class FakeSession:
 
 
 def wait_view(page, expected, timeout=5.0):
-    """Pompe la boucle d'evenements jusqu'a la vue attendue (deadline ~5 s)."""
+    """Attend la vue attendue : wait bloquant sur le worker + pompage pour delivrer les signaux."""
     deadline = time.monotonic() + timeout
     while page.view != expected and time.monotonic() < deadline:
-        QTest.qWait(50)
+        w = page._worker
+        if w is not None and w.isRunning():
+            w.wait(200)
+        QTest.qWait(20)
     return page.view == expected
 
 
 def wait_search(tab, timeout=5.0):
-    """Pompe la boucle jusqu'a la fin du worker de recherche."""
+    """Attend la fin du worker de recherche (wait bloquant, puis pompage des signaux)."""
     deadline = time.monotonic() + timeout
-    while (tab._worker is not None and tab._worker.isRunning()) and time.monotonic() < deadline:
-        QTest.qWait(50)
+    while tab._worker is not None and time.monotonic() < deadline:
+        w = tab._worker
+        if w.isRunning():
+            w.wait(200)
+        QTest.qWait(20)
     QTest.qWait(50)
     return tab._worker is None
 
@@ -270,24 +276,28 @@ def test_search_tab_raw_mode_lists_torrents_and_plays(app):
     tab._on_search()
     assert wait_search(tab)
     assert len(tab.results) == 1
-    assert tab.grid.count() == 1
+    assert tab.table.rowCount() == 1  # liste (table), pas de cards en mode brut
+    assert tab.results_stack.currentWidget() is tab.table
     assert tab.stack.currentIndex() == 0  # pas de page detail pour un torrent direct
     played = []
     tab.play_requested.connect(lambda r: played.append(r))
-    tab.grid.setCurrentRow(0)
+    tab.table.setCurrentCell(0, 0)
     tab._on_open()
     assert len(played) == 1
     assert played[0].uri.startswith("magnet:?xt=urn:btih:cccc")
 
 
-def test_search_tab_raw_mode_sortable(app):
-    from pitare.ui.search_tab import SearchTab
+def test_search_tab_raw_mode_sortable_and_paginated(app):
+    from pitare.ui.search_tab import SearchTab, RAW_PAGE_SIZE
 
     routes = [("/api/search/torrents", [
         {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
          "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
         {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Alpha.720p", "resolution": "720p",
          "size_bytes": 900, "seeds": 50, "info_hash": "b" * 40},
+    ] + [
+        {"uri": "magnet:?xt=urn:btih:" + chr(99 + i) * 40, "name": f"T{i:02d}", "resolution": "720p",
+         "size_bytes": i, "seeds": i, "info_hash": chr(99 + i) * 40} for i in range(RAW_PAGE_SIZE)
     ])]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
@@ -295,8 +305,13 @@ def test_search_tab_raw_mode_sortable(app):
     tab.search_input.setText("x")
     tab._on_search()
     assert wait_search(tab)
-    titles = [tab.grid.item(i).data(Qt.ItemDataRole.UserRole).title for i in range(tab.grid.count())]
-    assert titles == ["Zeta.1080p", "Alpha.720p"]  # pertinence = ordre daemon
-    tab.sort_filter.setCurrentText("Seeds")
-    titles = [tab.grid.item(i).data(Qt.ItemDataRole.UserRole).title for i in range(tab.grid.count())]
-    assert titles == ["Alpha.720p", "Zeta.1080p"]
+    assert tab.table.rowCount() == RAW_PAGE_SIZE  # page 1 paginee
+    assert not tab.pager_widget.isHidden()
+    tab._on_sort_header(3)  # Seeds, desc
+    first = tab.table.item(0, 0).text()
+    assert first == "Alpha.720p"  # 50 seeds > T49 (49)
+    tab._on_sort_header(3)  # re-clic : asc
+    assert tab.table.item(0, 0).text() == "T00"  # 0 seeds, plus petit
+    tab._next_page()
+    assert tab.page == 1
+    assert tab.table.rowCount() == 2  # 2 resultats restants

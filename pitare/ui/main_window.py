@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -31,6 +31,27 @@ from .history_view import HistoryView
 from .mini_player import MiniPlayer
 from .search_tab import SearchTab
 from .sidebar import NavSidebar
+
+
+class _PlayWorker(QThread):
+    """Handshake /api/playback (+ sous-titres) dans un thread : le daemon met
+    parfois ~30 s a bufferiser, l'UI affiche un loader pendant ce temps."""
+
+    done = Signal(dict, str)  # session, sub_path
+    failed = Signal(str)
+
+    def __init__(self, fn) -> None:
+        super().__init__()
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            session, sub_path = self._fn()
+            self.done.emit(session, sub_path)
+        except DaemonError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:  # sous-titres : jamais bloquant
+            self.failed.emit(str(exc))
 
 
 class MainWindow(QMainWindow):
@@ -115,11 +136,42 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("")
         self._refresh_daemon_label()
 
+        # overlay loader affiche pendant le handshake de lecture (daemon lent a bufferiser)
+        self._play_worker: _PlayWorker | None = None
+        self.busy_overlay = QLabel(central)
+        self.busy_overlay.setObjectName("busyOverlay")
+        self.busy_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.busy_overlay.setStyleSheet(
+            "QLabel#busyOverlay { background: rgba(0, 0, 0, 180); color: white;"
+            " font-size: 16px; border-radius: 8px; padding: 24px; }"
+        )
+        self.busy_overlay.setWordWrap(True)
+        self.busy_overlay.setVisible(False)
+        self._layout_busy()
+
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_tab.focus_search)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
         QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(2))
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(3))
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_stop)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._layout_busy()
+
+    def _layout_busy(self) -> None:
+        central = self.centralWidget()
+        if central is not None:
+            self.busy_overlay.setGeometry(central.rect())
+
+    def _show_busy(self, text: str) -> None:
+        self._layout_busy()
+        self.busy_overlay.setText(text)
+        self.busy_overlay.setVisible(True)
+        self.busy_overlay.raise_()
+
+    def _hide_busy(self) -> None:
+        self.busy_overlay.setVisible(False)
 
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
@@ -147,6 +199,11 @@ class MainWindow(QMainWindow):
         self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),
                    start_percent=entry.get("progress", 0) * 100)
 
+    def _on_play_failed(self, message: str) -> None:
+        self._play_worker = None
+        self._hide_busy()
+        QMessageBox.warning(self, "Flux indisponible", message)
+
     def _enqueue(self, result: TorrentResult) -> None:
         self.queue.append(result)
         self.statusBar().showMessage(f"+ file d'attente ({len(self.queue)}) : {result.title}")
@@ -164,55 +221,70 @@ class MainWindow(QMainWindow):
     def _play(self, result: TorrentResult, start_percent: float | None = None) -> None:
         if not result.uri:
             return
+        self._show_busy(tr("play.loading").format(title=result.title))
+        self._start_play_worker(result, start_percent)
+
+    def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None) -> None:
         tmdb_id = result.extra.get("tmdb_id") or 0
         kind = result.media_type if result.media_type in ("movie", "episode") else "movie"
         season = result.extra.get("season")
         episode = result.extra.get("episode")
-        try:
-            session = self.client.play(result.uri, tmdb_id, kind, season, episode,
-                                       info_hash=str(result.extra.get("info_hash") or ""))
-            if session.get("state") == "choosing_file":
-                files = session.get("files") or []
-                videos = video_files(
-                    [{"name": f.get("name", ""), "size": f.get("size_bytes", 0), "index": f.get("index")} for f in files]
-                )
-                file_index = None
-                if len(videos) > 1:
-                    from .episode_dialog import EpisodeDialog
+        info_hash = str(result.extra.get("info_hash") or "")
 
-                    dialog = EpisodeDialog(result.title, videos, self)
-                    if not dialog.exec():
-                        return
-                    file_index = dialog.selected_index
-                session = self.client.play(result.uri, tmdb_id, kind, season, episode, file_index=file_index,
-                                           info_hash=str(result.extra.get("info_hash") or ""))
-            stream_url = session.get("stream_url")
-            if not stream_url:
-                raise DaemonError("le daemon n'a pas renvoye d'URL de stream")
-        except DaemonError as exc:
-            QMessageBox.warning(self, "Flux indisponible", str(exc))
+        def fn():
+            session = self.client.play(result.uri, tmdb_id, kind, season, episode,
+                                       file_index=file_index, info_hash=info_hash)
+            sub_path = None
+            try:
+                sub_path = download_subtitle(
+                    result.title,
+                    [self.settings.subtitle_language, self.settings.subtitle_fallback_language],
+                    Path(default_config_dir() / "subtitles"),
+                    self.settings.opensubtitles_username,
+                    self.settings.opensubtitles_password,
+                )
+            except Exception:
+                sub_path = None
+            return session, sub_path
+
+        worker = _PlayWorker(fn)
+        worker.done.connect(lambda s, sub: self._on_play_done(result, s, sub, start_percent, file_index))
+        worker.failed.connect(self._on_play_failed)
+        self._play_worker = worker
+        worker.start()
+
+    def _on_play_done(self, result: TorrentResult, session: dict, sub_path, start_percent: float | None, file_index: int | None) -> None:
+        self._play_worker = None
+        if session.get("state") == "choosing_file" and file_index is None:
+            files = session.get("files") or []
+            videos = video_files(
+                [{"name": f.get("name", ""), "size": f.get("size_bytes", 0), "index": f.get("index")} for f in files]
+            )
+            if len(videos) > 1:
+                from .episode_dialog import EpisodeDialog
+
+                dialog = EpisodeDialog(result.title, videos, self)
+                if not dialog.exec():
+                    self._hide_busy()
+                    return
+                self._show_busy(tr("play.loading").format(title=result.title))
+                self._start_play_worker(result, start_percent, file_index=dialog.selected_index)
+                return
+        stream_url = session.get("stream_url")
+        if not stream_url:
+            self._hide_busy()
+            QMessageBox.warning(self, "Flux indisponible", "le daemon n'a pas renvoye d'URL de stream")
             return
         self.session_id = session.get("id")
-
-        sub_path = None
-        try:
-            sub_path = download_subtitle(
-                result.title,
-                [self.settings.subtitle_language, self.settings.subtitle_fallback_language],
-                Path(default_config_dir() / "subtitles"),
-                self.settings.opensubtitles_username,
-                self.settings.opensubtitles_password,
-            )
-        except Exception:
-            sub_path = None
-
         if start_percent is None:
             start_percent = self.library.get_progress(result.uri) * 100 or None
         try:
             self.player.play(stream_url, sub_path, start_percent)
         except PlayerError as exc:
+            self._hide_busy()
             QMessageBox.warning(self, "Lecteur", str(exc))
             return
+        self._hide_busy()
         self.current = result
         self.mini.show_track(result.title)
         self.mini.set_playing(True)
