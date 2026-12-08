@@ -204,6 +204,11 @@ class SearchTab(QWidget):
     def focus_search(self) -> None:
         self.search_input.setFocus()
 
+    def run_search(self, query: str) -> None:
+        """Lance une recherche depuis la barre globale de la fenetre principale."""
+        self.search_input.setText(query)
+        self._on_search()
+
     def show_results(self) -> None:
         self.stack.setCurrentIndex(0)
 

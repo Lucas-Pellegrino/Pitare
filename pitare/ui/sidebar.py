@@ -70,9 +70,6 @@ class NavSidebar(QWidget):
         layout.addStretch(1)
         foot = QHBoxLayout()
         foot.setContentsMargins(16, 0, 16, 0)
-        self.daemon_pill = QLabel(daemon_text)
-        self.daemon_pill.setObjectName("daemonPill")
-        foot.addWidget(self.daemon_pill)
         foot.addStretch(1)
         gear = QPushButton("\u2699  Parametres")
         gear.setObjectName("ghost")
@@ -88,12 +85,6 @@ class NavSidebar(QWidget):
         label.setObjectName("sectionLabel")
         label.setContentsMargins(16, 0, 16, 0)
         layout.addWidget(label)
-
-    def set_daemon(self, text: str, online: bool) -> None:
-        self.daemon_pill.setText(text)
-        self.daemon_pill.setStyleSheet(
-            f"QLabel#daemonPill {{ background: {'#30a46c' if online else '#e5484d'}; }}"
-        )
 
     def set_current(self, row: int) -> None:
         self.list.setCurrentRow(row)

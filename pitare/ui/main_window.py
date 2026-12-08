@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QMessageBox,
     QSplitter,
@@ -86,10 +87,16 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         top.setContentsMargins(16, 12, 16, 12)
         top.setSpacing(12)
+        self.global_search = QLineEdit()
+        self.global_search.setPlaceholderText(tr("topbar.search.placeholder"))
+        self.global_search.setClearButtonEnabled(True)
+        self.global_search.setMaximumWidth(480)
+        self.global_search.returnPressed.connect(self._on_global_search)
+        top.addWidget(self.global_search)
+        top.addStretch(1)
         self.page_title = QLabel(tr("nav.search"))
         self.page_title.setObjectName("pageTitle")
         top.addWidget(self.page_title)
-        top.addStretch(1)
         self.daemon_label = QLabel("")
         self.daemon_label.setObjectName("daemonPill")
         top.addWidget(self.daemon_label)
@@ -173,6 +180,13 @@ class MainWindow(QMainWindow):
     def _hide_busy(self) -> None:
         self.busy_overlay.setVisible(False)
 
+    def _on_global_search(self) -> None:
+        query = self.global_search.text().strip()
+        if not query:
+            return
+        self.sidebar.set_current(0)
+        self.search_tab.run_search(query)
+
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
         titles = [tr("nav.search"), tr("nav.catalog"), tr("nav.downloads"), tr("nav.history")]
@@ -193,7 +207,6 @@ class MainWindow(QMainWindow):
         self.daemon_label.setStyleSheet(
             "QLabel#daemonPill { background: %s; }" % ("#30a46c" if ok else "#e5484d")
         )
-        self.sidebar.set_daemon(f"\u25CF {state}", ok)
 
     def _play_entry(self, entry: dict) -> None:
         self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),

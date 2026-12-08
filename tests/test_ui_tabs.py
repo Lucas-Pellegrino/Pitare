@@ -256,6 +256,11 @@ def test_main_window_builds_with_tabs(app):
     window = MainWindow(load_settings(), client, Player("mpv"))
     assert window.stack.count() == 4  # Recherche, Catalogue, Telechargements, Historique
     assert window.stack.widget(0) is window.search_tab
+    # recherche globale : top bar -> onglet recherche
+    window.global_search.setText("matrix")
+    window._on_global_search()
+    assert window.search_tab.search_input.text() == "matrix"
+    assert window.stack.currentIndex() == 0
 
 
 def test_search_tab_raw_mode_lists_torrents_and_plays(app):
