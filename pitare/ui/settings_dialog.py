@@ -61,6 +61,23 @@ class SettingsDialog(QDialog):
         self.theme.setCurrentText(settings.theme)
         form.addRow("Theme :", self.theme)
 
+        self.accent = QLineEdit(settings.accent_color)
+        form.addRow("Couleur d'accent (#RRGGBB) :", self.accent)
+
+        self.density = QComboBox()
+        self.density.addItems(["comfortable", "compact"])
+        self.density.setCurrentText(settings.density)
+        form.addRow("Densite :", self.density)
+
+        self.tv_mode = QCheckBox("Mode TV (gros caracteres, navigation clavier)")
+        self.tv_mode.setChecked(settings.tv_mode)
+        form.addRow(self.tv_mode)
+
+        self.language = QComboBox()
+        self.language.addItems(["fr", "en"])
+        self.language.setCurrentText(settings.language)
+        form.addRow("Langue :", self.language)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -80,4 +97,8 @@ class SettingsDialog(QDialog):
         self.settings.subtitle_fallback_language = self.sub_fallback.text().strip() or "en"
         self.settings.opensubtitles_username = self.os_user.text().strip()
         self.settings.theme = self.theme.currentText()
+        self.settings.accent_color = self.accent.text().strip() or "#5b8def"
+        self.settings.density = self.density.currentText()
+        self.settings.tv_mode = self.tv_mode.isChecked()
+        self.settings.language = self.language.currentText()
         self.accept()

@@ -116,6 +116,11 @@ class ElementumClient:
             raise DaemonError("format de reponse /status inattendu")
         return data
 
+    def control_torrent(self, action: str, torrent_id: str) -> dict:
+        if action not in ("pause", "resume", "delete"):
+            raise DaemonError(f"action inconnue: {action}")
+        return self._post(action, {"id": torrent_id})
+
     def files(self, uri: str) -> list[dict]:
         data = self._get("files", params={"uri": quote(uri, safe="")})
         items = data.get("files", data) if isinstance(data, dict) else data

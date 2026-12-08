@@ -1,19 +1,24 @@
-"""Fenetre principale : recherche, filtres, resultats, lecture et progression."""
+"""Fenetre principale : sidebar, vues empilees, panneau details, mini-lecteur."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
-    QProgressBar,
     QPushButton,
+    QSplitter,
+    QStackedWidget,
     QTabWidget,
     QTableWidget,
     QTableWidgetItem,
@@ -21,12 +26,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import Settings
+from ..config import Settings, default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
+from ..i18n import set_language, tr
+from ..library import Library
+from ..media import video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle
+from .catalogue import CatalogueWidget
+from .details_panel import DetailsPanel
+from .downloads_view import DownloadsView
+from .history_view import HistoryView
+from .mini_player import MiniPlayer
+from .sidebar import NavSidebar
 
 HEADERS = ["Titre", "Qualite", "Taille (Mo)", "Seeders", "Source"]
+EPISODE_RE = re.compile(r"^(?P<base>.*?)\s*[Ss](?P<season>\d{1,2})[Ee](?P<episode>\d{1,3})\s*$")
 
 
 def format_size(size_bytes: int) -> str:
@@ -39,54 +54,64 @@ class MainWindow(QMainWindow):
         self.settings = settings
         self.client = client
         self.player = player
+        self.library = Library(default_config_dir() / "library.json")
         self.results: list[TorrentResult] = []
+        self.queue: list[TorrentResult] = []
+        self.current: TorrentResult | None = None
+        set_language(settings.language)
+
         self._status_timer = QTimer(self)
         self._status_timer.setInterval(2000)
         self._status_timer.timeout.connect(self._poll_status)
 
-        self.setWindowTitle("Pitare")
-        self.resize(1000, 640)
+        self.setWindowTitle(tr("app.title"))
+        self.resize(1280, 720)
 
         central = QWidget(self)
         root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        tabs = QTabWidget()
-        tabs.setDocumentMode(True)
-        root.addWidget(tabs)
-
-        search_page = QWidget()
-        layout = QVBoxLayout(search_page)
-        layout.setContentsMargins(16, 12, 16, 12)
-        layout.setSpacing(10)
-        tabs.addTab(search_page, "Recherche")
-
-        header = QHBoxLayout()
-        title = QLabel("Pitare")
-        title.setObjectName("title")
-        header.addWidget(title)
-        header.addStretch(1)
+        top = QHBoxLayout()
+        top.setContentsMargins(12, 8, 12, 8)
+        self.title_label = QLabel(tr("app.title"))
+        self.title_label.setObjectName("title")
+        top.addWidget(self.title_label)
+        top.addStretch(1)
         self.daemon_label = QLabel("")
         self.daemon_label.setObjectName("subtitle")
-        header.addWidget(self.daemon_label)
-        layout.addLayout(header)
+        top.addWidget(self.daemon_label)
+        root.addLayout(top)
+
+        body = QSplitter(Qt.Orientation.Horizontal)
+        root.addWidget(body, 1)
+
+        self.sidebar = NavSidebar(tr)
+        body.addWidget(self.sidebar)
+
+        self.stack = QStackedWidget()
+        body.addWidget(self.stack)
+
+        search_page = QWidget()
+        slayout = QVBoxLayout(search_page)
+        slayout.setContentsMargins(12, 8, 12, 8)
+        slayout.setSpacing(8)
 
         search_row = QHBoxLayout()
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Rechercher un titre, une annee, un film ou une serie...")
+        self.search_input.setPlaceholderText(tr("search.placeholder"))
         self.search_input.setClearButtonEnabled(True)
         self.search_input.returnPressed.connect(self._on_search)
-        search_btn = QPushButton("Rechercher")
-        search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        search_btn = QPushButton(tr("search.button"))
         search_btn.clicked.connect(self._on_search)
         search_row.addWidget(self.search_input, 1)
         search_row.addWidget(search_btn)
-        layout.addLayout(search_row)
+        slayout.addLayout(search_row)
 
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
         self.type_filter = QComboBox()
-        self.type_filter.addItems(["Tous les types", "film", "serie"])
+        self.type_filter.addItems(["Tous les types", "film", "serie", "tv"])
         self.quality_filter = QComboBox()
         self.quality_filter.addItems(["Toutes qualites", "720p", "1080p", "2160p", "4K"])
         self.sort_order = QComboBox()
@@ -98,7 +123,7 @@ class MainWindow(QMainWindow):
         self.count_label.setObjectName("subtitle")
         filter_row.addStretch(1)
         filter_row.addWidget(self.count_label)
-        layout.addLayout(filter_row)
+        slayout.addLayout(filter_row)
 
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setHorizontalHeaderLabels(HEADERS)
@@ -108,60 +133,82 @@ class MainWindow(QMainWindow):
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         self.table.doubleClicked.connect(self._on_play_selected)
-        layout.addWidget(self.table, 1)
+        self.table.currentCellChanged.connect(self._on_cell_changed)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_context_menu)
+        slayout.addWidget(self.table, 1)
 
-        self.empty_label = QLabel("Lancez une recherche pour afficher les resultats.")
+        self.empty_label = QLabel(tr("empty"))
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.empty_label)
+        slayout.addWidget(self.empty_label)
         self.empty_label.setVisible(True)
         self.table.setVisible(False)
 
-        bottom = QHBoxLayout()
-        self.progress = QProgressBar()
-        self.progress.setVisible(False)
-        self.progress.setFormat("Telechargement %p%")
-        self.status_label = QLabel("")
-        self.status_label.setObjectName("status")
-        stop_btn = QPushButton("Arreter")
-        stop_btn.setObjectName("danger")
-        stop_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        stop_btn.clicked.connect(self._on_stop)
-        bottom.addWidget(self.progress, 1)
-        bottom.addWidget(self.status_label)
-        bottom.addWidget(stop_btn)
-        layout.addLayout(bottom)
+        self.stack.addWidget(search_page)
 
-        from .catalogue import CatalogueWidget
-
+        tabs = QTabWidget()
+        tabs.setDocumentMode(True)
         self.catalogue = CatalogueWidget(client)
         self.catalogue.play_requested.connect(self._play)
-        tabs.addTab(self.catalogue, "Catalogue")
+        tabs.addTab(self.catalogue, tr("nav.catalog"))
+        self.stack.addWidget(tabs)
+
+        self.downloads = DownloadsView(client)
+        self.stack.addWidget(self.downloads)
+
+        self.history_view = HistoryView(self.library)
+        self.history_view.play_requested.connect(self._play_entry)
+        self.stack.addWidget(self.history_view)
+
+        self.sidebar.section_changed.connect(self._on_section)
+
+        self.details = DetailsPanel()
+        self.details.play_clicked.connect(self._play)
+        self.details.queue_clicked.connect(self._enqueue)
+        self.details.favorite_toggled.connect(self._toggle_favorite)
+        body.addWidget(self.details)
+        body.setStretchFactor(1, 1)
+
+        self.mini = MiniPlayer()
+        self.mini.play_pause_clicked.connect(self._toggle_pause)
+        self.mini.stop_clicked.connect(self._on_stop)
+        self.mini.next_clicked.connect(self._play_next)
+        self.mini.seeked.connect(self._on_seek)
+        self.mini.volume_changed.connect(self._on_volume)
+        root.addWidget(self.mini)
 
         self.setCentralWidget(central)
         self.statusBar().showMessage("")
         self._refresh_daemon_label()
 
-        menu = self.menuBar()
-        file_menu = menu.addMenu("&Fichier")
-        quit_action = file_menu.addAction("&Quitter")
-        quit_action.triggered.connect(self.close)
-        options_menu = menu.addMenu("&Options")
-        providers_action = options_menu.addAction("&Providers...")
-        providers_action.triggered.connect(self.open_providers_dialog)
-        settings_action = options_menu.addAction("&Parametres...")
-        settings_action.triggered.connect(self.open_settings_dialog)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_input.setFocus)
+        QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
+        QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(2))
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(3))
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_stop)
+
+    def _on_section(self, row: int) -> None:
+        self.stack.setCurrentIndex(row)
+        if row == 2:
+            self.downloads.start()
+        else:
+            self.downloads.stop()
+        if row == 3:
+            self.history_view.refresh()
 
     def _refresh_daemon_label(self) -> None:
         ok = self.client.ping()
-        self.daemon_label.setText(
-            f"daemon : {self.client.base_url} (en ligne)" if ok else f"daemon : {self.client.base_url} (hors ligne)"
-        )
+        state = tr("daemon.online") if ok else tr("daemon.offline")
+        self.daemon_label.setText(f"{self.client.base_url} ({state})")
 
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
         if not query:
             return
+        episode = EPISODE_RE.match(query)
+        if episode:
+            query = f"{episode.group('base')} S{int(episode.group('season')):02d}E{int(episode.group('episode')):02d}"
         self.statusBar().showMessage(f"Recherche de \u00ab {query} \u00bb...")
         media_type = self.type_filter.currentText()
         try:
@@ -172,11 +219,10 @@ class MainWindow(QMainWindow):
         if not self.results:
             self.statusBar().showMessage("Aucun resultat.")
         else:
-            self.statusBar().showMessage(f"{len(self.results)} resultat(s) pour \u00ab {query} \u00bb")
+            self.statusBar().showMessage(f"{len(self.results)} resultat(s)")
         self._apply_filters()
 
     def _apply_filters(self) -> None:
-        quality = self.quality_filter.currentText()
         items = self._visible_results()
         self.table.setRowCount(0)
         for row, r in enumerate(items):
@@ -190,22 +236,14 @@ class MainWindow(QMainWindow):
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
         self.table.horizontalHeader().setStretchLastSection(True)
-        has_results = bool(items)
-        self.table.setVisible(has_results)
-        self.empty_label.setVisible(not has_results)
-        self.count_label.setText(f"{len(items)} / {len(self.results)} affiche(s)")
-
-    def _selected_result(self) -> TorrentResult | None:
-        row = self.table.currentRow()
-        shown = self._visible_results()
-        return shown[row] if 0 <= row < len(shown) else None
+        has = bool(items)
+        self.table.setVisible(has)
+        self.empty_label.setVisible(not has)
+        self.count_label.setText(f"{len(items)} / {len(self.results)}")
 
     def _visible_results(self) -> list[TorrentResult]:
         quality = self.quality_filter.currentText()
-        items = [
-            r for r in self.results
-            if quality == "Toutes qualites" or quality.lower() in r.quality.lower()
-        ]
+        items = [r for r in self.results if quality == "Toutes qualites" or quality.lower() in r.quality.lower()]
         sort = self.sort_order.currentText()
         if sort == "Seeders":
             items.sort(key=lambda r: r.seeders, reverse=True)
@@ -213,16 +251,66 @@ class MainWindow(QMainWindow):
             items.sort(key=lambda r: r.size, reverse=True)
         return items
 
+    def _selected_result(self) -> TorrentResult | None:
+        row = self.table.currentRow()
+        shown = self._visible_results()
+        return shown[row] if 0 <= row < len(shown) else None
+
+    def _on_cell_changed(self, row: int, *_args) -> None:
+        shown = self._visible_results()
+        result = shown[row] if 0 <= row < len(shown) else None
+        if result is not None:
+            progress = self.library.get_progress(result.uri)
+            self.details.set_result(result, self.library.is_favorite(result.uri), progress)
+
+    def _on_context_menu(self, pos) -> None:
+        result = self._selected_result()
+        if result is None:
+            return
+        menu = QMenu(self)
+        play = menu.addAction(tr("play"))
+        queue = menu.addAction(tr("queue.add"))
+        fav = menu.addAction(tr("favorite.remove") if self.library.is_favorite(result.uri) else tr("favorite.add"))
+        magnet = menu.addAction(tr("copy.magnet"))
+        action = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if action == play:
+            self._play(result)
+        elif action == queue:
+            self._enqueue(result)
+        elif action == fav:
+            self._toggle_favorite(result)
+        elif action == magnet:
+            QApplication.clipboard().setText(result.uri)
+
     def _on_play_selected(self) -> None:
         result = self._selected_result()
         if result is not None:
             self._play(result)
 
-    def _play(self, result: TorrentResult) -> None:
+    def _play_entry(self, entry: dict) -> None:
+        self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),
+                   start_percent=entry.get("progress", 0) * 100)
+
+    def _enqueue(self, result: TorrentResult) -> None:
+        self.queue.append(result)
+        self.statusBar().showMessage(f"+ file d'attente ({len(self.queue)}) : {result.title}")
+
+    def _play_next(self) -> None:
+        if self.queue:
+            self._play(self.queue.pop(0))
+
+    def _toggle_favorite(self, result: TorrentResult) -> None:
+        if self.library.is_favorite(result.uri):
+            self.library.remove_favorite(result.uri)
+        else:
+            self.library.add_favorite(result.uri, result.title)
+        self.details.set_result(result, self.library.is_favorite(result.uri), self.library.get_progress(result.uri))
+
+    def _play(self, result: TorrentResult, start_percent: float | None = None) -> None:
         file_index = None
         if result.media_type in ("tv", "serie", "episode") or "pack" in result.title.lower():
             try:
-                from .episode_dialog import EpisodeDialog, video_files
+                from .episode_dialog import EpisodeDialog
 
                 videos = video_files(self.client.files(result.uri))
             except DaemonError:
@@ -243,21 +331,24 @@ class MainWindow(QMainWindow):
             sub_path = download_subtitle(
                 result.title,
                 [self.settings.subtitle_language, self.settings.subtitle_fallback_language],
-                Path(self._subtitle_cache_dir()),
+                Path(default_config_dir() / "subtitles"),
                 self.settings.opensubtitles_username,
                 self.settings.opensubtitles_password,
             )
         except Exception:
             sub_path = None
 
+        if start_percent is None:
+            start_percent = self.library.get_progress(result.uri) * 100 or None
         try:
-            self.player.play(stream_url, sub_path)
+            self.player.play(stream_url, sub_path, start_percent)
         except PlayerError as exc:
             QMessageBox.warning(self, "Lecteur", str(exc))
             return
-        self.progress.setVisible(True)
-        self.status_label.setText(f"Lecture : {result.title}")
-        self.statusBar().showMessage(f"Lecture en cours : {result.title}")
+        self.current = result
+        self.mini.show_track(result.title)
+        self.mini.set_playing(True)
+        self.statusBar().showMessage(f"Lecture : {result.title}")
         self._status_timer.start()
 
     def _poll_status(self) -> None:
@@ -267,20 +358,39 @@ class MainWindow(QMainWindow):
             return
         done = status.get("progress", status.get("downloaded", 0))
         total = status.get("total", 100)
-        if total:
-            self.progress.setValue(int(100 * done / total))
+        percent = 100 * done / total if total else 0
+        self.mini.set_progress(percent / 100)
+        if self.current is not None:
+            self.library.record_play(self.current.uri, self.current.title, percent / 100)
+
+    def _toggle_pause(self) -> None:
+        try:
+            paused = self.player.get_property("pause")
+            self.player.pause(not paused)
+            self.mini.set_playing(bool(paused))
+        except PlayerError:
+            pass
+
+    def _on_seek(self, percent: float) -> None:
+        try:
+            self.player.seek(percent)
+        except PlayerError:
+            pass
+
+    def _on_volume(self, volume: int) -> None:
+        try:
+            self.player.set_volume(volume)
+        except PlayerError:
+            pass
 
     def _on_stop(self) -> None:
         self._status_timer.stop()
         self.player.stop()
-        self.progress.setVisible(False)
-        self.status_label.setText("Lecture arretee.")
+        self.mini.setVisible(False)
         self.statusBar().showMessage("Lecture arretee.")
-
-    def _subtitle_cache_dir(self) -> str:
-        from ..config import default_config_dir
-
-        return str(default_config_dir() / "subtitles")
+        if self.current is not None:
+            self.library.mark_watched(self.current.uri)
+            self.current = None
 
     def open_providers_dialog(self) -> None:
         from .providers_dialog import ProvidersDialog
@@ -294,3 +404,11 @@ class MainWindow(QMainWindow):
         dialog = SettingsDialog(self.settings, self)
         if dialog.exec():
             self.settings = dialog.settings
+            from ..i18n import set_language
+            from .theme import stylesheet
+
+            set_language(self.settings.language)
+            QApplication.instance().setStyleSheet(
+                stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
+            )
+            self.sidebar.retranslate(tr)

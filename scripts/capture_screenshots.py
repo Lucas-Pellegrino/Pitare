@@ -142,6 +142,39 @@ def main() -> int:
     d.grab().save(str(OUT / "08-episode-picker.png"))
     d.close()
 
+    # 09: panneau details (ligne selectionnee)
+    window.sidebar.setCurrentRow(0)
+    pump(app)
+    if window.table.rowCount():
+        window.table.setCurrentCell(0, 0)
+        pump(app, 10)
+    window.grab().save(str(OUT / "09-details.png"))
+
+    # 10: mini-lecteur en lecture
+    window.mini.show_track("Big Buck Bunny (2008)")
+    window.mini.set_progress(0.42)
+    window.mini.set_playing(True)
+    pump(app, 10)
+    window.grab().save(str(OUT / "10-mini-player.png"))
+    window.mini.setVisible(False)
+
+    # 11: telechargements
+    window.sidebar.setCurrentRow(2)
+    pump(app, 10)
+    window.grab().save(str(OUT / "11-downloads.png"))
+
+    # 12: historique
+    window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42)
+    window.sidebar.setCurrentRow(3)
+    pump(app, 10)
+    window.grab().save(str(OUT / "12-history.png"))
+
+    # 13: mode TV + accent personnalise
+    app.setStyleSheet(stylesheet("dark", "#ff7043", "comfortable", True))
+    window.sidebar.setCurrentRow(0)
+    pump(app, 10)
+    window.grab().save(str(OUT / "13-tv-accent.png"))
+
     server.shutdown()
     print(f"{len(list(OUT.glob('*.png')))} captures dans {OUT}")
     return 0

@@ -69,6 +69,17 @@ Fichier JSON selon la plateforme (`~/.config/pitare/settings.json` sous Linux,
 chemin du cache torrents, chemin du lecteur externe, langue des sous-titres, compte
 OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
+## Fonctionnalites
+
+- Sidebar de navigation : Recherche, Catalogue (cartes posters), Telechargements, Historique
+- Panneau details : poster, metadonnees, badges qualite, Lecture / File d'attente / Favori / copier le magnet
+- Mini-lecteur persistant pilote par IPC mpv : pause, seek, volume, episode suivant
+- File d'attente, historique avec reprise (--start=%), favoris, marquer vu
+- Recherche avancee : filtre SxxEyy, type, qualite, tri
+- Selecteur d'episode pour packs/series, sous-titres auto (subliminal) + manuel
+- Mode TV (gros caracteres), theme sombre/clair, couleur d'accent et densite configurables, i18n FR/EN
+- Providers 100% legaux preinstalles, test de connexion, export JSON, ajout tiers avec avertissement
+
 ## Packaging (un seul fichier installable)
 
 Les paquets embarquent **Pitare + le binaire Elementum** de la bonne architecture :
@@ -121,3 +132,8 @@ Voir [`docs/screenshots/`](docs/screenshots/) — **régénérées automatiqueme
 | `06-theme-light.png` | Theme clair |
 | `07-catalogue.png` | Catalogue (grille de cartes posters) |
 | `08-episode-picker.png` | Selecteur d'episode (packs/series) |
+| `09-details.png` | Panneau details (poster, meta, actions) |
+| `10-mini-player.png` | Mini-lecteur (seek, pause, volume, suivant) |
+| `11-downloads.png` | Vue Telechargements |
+| `12-history.png` | Historique / reprise / favoris |
+| `13-tv-accent.png` | Mode TV + accent personnalise |

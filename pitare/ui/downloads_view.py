@@ -1,0 +1,106 @@
+"""Vue Telechargements : torrents en cours (vitesse, ETA, progression, actions)."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..daemon.client import DaemonError, ElementumClient
+
+HEADERS = ["Nom", "Progression", "DL", "UP", "ETA", "Etat"]
+
+
+class DownloadsView(QWidget):
+    def __init__(self, client: ElementumClient) -> None:
+        super().__init__()
+        self.client = client
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        self.title = QLabel("Telechargements")
+        self.title.setObjectName("title")
+        layout.addWidget(self.title)
+        self.table = QTableWidget(0, len(HEADERS))
+        self.table.setHorizontalHeaderLabels(HEADERS)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.verticalHeader().setVisible(False)
+        layout.addWidget(self.table, 1)
+        btn_row = QHBoxLayout()
+        self.pause_btn = QPushButton("Pause")
+        self.resume_btn = QPushButton("Reprendre")
+        self.delete_btn = QPushButton("Supprimer")
+        self.delete_btn.setObjectName("danger")
+        for b in (self.pause_btn, self.resume_btn, self.delete_btn):
+            b.setObjectName("secondary")
+            btn_row.addWidget(b)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+        self.pause_btn.clicked.connect(lambda: self._action("pause"))
+        self.resume_btn.clicked.connect(lambda: self._action("resume"))
+        self.delete_btn.clicked.connect(lambda: self._action("delete"))
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("subtitle")
+        layout.addWidget(self.status_label)
+        self.timer = QTimer(self)
+        self.timer.setInterval(2000)
+        self.timer.timeout.connect(self.refresh)
+
+    def refresh(self) -> None:
+        try:
+            status = self.client.status()
+        except DaemonError:
+            self.status_label.setText("daemon hors ligne")
+            return
+        torrents = status.get("torrents", [])
+        if isinstance(torrents, dict):
+            torrents = list(torrents.values())
+        self.table.setRowCount(0)
+        for row, t in enumerate(torrents):
+            self.table.insertRow(row)
+            prog = t.get("progress", 0)
+            eta = t.get("eta", "")
+            cells = [
+                str(t.get("name", t.get("id", ""))),
+                f"{prog * 100:.0f}%" if isinstance(prog, float) else str(prog),
+                f"{t.get('download_rate', 0) / 1024:.0f} Ko/s",
+                f"{t.get('upload_rate', 0) / 1024:.0f} Ko/s",
+                str(eta),
+                str(t.get("state", "")),
+            ]
+            for col, value in enumerate(cells):
+                item = QTableWidgetItem(value)
+                if col in (1, 2, 3):
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                self.table.setItem(row, col, item)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.status_label.setText(f"{len(torrents)} torrent(s)")
+
+    def _action(self, action: str) -> None:
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        name_item = self.table.item(row, 0)
+        if not name_item:
+            return
+        try:
+            self.client.control_torrent(action, name_item.text())
+        except DaemonError:
+            pass
+        self.refresh()
+
+    def start(self) -> None:
+        self.refresh()
+        self.timer.start()
+
+    def stop(self) -> None:
+        self.timer.stop()

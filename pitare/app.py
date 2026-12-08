@@ -35,7 +35,7 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
     qt_app.setStyle("Fusion")
     from .ui.theme import stylesheet
 
-    qt_app.setStyleSheet(stylesheet(settings.theme))
+    qt_app.setStyleSheet(stylesheet(settings.theme, settings.accent_color, settings.density, settings.tv_mode))
 
     client = ElementumClient(
         host=settings.daemon_host,

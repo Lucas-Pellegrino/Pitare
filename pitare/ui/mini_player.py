@@ -1,0 +1,81 @@
+"""Mini-lecteur persistant en bas de fenetre (seek, pause, volume, file suivante)."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSlider,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..i18n import tr
+
+
+class MiniPlayer(QWidget):
+    play_pause_clicked = Signal()
+    stop_clicked = Signal()
+    next_clicked = Signal()
+    seeked = Signal(float)
+    volume_changed = Signal(int)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setObjectName("miniPlayer")
+        self.setVisible(False)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 6, 12, 6)
+        layout.setSpacing(10)
+
+        self.title_label = QLabel("")
+        self.title_label.setObjectName("subtitle")
+        layout.addWidget(self.title_label, 1)
+
+        self.prev_btn = QPushButton("\u23EE")
+        self.prev_btn.setObjectName("secondary")
+        self.play_btn = QPushButton("\u23F8")
+        self.next_btn = QPushButton("\u23ED")
+        self.next_btn.setObjectName("secondary")
+        self.play_btn.clicked.connect(self.play_pause_clicked)
+        self.next_btn.clicked.connect(self.next_clicked)
+        layout.addWidget(self.prev_btn)
+        layout.addWidget(self.play_btn)
+        layout.addWidget(self.next_btn)
+
+        self.progress = QSlider(Qt.Orientation.Horizontal)
+        self.progress.setRange(0, 1000)
+        self.progress.sliderReleased.connect(self._on_seek)
+        layout.addWidget(self.progress, 2)
+
+        self.vol = QSlider(Qt.Orientation.Horizontal)
+        self.vol.setRange(0, 100)
+        self.vol.setValue(80)
+        self.vol.setMaximumWidth(90)
+        self.vol.valueChanged.connect(self.volume_changed)
+        layout.addWidget(QLabel("\U0001F50A"))
+        layout.addWidget(self.vol)
+
+        self.stop_btn = QPushButton(tr("stop"))
+        self.stop_btn.setObjectName("danger")
+        self.stop_btn.clicked.connect(self.stop_clicked)
+        layout.addWidget(self.stop_btn)
+
+        self._dragging = False
+
+    def _on_seek(self) -> None:
+        self.seeked.emit(self.progress.value() / 10.0)
+
+    def show_track(self, title: str) -> None:
+        self.title_label.setText(title)
+        self.progress.setValue(0)
+        self.setVisible(True)
+
+    def set_progress(self, percent: float) -> None:
+        self.progress.setValue(int(percent * 10))
+
+    def set_playing(self, playing: bool) -> None:
+        self.play_btn.setText("\u23F8" if playing else "\u25B6")

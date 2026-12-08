@@ -25,6 +25,10 @@ class Settings:
     subtitle_language: str = "fr"
     subtitle_fallback_language: str = "en"
     theme: str = "dark"
+    accent_color: str = "#5b8def"
+    density: str = "comfortable"
+    tv_mode: bool = False
+    language: str = "fr"
     opensubtitles_username: str = ""
     opensubtitles_password: str = ""
     extra_providers: list = field(default_factory=list)

@@ -59,14 +59,44 @@ class ProvidersDialog(QDialog):
         self.custom_input.setPlaceholderText("Nom ou URL du provider tiers...")
         add_btn = QPushButton("Ajouter")
         add_btn.clicked.connect(self._on_add_custom)
+        test_btn = QPushButton("Tester")
+        test_btn.setObjectName("secondary")
+        test_btn.clicked.connect(self._on_test)
+        export_btn = QPushButton("Exporter JSON")
+        export_btn.setObjectName("secondary")
+        export_btn.clicked.connect(self._on_export)
         add_row.addWidget(self.custom_input, 1)
         add_row.addWidget(add_btn)
+        add_row.addWidget(test_btn)
+        add_row.addWidget(export_btn)
         layout.addSpacing(8)
         layout.addLayout(add_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
+
+    def _on_test(self) -> None:
+        import requests
+
+        url = self.custom_input.text().strip()
+        if not url:
+            return
+        try:
+            resp = requests.head(url, timeout=8, allow_redirects=True)
+            QMessageBox.information(self, "Test", f"{url} -> HTTP {resp.status_code}")
+        except Exception as exc:
+            QMessageBox.warning(self, "Test", f"Echec: {exc}")
+
+    def _on_export(self) -> None:
+        import json
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getSaveFileName(self, "Exporter la liste des providers", "providers.json", "JSON (*.json)")
+        if path:
+            data = {"legal": load_legal_providers(), "custom": self.settings.extra_providers}
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2, ensure_ascii=False)
 
     def _on_add_custom(self) -> None:
         name = self.custom_input.text().strip()

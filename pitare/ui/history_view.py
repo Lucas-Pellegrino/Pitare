@@ -1,0 +1,73 @@
+"""Vue Historique : lectures recentes, reprise, favoris, vus."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..i18n import tr
+from ..library import Library
+
+
+class HistoryView(QWidget):
+    play_requested = Signal(object)
+
+    def __init__(self, library: Library) -> None:
+        super().__init__()
+        self.library = library
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 12, 16, 12)
+        self.title = QLabel(tr("nav.history"))
+        self.title.setObjectName("title")
+        layout.addWidget(self.title)
+        self.list = QListWidget()
+        self.list.doubleClicked.connect(self._on_play)
+        layout.addWidget(self.list, 1)
+        btn_row = QHBoxLayout()
+        self.refresh_btn = QPushButton("Rafraichir")
+        self.resume_btn = QPushButton(tr("resume"))
+        self.watched_btn = QPushButton(tr("watched.mark"))
+        for b in (self.refresh_btn, self.resume_btn, self.watched_btn):
+            b.setObjectName("secondary")
+            btn_row.addWidget(b)
+        btn_row.addStretch(1)
+        layout.addLayout(btn_row)
+        self.refresh_btn.clicked.connect(self.refresh)
+        self.resume_btn.clicked.connect(self._on_play)
+        self.watched_btn.clicked.connect(self._on_watched)
+
+    def refresh(self) -> None:
+        self.list.clear()
+        for entry in self.library.history():
+            prog = entry.get("progress", 0) * 100
+            watched = " [vu]" if self.library.is_watched(entry["uri"]) else ""
+            fav = " *" if self.library.is_favorite(entry["uri"]) else ""
+            item = QListWidgetItem(f"{entry.get('title', entry['uri'])}{fav}{watched} - {prog:.0f}%")
+            item.setData(Qt.ItemDataRole.UserRole, entry)
+            self.list.addItem(item)
+
+    def _current(self) -> dict | None:
+        item = self.list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _on_play(self) -> None:
+        entry = self._current()
+        if entry:
+            self.play_requested.emit(entry)
+
+    def _on_watched(self) -> None:
+        entry = self._current()
+        if entry:
+            if self.library.is_watched(entry["uri"]):
+                self.library.mark_unwatched(entry["uri"])
+            else:
+                self.library.mark_watched(entry["uri"])
+            self.refresh()

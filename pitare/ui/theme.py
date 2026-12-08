@@ -341,5 +341,18 @@ QScrollBar::handle:vertical {
 """
 
 
-def stylesheet(theme: str) -> str:
-    return DARK if theme == "dark" else LIGHT
+def _accented(qss: str, accent: str) -> str:
+    return qss.replace("#5b8def", accent)
+
+
+def _scaled(qss: str, density: str, tv: bool) -> str:
+    if tv:
+        return qss.replace("font-size: 13px", "font-size: 17px").replace("font-size: 20px", "font-size: 26px")
+    if density == "compact":
+        return qss.replace("padding: 7px 10px", "padding: 4px 8px").replace("padding: 8px 16px", "padding: 5px 12px")
+    return qss
+
+
+def stylesheet(theme: str, accent: str = "#5b8def", density: str = "comfortable", tv: bool = False) -> str:
+    base = DARK if theme == "dark" else LIGHT
+    return _scaled(_accented(base, accent), density, tv)
