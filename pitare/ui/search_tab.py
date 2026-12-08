@@ -33,7 +33,7 @@ from ..i18n import tr
 from ..media import format_size
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
-RAW_HEADERS = ["Titre", "Qualite", "Taille", "Seeds", "Provider"]
+RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.seeds", "raw.col.source"]
 RAW_PAGE_SIZE = 50
 # colonnes triables : index -> (champ, desc par defaut)
 RAW_SORT_KEYS = {0: ("title", False), 1: ("quality", False), 2: ("size", True), 3: ("seeders", True), 4: ("source", False)}
@@ -101,7 +101,7 @@ class SearchTab(QWidget):
         self.mode_filter.currentIndexChanged.connect(self._on_mode_changed)
         bar.addWidget(self.mode_filter)
         self.type_filter = QComboBox()
-        self.type_filter.addItems(["Tous les types", "film", "serie", "tv"])
+        self.type_filter.addItems([tr("search.type.all"), tr("search.type.movie"), tr("search.type.show"), tr("search.type.tv")])
         self.type_filter.currentIndexChanged.connect(self._on_search)
         bar.addWidget(self.type_filter)
         self.count_label = QLabel("")
@@ -134,9 +134,9 @@ class SearchTab(QWidget):
         self.grid.clicked.connect(self._on_open)
         self.results_stack.addWidget(self.grid)
 
-        self.table = QTableWidget(0, len(RAW_HEADERS))
+        self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
         self.table.setObjectName("rawTable")
-        self.table.setHorizontalHeaderLabels(RAW_HEADERS)
+        self.table.setHorizontalHeaderLabels([tr(k) for k in RAW_HEADER_KEYS])
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -156,9 +156,9 @@ class SearchTab(QWidget):
         self.pager_widget = QWidget()
         pager = QHBoxLayout(self.pager_widget)
         pager.setContentsMargins(0, 0, 0, 0)
-        self.prev_btn = QPushButton("\u25C0  Precedent")
+        self.prev_btn = QPushButton(tr("pager.prev"))
         self.prev_btn.setObjectName("secondary")
-        self.next_btn = QPushButton("Suivant  \u25B6")
+        self.next_btn = QPushButton(tr("pager.next"))
         self.next_btn.setObjectName("secondary")
         self.page_label = QLabel("")
         self.page_label.setObjectName("subtitle")
@@ -185,7 +185,7 @@ class SearchTab(QWidget):
         self.empty_label.setObjectName("emptyTitle")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elayout.addWidget(self.empty_label)
-        hint = QLabel("Films, series, emissions...")
+        hint = QLabel(tr("search.empty.hint"))
         hint.setObjectName("emptyHint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elayout.addWidget(hint)
@@ -222,7 +222,7 @@ class SearchTab(QWidget):
                 return self.client.search_torrents(query, progress_cb=progress_cb)
         else:
             media_type = self.type_filter.currentText()
-            fn = lambda: self.client.search(query, None if media_type == "Tous les types" else media_type)
+            fn = lambda: self.client.search(query, None if media_type == tr("search.type.all") else media_type)
         self.page = 0
         self._sort_col = -1
         self._set_loading(True, tr("search.running"))
@@ -349,7 +349,7 @@ class SearchTab(QWidget):
             seeds.setData(Qt.ItemDataRole.UserRole, r.seeders)
             self.table.setItem(row, 3, seeds)
             self.table.setItem(row, 4, QTableWidgetItem(r.source or "-"))
-        self.page_label.setText(f"Page {self.page + 1} / {pages}")
+        self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
         self.table.horizontalHeader().setSortIndicator(self._sort_col if self._sort_col >= 0 else -1,

@@ -53,7 +53,7 @@ class NavSidebar(QWidget):
         self.list.setSpacing(2)
         self._nav_items = []
         for key, icon in NAV:
-            self._add_section_label(layout, "Navigation")
+            self._add_section_label(layout, tr("sidebar.nav"))
             item = QListWidgetItem(f"{icon}  {tr(key)}")
             item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.list.addItem(item)
@@ -71,9 +71,9 @@ class NavSidebar(QWidget):
         foot = QHBoxLayout()
         foot.setContentsMargins(16, 0, 16, 0)
         foot.addStretch(1)
-        gear = QPushButton("\u2699  Parametres")
+        gear = QPushButton(tr("sidebar.settings"))
         gear.setObjectName("ghost")
-        gear.setToolTip("Parametres (port daemon, lecteur, providers...)")
+        gear.setToolTip(tr("sidebar.settings"))
         gear.clicked.connect(self.settings_requested)
         foot.addWidget(gear)
         layout.addLayout(foot)

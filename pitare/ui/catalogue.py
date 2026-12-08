@@ -22,13 +22,13 @@ from ..i18n import tr
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 LISTS = [
-    ("Films populaires", "movies", "popular"),
-    ("Films mieux notes", "movies", "top_rated"),
-    ("Films a l'affiche", "movies", "now_playing"),
-    ("Films a venir", "movies", "upcoming"),
-    ("Series populaires", "shows", "popular"),
-    ("Series mieux notees", "shows", "top_rated"),
-    ("Series a l'air", "shows", "on_the_air"),
+    ("catalog.list.movies.popular", "movies", "popular"),
+    ("catalog.list.movies.top_rated", "movies", "top_rated"),
+    ("catalog.list.movies.now_playing", "movies", "now_playing"),
+    ("catalog.list.movies.upcoming", "movies", "upcoming"),
+    ("catalog.list.shows.popular", "shows", "popular"),
+    ("catalog.list.shows.top_rated", "shows", "top_rated"),
+    ("catalog.list.shows.on_the_air", "shows", "on_the_air"),
 ]
 
 PAGE_SIZE = 24
@@ -72,16 +72,16 @@ class CatalogueWidget(QWidget):
         bar.setSpacing(8)
         bar.addWidget(QLabel(tr("catalog.list")))
         self.list_filter = QComboBox()
-        self.list_filter.addItems([name for name, _, _ in LISTS])
+        self.list_filter.addItems([tr(key) for key, _, _ in LISTS])
         self.list_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(self.list_filter)
         self.quality_filter = QComboBox()
-        self.quality_filter.addItems(["Toutes qualites", "720p", "1080p", "2160p", "4K"])
+        self.quality_filter.addItems([tr("filter.quality.all"), "720p", "1080p", "2160p", "4K"])
         self.quality_filter.currentIndexChanged.connect(self._render_page)
         bar.addWidget(QLabel(tr("filter.quality") + " :"))
         bar.addWidget(self.quality_filter)
         self.sort_order = QComboBox()
-        self.sort_order.addItems(["Pertinence", "Titre", "Annee"])
+        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year")])
         self.sort_order.currentIndexChanged.connect(self._render_page)
         bar.addWidget(QLabel(tr("filter.sort") + " :"))
         bar.addWidget(self.sort_order)
@@ -109,9 +109,9 @@ class CatalogueWidget(QWidget):
         llayout.addWidget(self.grid, 1)
 
         pager = QHBoxLayout()
-        self.prev_btn = QPushButton("\u25C0  Precedent")
+        self.prev_btn = QPushButton(tr("pager.prev"))
         self.prev_btn.setObjectName("secondary")
-        self.next_btn = QPushButton("Suivant  \u25B6")
+        self.next_btn = QPushButton(tr("pager.next"))
         self.next_btn.setObjectName("secondary")
         self.page_label = QLabel("")
         self.page_label.setObjectName("subtitle")
@@ -159,11 +159,11 @@ class CatalogueWidget(QWidget):
 
     def _filtered(self) -> list[TorrentResult]:
         quality = self.quality_filter.currentText()
-        items = [r for r in self.all_results if quality == "Toutes qualites" or quality.lower() in r.quality.lower()]
+        items = [r for r in self.all_results if quality == tr("filter.quality.all") or quality.lower() in r.quality.lower()]
         sort = self.sort_order.currentText()
-        if sort == "Titre":
+        if sort == tr("filter.sort.title"):
             items.sort(key=lambda r: r.title.lower())
-        elif sort == "Annee":
+        elif sort == tr("filter.sort.year"):
             items.sort(key=lambda r: (r.extra.get("year") or 0) if isinstance(r.extra, dict) else 0, reverse=True)
         return items
 
@@ -181,7 +181,7 @@ class CatalogueWidget(QWidget):
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
-        self.page_label.setText(f"Page {self.page + 1} / {pages}")
+        self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
         self.status_label.setText(tr("catalog.count").format(n=len(items)))

@@ -296,7 +296,7 @@ class MediaDetailPage(QWidget):
             if name == "media" and isinstance(payload, TorrentResult):
                 parts.append(payload.title)
             elif name == "episodes" and isinstance(payload, dict):
-                parts.append(str(payload.get("name") or f"Saison {payload.get('season_number')}"))
+                parts.append(str(payload.get("name") or tr("detail.default_season").format(n=payload.get("season_number"))))
             elif name in ("seasons", "streams"):
                 parts.append(names.get(name, name))
         return " \u203A ".join(p for p in parts if p)
@@ -342,17 +342,19 @@ class MediaDetailPage(QWidget):
             self.meta_label.setText("")
             self.overview_label.setText("")
             for season in show.get("seasons", []):
-                label = f"Saison {season.get('season_number')} \u2014 {season.get('name') or ''} ({season.get('episode_count', '?')} \u00E9p.)"
+                label = tr("detail.season_label").format(
+                    n=season.get("season_number"), name=season.get("name") or "",
+                    count=season.get("episode_count", "?"))
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, season)
                 self.list_area.addItem(item)
         elif name == "episodes":
             season = payload if isinstance(payload, dict) else {}
-            self.title_label.setText(str(season.get("name") or f"Saison {season.get('season_number')}"))
+            self.title_label.setText(str(season.get("name") or tr("detail.default_season").format(n=season.get("season_number"))))
             self.meta_label.setText("")
             self.overview_label.setText("")
             for ep in season.get("episodes", []):
-                label = f"E{int(ep.get('episode_number') or 0):02d} \u2014 {ep.get('name') or ''}"
+                label = tr("detail.episode_label").format(n=int(ep.get("episode_number") or 0), name=ep.get("name") or "")
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, ep)
                 self.list_area.addItem(item)

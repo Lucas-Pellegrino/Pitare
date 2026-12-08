@@ -20,3 +20,28 @@ def test_unknown_language_falls_back_to_french():
 def test_unknown_key_returned_as_is():
     i18n.set_language("fr")
     assert i18n.tr("no.such.key") == "no.such.key"
+
+
+def test_all_ui_strings_are_translated():
+    """Aucune chaine FR en dur dans les widgets UI (hors tr())."""
+    import pathlib
+    import re
+
+    from pitare import i18n
+
+    ui_dir = pathlib.Path(__file__).resolve().parent.parent / "pitare" / "ui"
+    motifs = ["Precedent", "Suivant", "Toutes qualites", "Pertinence", "Rafraichir",
+              "Telechargements", "Parametres", "Aucun telechargement", "Saison {", "Tous les types"]
+    for f in ui_dir.glob("*.py"):
+        texte = f.read_text(encoding="utf-8")
+        for m in motifs:
+            assert m not in texte, f"chaine en dur '{m}' dans {f.name}"
+    # toutes les cles utilisees existent en FR et EN
+    for lang in ("fr", "en"):
+        i18n.set_language(lang)
+        for key in ("raw.col.title", "search.type.all", "pager.prev", "pager.page",
+                    "catalog.list.movies.popular", "filter.quality.all", "filter.sort.relevance",
+                    "downloads.title", "downloads.col.eta", "history.empty", "sidebar.nav",
+                    "detail.season_label", "detail.episode_label", "search.cancel"):
+            assert i18n.tr(key) != key, f"cle manquante: {key} ({lang})"
+    i18n.set_language("fr")

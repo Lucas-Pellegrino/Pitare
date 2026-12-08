@@ -24,7 +24,9 @@ class SettingsDialog(QDialog):
 
         apply_dialog_shadow(self)
         self.settings = settings
-        self.setWindowTitle("Parametres")
+        from ..i18n import tr
+
+        self.setWindowTitle(tr("sidebar.settings"))
 
         form = QFormLayout(self)
         self.port = QSpinBox()

@@ -1,4 +1,4 @@
-"""Vue Telechargements : torrents en cours (vitesse, ETA, progression, actions)."""
+"""Vue telechargements : torrents en cours (vitesse, ETA, progression, actions)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,10 @@ from PySide6.QtWidgets import (
 )
 
 from ..daemon.client import DaemonError, ElementumClient
+from ..i18n import tr
 
-HEADERS = ["Nom", "Progression", "DL", "UP", "ETA", "Etat"]
+HEADER_KEYS = ["downloads.col.name", "downloads.col.progress", "downloads.col.dl",
+               "downloads.col.up", "downloads.col.eta", "downloads.col.state"]
 
 
 class DownloadsView(QWidget):
@@ -25,24 +27,24 @@ class DownloadsView(QWidget):
         self.client = client
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
-        self.title = QLabel("Telechargements")
+        self.title = QLabel(tr("downloads.title"))
         self.title.setObjectName("title")
         layout.addWidget(self.title)
-        self.empty_label = QLabel("Aucun telechargement en cours.")
+        self.empty_label = QLabel(tr("downloads.empty"))
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty_label)
-        self.table = QTableWidget(0, len(HEADERS))
-        self.table.setHorizontalHeaderLabels(HEADERS)
+        self.table = QTableWidget(0, len(HEADER_KEYS))
+        self.table.setHorizontalHeaderLabels([tr(k) for k in HEADER_KEYS])
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         layout.addWidget(self.table, 1)
         btn_row = QHBoxLayout()
-        self.pause_btn = QPushButton("Pause")
-        self.resume_btn = QPushButton("Reprendre")
-        self.delete_btn = QPushButton("Supprimer")
+        self.pause_btn = QPushButton(tr("downloads.pause"))
+        self.resume_btn = QPushButton(tr("downloads.resume"))
+        self.delete_btn = QPushButton(tr("downloads.delete"))
         self.delete_btn.setObjectName("danger")
         for b in (self.pause_btn, self.resume_btn, self.delete_btn):
             b.setObjectName("secondary")
@@ -63,7 +65,7 @@ class DownloadsView(QWidget):
         try:
             status = self.client.status()
         except DaemonError:
-            self.status_label.setText("daemon hors ligne")
+            self.status_label.setText(tr("downloads.offline"))
             return
         torrents = status.get("torrents", [])
         if isinstance(torrents, dict):
@@ -94,7 +96,7 @@ class DownloadsView(QWidget):
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setVisible(bool(torrents))
         self.empty_label.setVisible(not torrents)
-        self.status_label.setText(f"{len(torrents)} torrent(s)")
+        self.status_label.setText(tr("downloads.count").format(n=len(torrents)))
 
     def _action(self, action: str) -> None:
         row = self.table.currentRow()

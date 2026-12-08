@@ -28,7 +28,7 @@ class HistoryView(QWidget):
         self.title = QLabel(tr("nav.history"))
         self.title.setObjectName("title")
         layout.addWidget(self.title)
-        self.empty_label = QLabel("Aucun historique pour le moment.")
+        self.empty_label = QLabel(tr("history.empty"))
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty_label)
@@ -36,7 +36,7 @@ class HistoryView(QWidget):
         self.list.doubleClicked.connect(self._on_play)
         layout.addWidget(self.list, 1)
         btn_row = QHBoxLayout()
-        self.refresh_btn = QPushButton("Rafraichir")
+        self.refresh_btn = QPushButton(tr("history.refresh"))
         self.resume_btn = QPushButton(tr("resume"))
         self.watched_btn = QPushButton(tr("watched.mark"))
         for b in (self.refresh_btn, self.resume_btn, self.watched_btn):
@@ -64,7 +64,7 @@ class HistoryView(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, entry)
             row = RowWidget(
                 title=entry.get("title", entry["uri"]),
-                subtitle=flags.strip() or "lecture precedente",
+                subtitle=flags.strip() or tr("history.previous"),
                 meta=f"{prog:.0f}%",
                 icon=placeholder_pixmap(entry.get("title", "?"), QSize(44, 44)),
             )
