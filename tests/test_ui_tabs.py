@@ -1,0 +1,118 @@
+"""Tests offscreen du panneau de detail partage MediaDetailPanel (navigation interne)."""
+
+import os
+import time
+
+import pytest
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from pitare.daemon.client import ElementumClient, TorrentResult
+from pitare.ui.media_detail_panel import MediaDetailPanel
+
+
+@pytest.fixture(scope="module")
+def app():
+    """Une seule QApplication pour tout le module (Qt offscreen).
+
+    QT_QPA_PLATFORM n'est posée que le temps de la creation de la QApplication :
+    posée a l'import du module, elle fuirait sur tous les autres tests (ex.
+    test_resources bloque sur une QMessageBox modale en offscreen).
+    """
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+class FakeSession:
+    """Session factice routée par suffixe d'URL (cf. tests/test_daemon_client.py)."""
+
+    def __init__(self, routes):
+        self.routes = routes
+
+    def request(self, method, url, params=None, json=None, timeout=None):
+        routes = self.routes
+
+        class Resp:
+            status_code = 200
+
+            def json(self):
+                for suffix, payload in routes:
+                    if url.endswith(suffix):
+                        return payload
+                raise AssertionError(f"route inconnue: {url}")
+
+        return Resp()
+
+
+def wait_view(panel, expected, timeout=5.0):
+    """Pompe la boucle d'evenements jusqu'a la vue attendue (deadline ~5 s)."""
+    deadline = time.monotonic() + timeout
+    while panel.view != expected and time.monotonic() < deadline:
+        QTest.qWait(50)
+    return panel.view == expected
+
+
+def matrix_streams_route():
+    return ("/api/movies/603/streams", [{
+        "uri": "magnet:?xt=urn:btih:" + "a" * 40,
+        "name": "The.Matrix.1999.1080p",
+        "resolution": "1080p",
+        "size_bytes": 2_000_000_000,
+        "seeds": 100,
+        "provider": "YTS",
+        "info_hash": "a" * 40,
+    }])
+
+
+def test_panel_navigates_movie_to_streams(app):
+    client = ElementumClient(session=FakeSession([matrix_streams_route()]))
+    panel = MediaDetailPanel(client)
+    media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
+    panel.show_media(media)
+    assert wait_view(panel, "streams")
+    assert len(panel.streams) == 1
+    assert panel.streams[0].title.startswith("The.Matrix")
+
+
+def test_panel_navigates_show_seasons_episodes_streams(app):
+    routes = [
+        ("/api/shows/1399", {
+            "type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
+            "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 10}],
+            "number_of_seasons": 8,
+        }),
+        ("/api/shows/1399/seasons/1", {
+            "season_number": 1, "name": "Season 1",
+            "episodes": [{"tmdb_id": 62085, "season_number": 1, "episode_number": 1, "name": "Winter Is Coming"}],
+        }),
+        ("/api/shows/1399/seasons/1/episodes/1/streams", [{
+            "uri": "magnet:?xt=urn:btih:" + "b" * 40,
+            "name": "GoT.S01E01.Winter.Is.Coming.1080p",
+            "resolution": "1080p",
+            "info_hash": "b" * 40,
+        }]),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    panel = MediaDetailPanel(client)
+    media = TorrentResult(title="Game of Thrones", uri="", media_type="show", extra={"tmdb_id": 1399})
+    panel.show_media(media)
+    assert wait_view(panel, "seasons")
+    panel.open_season(1)
+    assert wait_view(panel, "episodes")
+    panel.open_episode(1, 1)
+    assert wait_view(panel, "streams")
+    assert len(panel.streams) == 1
+    assert panel.streams[0].title.startswith("GoT.S01E01")
+
+
+def test_panel_back_button_returns_to_media(app):
+    client = ElementumClient(session=FakeSession([matrix_streams_route()]))
+    panel = MediaDetailPanel(client)
+    media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
+    panel.show_media(media)
+    assert wait_view(panel, "streams")
+    panel.back()
+    assert panel.view == "media"
