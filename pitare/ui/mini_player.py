@@ -19,6 +19,7 @@ class MiniPlayer(QWidget):
     play_pause_clicked = Signal()
     stop_clicked = Signal()
     next_clicked = Signal()
+    prev_clicked = Signal()
     seeked = Signal(float)
     volume_changed = Signal(int)
 
@@ -40,6 +41,7 @@ class MiniPlayer(QWidget):
         self.play_btn = QPushButton("\u23F8")
         self.next_btn = QPushButton("\u23ED")
         self.next_btn.setObjectName("secondary")
+        self.prev_btn.clicked.connect(self.prev_clicked)
         self.play_btn.clicked.connect(self.play_pause_clicked)
         self.next_btn.clicked.connect(self.next_clicked)
         layout.addWidget(self.prev_btn)
@@ -78,8 +80,23 @@ class MiniPlayer(QWidget):
         self.setVisible(True)
 
     def set_progress(self, percent: float) -> None:
+        """Progression du buffer daemon (0..1) : alimente le slider de chargement."""
         self.progress.setValue(int(percent * 10))
-        self.time_label.setText(f"{percent * 100:.0f}%")
+
+    @staticmethod
+    def _fmt(seconds: float) -> str:
+        s = int(seconds or 0)
+        return f"{s // 60:02d}:{s % 60:02d}"
+
+    def set_time(self, pos: float, dur: float) -> None:
+        """Temps absolus de lecture mpv (time-pos / duration)."""
+        self.time_label.setText(f"{self._fmt(pos)} / {self._fmt(dur)}")
+
+    def set_position(self, ratio: float) -> None:
+        """Position de lecture (0..1) sans declencher le signal seeked."""
+        self.progress.blockSignals(True)
+        self.progress.setValue(int(ratio * 1000))
+        self.progress.blockSignals(False)
 
     def set_playing(self, playing: bool) -> None:
         self.play_btn.setText("\u23F8" if playing else "\u25B6")

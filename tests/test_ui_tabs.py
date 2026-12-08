@@ -248,6 +248,21 @@ def test_catalogue_lists_grid_and_drill_down(app):
     assert len(opened) == 1 and opened[0].title == "Game of Thrones"
 
 
+def test_mini_player_time_and_position(app):
+    from pitare.ui.mini_player import MiniPlayer
+
+    mini = MiniPlayer()
+    mini.set_time(75, 2700)
+    assert mini.time_label.text() == "01:15 / 45:00"
+    mini.set_time(0, 0)
+    assert mini.time_label.text() == "00:00 / 00:00"
+    seeked = []
+    mini.seeked.connect(lambda p: seeked.append(p))
+    mini.set_position(0.5)
+    assert mini.progress.value() == 500
+    assert seeked == []  # pas de seek emis par la mise a jour de position
+
+
 def test_main_window_builds_with_tabs(app):
     from pitare.config import load_settings
     from pitare.player import Player

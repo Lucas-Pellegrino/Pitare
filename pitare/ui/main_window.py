@@ -146,6 +146,7 @@ class MainWindow(QMainWindow):
         self.mini.play_pause_clicked.connect(self._toggle_pause)
         self.mini.stop_clicked.connect(self._on_stop)
         self.mini.next_clicked.connect(self._play_next)
+        self.mini.prev_clicked.connect(self._play_prev)
         self.mini.seeked.connect(self._on_seek)
         self.mini.volume_changed.connect(self._on_volume)
         root.addWidget(self.mini)
@@ -244,6 +245,12 @@ class MainWindow(QMainWindow):
         if self.queue:
             self._play(self.queue.pop(0))
 
+    def _play_prev(self) -> None:
+        """Bouton precedent : rejoue la lecture precedente de l'historique."""
+        history = self.library.history()
+        if len(history) >= 2:
+            self._play_entry(history[1])
+
     def _toggle_favorite(self, result: TorrentResult) -> None:
         if self.library.is_favorite(result.uri):
             self.library.remove_favorite(result.uri)
@@ -332,6 +339,14 @@ class MainWindow(QMainWindow):
             return
         percent = float(session.get("buffer_progress", 0) or 0)
         self.mini.set_progress(percent / 100)
+        try:
+            pos = float(self.player.get_property("time-pos") or 0)
+            dur = float(self.player.get_property("duration") or 0)
+        except PlayerError:
+            pos = dur = 0.0
+        if dur > 0:
+            self.mini.set_time(pos, dur)
+            self.mini.set_position(pos / dur)
         if self.current is not None:
             self.library.record_play(self.current.uri, self.current.title, percent / 100)
 
