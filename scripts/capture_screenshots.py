@@ -102,7 +102,7 @@ def main() -> int:
     settings = Settings(daemon_port=7070)
     client = ElementumClient(port=7070)
     window = MainWindow(settings, client, Player("mpv"))
-    window.resize(1000, 640)
+    window.resize(1360, 900)
     window.show()
     pump(app)
     window.grab().save(str(OUT / "01-main-window.png"))
@@ -134,9 +134,7 @@ def main() -> int:
     app.setStyleSheet(stylesheet("dark"))
 
     window.sidebar.set_current(1)
-    pump(app)
-    window.catalogue.category_list.setCurrentRow(2)
-    pump(app, 60)
+    pump(app, 120)
     window.grab().save(str(OUT / "07-catalogue.png"))
 
     d = EpisodeDialog("Ma serie S01", video_files(FILES["files"]))
