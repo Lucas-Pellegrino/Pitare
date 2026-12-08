@@ -72,20 +72,21 @@ def test_enable_all_providers_calls_api():
         def __init__(self):
             self.calls = []
 
-        def _post(self, path, payload):
-            self.calls.append((path, payload))
+        def enable_provider(self, pid):
+            self.calls.append(pid)
+            return {"id": pid, "enabled": True}
 
     client = FakeClient()
     recap = enable_all_providers(client, PROVIDERS)
     assert recap["total"] == 3
     assert len(recap["enabled"]) == 3
-    assert all(path == "api/providers/enable" for path, _ in client.calls)
+    assert client.calls == ["yts", "rarbg", "archive"]
 
 
 def test_ensure_burst_full_flow(tmp_path):
     class FakeClient:
-        def _post(self, path, payload):
-            return {}
+        def enable_provider(self, pid):
+            return {"id": pid, "enabled": True}
 
     recap = ensure_burst(tmp_path / "burst", FakeClient(), session=FakeSession())
     assert recap["version"] == "v0.0.102"

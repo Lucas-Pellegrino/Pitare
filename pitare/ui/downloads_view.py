@@ -71,18 +71,23 @@ class DownloadsView(QWidget):
         self.table.setRowCount(0)
         for row, t in enumerate(torrents):
             self.table.insertRow(row)
-            prog = t.get("progress", 0)
-            eta = t.get("eta", "")
+            prog = float(t.get("progress", 0) or 0)
+            rate = int(t.get("download_rate", 0) or 0)
+            size = int(t.get("size_bytes", 0) or 0)
+            remaining = max(0, size * (1 - prog))
+            eta = f"{int(remaining / rate)} s" if rate > 0 and remaining > 0 else "-"
             cells = [
-                str(t.get("name", t.get("id", ""))),
-                f"{prog * 100:.0f}%" if isinstance(prog, float) else str(prog),
-                f"{t.get('download_rate', 0) / 1024:.0f} Ko/s",
-                f"{t.get('upload_rate', 0) / 1024:.0f} Ko/s",
-                str(eta),
+                str(t.get("name", t.get("info_hash", ""))),
+                f"{prog * 100:.0f}%",
+                f"{rate / 1024:.0f} Ko/s",
+                f"{int(t.get('upload_rate', 0) or 0) / 1024:.0f} Ko/s",
+                eta,
                 str(t.get("state", "")),
             ]
             for col, value in enumerate(cells):
                 item = QTableWidgetItem(value)
+                if col == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, t.get("info_hash", ""))
                 if col in (1, 2, 3):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
@@ -98,8 +103,9 @@ class DownloadsView(QWidget):
         name_item = self.table.item(row, 0)
         if not name_item:
             return
+        info_hash = name_item.data(Qt.ItemDataRole.UserRole) or name_item.text()
         try:
-            self.client.control_torrent(action, name_item.text())
+            self.client.control_torrent(action, info_hash)
         except DaemonError:
             pass
         self.refresh()

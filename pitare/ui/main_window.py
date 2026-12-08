@@ -59,6 +59,9 @@ class MainWindow(QMainWindow):
         self.results: list[TorrentResult] = []
         self.queue: list[TorrentResult] = []
         self.current: TorrentResult | None = None
+        self.session_id: str | None = None
+        self._media_back: list[TorrentResult] | None = None
+        self._streams_of: str = ""
         set_language(settings.language)
 
         self._status_timer = QTimer(self)
@@ -241,22 +244,51 @@ class MainWindow(QMainWindow):
         if not query:
             return
         episode = EPISODE_RE.match(query)
-        if episode:
-            query = f"{episode.group('base')} S{int(episode.group('season')):02d}E{int(episode.group('episode')):02d}"
-        self.statusBar().showMessage(f"Recherche de \u00ab {query} \u00bb...")
+        base_query = episode.group("base") if episode else query
+        self.statusBar().showMessage(f"Recherche de \u00ab {base_query} \u00bb...")
         self.empty_label.setText("Recherche en cours...")
         self.empty_box.setVisible(True)
         self.table.setVisible(False)
         media_type = self.type_filter.currentText()
+        if episode:
+            media_type = "serie"
         try:
-            self.results = self.client.search(query, None if media_type == "Tous les types" else media_type)
+            self._media_back = None
+            self._streams_of = ""
+            self.results = self.client.search(
+                base_query, None if media_type == "Tous les types" else media_type
+            )
         except DaemonError as exc:
             QMessageBox.warning(self, "Daemon indisponible", str(exc))
+            return
+        if episode and self.results:
+            show = next((r for r in self.results if r.media_type == "show"), self.results[0])
+            self._show_streams(show, int(episode.group("season")), int(episode.group("episode")))
             return
         if not self.results:
             self.statusBar().showMessage("Aucun resultat.")
         else:
             self.statusBar().showMessage(f"{len(self.results)} resultat(s)")
+        self._apply_filters()
+
+    def _show_streams(self, media: TorrentResult, season: int | None = None, episode: int | None = None) -> None:
+        """Affiche les streams (torrents) d'un media TMDB dans la table de resultats."""
+        tmdb_id = media.extra.get("tmdb_id")
+        kind = media.media_type or "movie"
+        self.statusBar().showMessage(f"Recherche des streams pour \u00ab {media.title} \u00bb...")
+        self.empty_label.setText("Recherche des streams...")
+        self.empty_box.setVisible(True)
+        self.table.setVisible(False)
+        try:
+            streams = self.client.streams(tmdb_id, kind, season, episode)
+        except DaemonError as exc:
+            QMessageBox.warning(self, "Daemon indisponible", str(exc))
+            return
+        if self._media_back is None:
+            self._media_back = list(self.results)
+        self._streams_of = media.title
+        self.results = streams
+        self.statusBar().showMessage(f"{len(streams)} stream(s) pour \u00ab {media.title} \u00bb (double-clic pour lire)")
         self._apply_filters()
 
     def _apply_filters(self) -> None:
@@ -340,7 +372,11 @@ class MainWindow(QMainWindow):
 
     def _on_play_selected(self) -> None:
         result = self._selected_result()
-        if result is not None:
+        if result is None:
+            return
+        if not result.uri:
+            self._show_streams(result)
+        else:
             self._play(result)
 
     def _play_entry(self, entry: dict) -> None:
@@ -363,24 +399,36 @@ class MainWindow(QMainWindow):
         self.details.set_result(result, self.library.is_favorite(result.uri), self.library.get_progress(result.uri))
 
     def _play(self, result: TorrentResult, start_percent: float | None = None) -> None:
-        file_index = None
-        if result.media_type in ("tv", "serie", "episode") or "pack" in result.title.lower():
-            try:
-                from .episode_dialog import EpisodeDialog
-
-                videos = video_files(self.client.files(result.uri))
-            except DaemonError:
-                videos = []
-            if len(videos) > 1:
-                dialog = EpisodeDialog(result.title, videos, self)
-                if not dialog.exec():
-                    return
-                file_index = dialog.selected_index
+        if not result.uri:
+            self._show_streams(result)
+            return
+        tmdb_id = result.extra.get("tmdb_id") or 0
+        kind = result.media_type if result.media_type in ("movie", "episode") else "movie"
+        season = result.extra.get("season")
+        episode = result.extra.get("episode")
         try:
-            stream_url = self.client.stream_url(result.uri, file_index)
+            session = self.client.play(result.uri, tmdb_id, kind, season, episode)
+            if session.get("state") == "choosing_file":
+                files = session.get("files") or []
+                videos = video_files(
+                    [{"name": f.get("name", ""), "size": f.get("size_bytes", 0), "index": f.get("index")} for f in files]
+                )
+                file_index = None
+                if len(videos) > 1:
+                    from .episode_dialog import EpisodeDialog
+
+                    dialog = EpisodeDialog(result.title, videos, self)
+                    if not dialog.exec():
+                        return
+                    file_index = dialog.selected_index
+                session = self.client.play(result.uri, tmdb_id, kind, season, episode, file_index=file_index)
+            stream_url = session.get("stream_url")
+            if not stream_url:
+                raise DaemonError("le daemon n'a pas renvoye d'URL de stream")
         except DaemonError as exc:
             QMessageBox.warning(self, "Flux indisponible", str(exc))
             return
+        self.session_id = session.get("id")
 
         sub_path = None
         try:
@@ -408,13 +456,13 @@ class MainWindow(QMainWindow):
         self._status_timer.start()
 
     def _poll_status(self) -> None:
+        if not self.session_id:
+            return
         try:
-            status = self.client.status()
+            session = self.client.playback_status(self.session_id)
         except DaemonError:
             return
-        done = status.get("progress", status.get("downloaded", 0))
-        total = status.get("total", 100)
-        percent = 100 * done / total if total else 0
+        percent = float(session.get("buffer_progress", 0) or 0)
         self.mini.set_progress(percent / 100)
         if self.current is not None:
             self.library.record_play(self.current.uri, self.current.title, percent / 100)
@@ -441,6 +489,12 @@ class MainWindow(QMainWindow):
 
     def _on_stop(self) -> None:
         self._status_timer.stop()
+        if self.session_id:
+            try:
+                self.client.stop_playback(self.session_id)
+            except DaemonError:
+                pass
+            self.session_id = None
         self.player.stop()
         self.mini.setVisible(False)
         self.statusBar().showMessage("Lecture arretee.")

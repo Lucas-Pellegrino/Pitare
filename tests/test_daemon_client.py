@@ -14,10 +14,18 @@ def make_response(payload, status=200):
     return Resp()
 
 
+class FakeSession:
+    def __init__(self, handler):
+        self.handler = handler
+        self.calls = []
+
+    def request(self, method, url, params=None, json=None, timeout=None):
+        self.calls.append((method, url, params, json))
+        return self.handler(method, url, params=params, payload=json)
+
+
 def client_with(handler):
-    session = requests.Session()
-    session.get = handler
-    return ElementumClient(session=session)
+    return ElementumClient(session=FakeSession(handler))
 
 
 def test_host_must_be_loopback():
@@ -26,59 +34,176 @@ def test_host_must_be_loopback():
 
 
 def test_base_url():
-    c = ElementumClient(port=7070)
-    assert c.base_url == "http://127.0.0.1:7070"
-    assert c._url("search") == "http://127.0.0.1:7070/search"
-    c2 = ElementumClient(port=65220, api_prefix="/api")
-    assert c2._url("search") == "http://127.0.0.1:65220/api/search"
+    c = ElementumClient(port=65220)
+    assert c.base_url == "http://127.0.0.1:65220"
+    assert c._url("api/search") == "http://127.0.0.1:65220/api/search"
 
 
-def test_search_normalizes_results():
-    def handler(url, params=None, timeout=None):
-        assert url.endswith("/search")
-        assert params["query"] == "big buck bunny"
-        return make_response(
-            {"results": [
-                {"title": "Big Buck Bunny", "uri": "magnet:?xt=1", "quality": "1080p",
-                 "size": 1_500_000_000, "seeders": 42, "source": "Internet Archive", "type": "movie"},
-            ]}
-        )
+def test_ping_uses_system_info():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/system/info")
+        return make_response({"version": "0.1.0"})
 
-    results = client_with(handler).search("big buck bunny", "movie")
+    assert client_with(handler).ping() is True
+
+
+def test_ping_false_on_error():
+    def handler(method, url, params=None, payload=None):
+        raise requests.ConnectionError("refused")
+
+    assert client_with(handler).ping() is False
+
+
+def test_search_media_maps_items():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/search")
+        assert params["query"] == "matrix"
+        assert params["type"] == "movie"
+        return make_response({"items": [
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999},
+        ]})
+
+    results = client_with(handler).search("matrix", "film")
     assert len(results) == 1
     r = results[0]
-    assert r.title == "Big Buck Bunny"
-    assert r.seeders == 42
-    assert r.size == 1_500_000_000
+    assert r.title == "The Matrix"
+    assert r.uri == ""
+    assert r.extra["tmdb_id"] == 603
 
 
-def test_search_connection_error_raises_daemon_error():
-    def handler(url, params=None, timeout=None):
+def test_search_all_types_queries_movie_and_show():
+    seen = []
+
+    def handler(method, url, params=None, payload=None):
+        seen.append(params["type"])
+        return make_response({"items": []})
+
+    client_with(handler).search("x", None)
+    assert seen == ["movie", "show"]
+
+
+def test_streams_movie():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/movies/603/streams")
+        return make_response([
+            {"uri": "magnet:?xt=1", "name": "The.Matrix.1999.1080p", "provider": "YTS",
+             "size_bytes": 1_500_000_000, "seeds": 42, "resolution": "1080p", "info_hash": "abc"},
+        ])
+
+    streams = client_with(handler).streams(603, "movie")
+    assert len(streams) == 1
+    s = streams[0]
+    assert s.uri == "magnet:?xt=1"
+    assert s.quality == "1080p"
+    assert s.seeders == 42
+    assert s.size == 1_500_000_000
+    assert s.source == "YTS"
+    assert s.extra["tmdb_id"] == 603
+
+
+def test_streams_episode_requires_season_episode():
+    c = client_with(lambda *a, **k: make_response([]))
+    with pytest.raises(DaemonError):
+        c.streams(100, "show")
+    with pytest.raises(DaemonError):
+        c.streams(100, "show", season=1)
+
+
+def test_streams_episode_path():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/shows/100/seasons/2/episodes/5/streams")
+        return make_response([])
+
+    assert client_with(handler).streams(100, "episode", season=2, episode=5) == []
+
+
+def test_play_returns_ready_session():
+    states = iter(["buffering", "ready"])
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST" and url.endswith("/api/playback"):
+            assert payload["uri"] == "magnet:?xt=1"
+            assert payload["type"] == "movie"
+            assert payload["tmdb_id"] == 603
+            return make_response({"id": "abc123", "state": "buffering"}, status=201)
+        if url.endswith("/api/playback/abc123"):
+            state = next(states)
+            if state == "ready":
+                return make_response({"id": "abc123", "state": "ready",
+                                      "stream_url": "http://127.0.0.1:65220/api/stream/abc123/0?sig=x"})
+            return make_response({"id": "abc123", "state": state})
+        raise AssertionError(url)
+
+    import pitare.daemon.client as client_mod
+    orig_sleep = client_mod.time.sleep
+    client_mod.time.sleep = lambda s: None
+    try:
+        session = client_with(handler).play("magnet:?xt=1", 603, "movie", wait_seconds=5)
+    finally:
+        client_mod.time.sleep = orig_sleep
+    assert session["state"] == "ready"
+    assert session["stream_url"].startswith("http://127.0.0.1:65220/api/stream/")
+
+
+def test_play_choosing_file_returns_files():
+    def handler(method, url, params=None, payload=None):
+        if method == "POST":
+            return make_response({"id": "s1", "state": "choosing_file",
+                                  "files": [{"index": 0, "name": "a.mkv", "size_bytes": 1},
+                                            {"index": 1, "name": "b.mkv", "size_bytes": 2}]}, status=201)
+        raise AssertionError(url)
+
+    import pitare.daemon.client as client_mod
+    orig_sleep = client_mod.time.sleep
+    client_mod.time.sleep = lambda s: None
+    try:
+        session = client_with(handler).play("magnet:?xt=1", 603, "movie", wait_seconds=1)
+    finally:
+        client_mod.time.sleep = orig_sleep
+    assert session["state"] == "choosing_file"
+    assert len(session["files"]) == 2
+
+
+def test_status_wraps_torrents():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/torrents")
+        return make_response([{"info_hash": "abc", "name": "Sintel", "progress": 0.5}])
+
+    status = client_with(handler).status()
+    assert status["torrents"][0]["info_hash"] == "abc"
+
+
+def test_control_torrent_actions():
+    calls = []
+
+    def handler(method, url, params=None, payload=None):
+        calls.append((method, url, params))
+        return make_response({}, status=204)
+
+    c = client_with(handler)
+    c.control_torrent("pause", "abc")
+    c.control_torrent("resume", "abc")
+    c.control_torrent("delete", "abc")
+    assert calls[0] == ("POST", "http://127.0.0.1:65220/api/torrents/abc/pause", None)
+    assert calls[1] == ("POST", "http://127.0.0.1:65220/api/torrents/abc/resume", None)
+    assert calls[2][0] == "DELETE" and calls[2][2] == {"delete_files": "true"}
+    with pytest.raises(DaemonError):
+        c.control_torrent("nope", "abc")
+
+
+def test_enable_provider_uses_put():
+    def handler(method, url, params=None, payload=None):
+        assert method == "PUT"
+        assert url.endswith("/api/providers/yts")
+        assert payload == {"enabled": True}
+        return make_response({"id": "yts", "enabled": True})
+
+    assert client_with(handler).enable_provider("yts")["enabled"] is True
+
+
+def test_connection_error_raises_daemon_error():
+    def handler(method, url, params=None, payload=None):
         raise requests.ConnectionError("refused")
 
     with pytest.raises(DaemonError):
         client_with(handler).search("x")
-
-
-def test_stream_url_relative_is_absolutized():
-    c = ElementumClient()
-    session = requests.Session()
-    session.post = lambda url, json=None, timeout=None: make_response({"url": "/stream/abc"})
-    c._session = session
-    assert c.stream_url("magnet:?xt=1") == "http://127.0.0.1:7070/stream/abc"
-
-
-def test_stream_url_missing_raises():
-    c = ElementumClient()
-    session = requests.Session()
-    session.post = lambda url, json=None, timeout=None: make_response({})
-    c._session = session
-    with pytest.raises(DaemonError):
-        c.stream_url("magnet:?xt=1")
-
-
-def test_ping_false_on_error():
-    def handler(url, params=None, timeout=None):
-        raise requests.ConnectionError("refused")
-
-    assert client_with(handler).ping() is False

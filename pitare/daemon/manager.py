@@ -1,35 +1,70 @@
-"""Surveillance et lancement du daemon Elementum en arriere-plan."""
+"""Surveillance et lancement du daemon Elementum en arriere-plan.
+
+Le daemon tourne en mode autonome (sans Kodi) grace a -configPath : il cree
+son fichier de settings s'il manque. On force -localHost=127.0.0.1 (boucle
+locale uniquement) et -localPort=<port du client> pour que l'app et le daemon
+soient toujours d'accord sur le port. La sortie du daemon est journalisee.
+"""
 
 from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import time
+from pathlib import Path
 
 from .client import DaemonError, ElementumClient
 
 
 class DaemonManager:
-    def __init__(self, client: ElementumClient, daemon_path: str = "elementum", autostart: bool = True) -> None:
+    def __init__(
+        self,
+        client: ElementumClient,
+        daemon_path: str = "elementum",
+        autostart: bool = True,
+        work_dir: Path | str | None = None,
+    ) -> None:
         self.client = client
         self.daemon_path = daemon_path
         self.autostart = autostart
+        self.work_dir = Path(work_dir) if work_dir else None
         self._process: subprocess.Popen | None = None
+        self._log_file = None
 
     def is_running(self) -> bool:
         return self.client.ping()
 
-    def ensure_running(self, wait_seconds: float = 10.0) -> bool:
+    def _args(self) -> list[str]:
+        args = [self.daemon_path]
+        if self.work_dir is not None:
+            self.work_dir.mkdir(parents=True, exist_ok=True)
+            args.append(f"-configPath={self.work_dir / 'settings.json'}")
+        args.append("-localHost=127.0.0.1")
+        args.append(f"-localPort={self.client.port}")
+        return args
+
+    def ensure_running(self, wait_seconds: float = 15.0) -> bool:
         if self.is_running():
             return True
         if not self.autostart:
             return False
         binary = shutil.which(self.daemon_path) or self.daemon_path
         try:
+            if self.work_dir is not None:
+                self.work_dir.mkdir(parents=True, exist_ok=True)
+                self._log_file = open(self.work_dir / "elementum.log", "ab")
+                stdout = self._log_file
+            else:
+                stdout = subprocess.DEVNULL
+            kwargs: dict = {}
+            if sys.platform.startswith("win"):
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             self._process = subprocess.Popen(
-                [binary],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                self._args(),
+                stdout=stdout,
+                stderr=subprocess.STDOUT,
+                **kwargs,
             )
         except OSError:
             return False
@@ -50,6 +85,12 @@ class DaemonManager:
             except subprocess.TimeoutExpired:
                 self._process.kill()
         self._process = None
+        if self._log_file is not None:
+            try:
+                self._log_file.close()
+            except Exception:
+                pass
+            self._log_file = None
 
 
 def wait_for_daemon(client: ElementumClient, timeout: float = 15.0) -> None:

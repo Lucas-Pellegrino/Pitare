@@ -1,10 +1,16 @@
-"""Client HTTP/JSON pour l'API locale du daemon Elementum (127.0.0.1 uniquement)."""
+"""Client HTTP/JSON pour l'API locale du daemon Elementum (127.0.0.1 uniquement).
+
+Contrat : l'API JSON du daemon vit sous /api (voir api/json/openapi.yaml du depot
+elgatito/elementum) : /api/system/info, /api/search (TMDB), /api/movies/{id}/streams,
+/api/shows/.../streams, /api/playback, /api/torrents, /api/providers.
+"""
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote, urljoin
+from urllib.parse import quote
 
 import requests
 
@@ -29,9 +35,9 @@ class ElementumClient:
     def __init__(
         self,
         host: str = "127.0.0.1",
-        port: int = 7070,
+        port: int = 65220,
         api_prefix: str = "",
-        timeout: float = 15.0,
+        timeout: float = 30.0,
         session: requests.Session | None = None,
     ) -> None:
         if host not in ("127.0.0.1", "localhost", "::1"):
@@ -50,23 +56,13 @@ class ElementumClient:
         prefix = f"/{self.api_prefix}" if self.api_prefix else ""
         return f"{self.base_url}{prefix}/{path.lstrip('/')}"
 
-    def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+    def _request(self, method: str, path: str, params: dict | None = None, payload: dict | None = None) -> Any:
         try:
-            resp = self._session.get(self._url(path), params=params, timeout=self.timeout)
+            resp = self._session.request(method, self._url(path), params=params, json=payload, timeout=self.timeout)
         except requests.RequestException as exc:
             raise DaemonError(f"daemon injoignable sur {self.base_url}: {exc}") from exc
-        if resp.status_code >= 400:
-            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /{path}")
-        try:
-            return resp.json()
-        except ValueError as exc:
-            raise DaemonError(f"reponse non JSON du daemon sur /{path}") from exc
-
-    def _post(self, path: str, payload: dict[str, Any] | None = None) -> Any:
-        try:
-            resp = self._session.post(self._url(path), json=payload or {}, timeout=self.timeout)
-        except requests.RequestException as exc:
-            raise DaemonError(f"daemon injoignable sur {self.base_url}: {exc}") from exc
+        if resp.status_code == 204:
+            return {}
         if resp.status_code >= 400:
             raise DaemonError(f"erreur daemon ({resp.status_code}) sur /{path}")
         try:
@@ -74,69 +70,161 @@ class ElementumClient:
         except ValueError:
             return {}
 
+    def _get(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        return self._request("GET", path, params=params)
+
+    def _post(self, path: str, payload: dict[str, Any] | None = None) -> Any:
+        return self._request("POST", path, payload=payload or {})
+
+    def _put(self, path: str, payload: dict[str, Any] | None = None) -> Any:
+        return self._request("PUT", path, payload=payload or {})
+
+    def _delete(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        return self._request("DELETE", path, params=params)
+
     def ping(self) -> bool:
         try:
-            self._get("status")
+            self._get("api/system/info")
             return True
         except DaemonError:
-            return False
+            try:
+                self._get("status")
+                return True
+            except DaemonError:
+                return False
+
+    def system_info(self) -> dict:
+        return self._get("api/system/info")
 
     def search(self, query: str, media_type: str | None = None) -> list[TorrentResult]:
-        params: dict[str, Any] = {"query": query}
-        if media_type:
-            params["type"] = media_type
-        data = self._get("search", params=params)
-        items = data.get("results", data) if isinstance(data, dict) else data
+        """Recherche TMDB (/api/search) : retourne des medias (uri vide, tmdb_id dans extra)."""
+        wanted = [media_type] if media_type else ["movie", "show"]
+        mapping = {"film": "movie", "movie": "movie", "serie": "show", "tv": "show", "show": "show"}
+        items: list[dict] = []
+        for t in wanted:
+            api_type = mapping.get(t, t)
+            if api_type not in ("movie", "show"):
+                continue
+            data = self._get("api/search", params={"query": query, "type": api_type})
+            page = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+            if isinstance(page, list):
+                items += [i for i in page if isinstance(i, dict)]
+        return [self._media_to_result(i) for i in items]
+
+    def streams(
+        self,
+        tmdb_id: int,
+        media_type: str = "movie",
+        season: int | None = None,
+        episode: int | None = None,
+    ) -> list[TorrentResult]:
+        """Streams (torrents) d'un media via /api/movies/{id}/streams ou /api/shows/.../streams."""
+        if media_type in ("show", "serie", "tv", "episode") or (season is not None and episode is not None):
+            if season is None or episode is None:
+                raise DaemonError("saison et episode requis pour les series")
+            path = f"api/shows/{tmdb_id}/seasons/{int(season)}/episodes/{int(episode)}/streams"
+            kind = "episode"
+        else:
+            path = f"api/movies/{int(tmdb_id)}/streams"
+            kind = "movie"
+        data = self._get(path)
+        items = data if isinstance(data, list) else data.get("streams", data.get("results", []))
         if not isinstance(items, list):
-            raise DaemonError("format de reponse /search inattendu")
-        return [self._normalize(item) for item in items if isinstance(item, dict)]
+            raise DaemonError(f"format de reponse {path} inattendu")
+        return [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
 
-    def resolve(self, uri: str) -> dict:
-        data = self._get("resolve", params={"uri": uri})
-        if not isinstance(data, dict):
-            raise DaemonError("format de reponse /resolve inattendu")
-        return data
+    def play(
+        self,
+        uri: str,
+        tmdb_id: int,
+        media_type: str = "movie",
+        season: int | None = None,
+        episode: int | None = None,
+        file_index: int | None = None,
+        wait_seconds: float = 180.0,
+    ) -> dict:
+        """POST /api/playback puis poll GET /api/playback/{id} jusqu'a ready (stream_url dispo).
 
-    def stream_url(self, uri: str, file_index: int | None = None) -> str:
-        payload: dict[str, Any] = {"uri": uri}
+        Retourne la session. Si state == 'choosing_file' et aucun file_index fourni,
+        la session est retournee telle quelle (files dedans) pour choix par le client.
+        """
+        payload: dict[str, Any] = {"uri": uri, "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
+        if media_type == "episode":
+            payload["season"] = int(season or 0)
+            payload["episode"] = int(episode or 1)
         if file_index is not None:
-            payload["file"] = file_index
-        data = self._post("stream", payload)
-        url = data.get("url") or data.get("stream")
-        if not url:
-            raise DaemonError("le daemon n'a pas renvoye d'URL de stream")
-        if url.startswith("/"):
-            url = urljoin(self.base_url + "/", url.lstrip("/"))
-        return url
+            payload["file_index"] = int(file_index)
+        session = self._post("api/playback", payload)
+        if not isinstance(session, dict) or not session.get("id"):
+            raise DaemonError("le daemon n'a pas renvoye de session de lecture")
+        if session.get("state") == "choosing_file":
+            if file_index is None:
+                return session
+            session = self._post("api/playback", payload)
+        sid = session.get("id")
+        deadline = time.monotonic() + wait_seconds
+        while time.monotonic() < deadline:
+            session = self._get(f"api/playback/{sid}")
+            state = session.get("state")
+            if state == "choosing_file" and file_index is None:
+                return session
+            if state == "ready" and session.get("stream_url"):
+                return session
+            if state in ("error", "stopped"):
+                err = session.get("error") or {}
+                msg = err.get("message") if isinstance(err, dict) else str(err)
+                raise DaemonError(f"lecture echouee: {msg or state}")
+            time.sleep(1.0)
+        raise DaemonError("delai d'attente du flux depasse")
 
-    def status(self, torrent_id: str | None = None) -> dict:
-        params = {"id": torrent_id} if torrent_id else None
-        data = self._get("status", params=params)
-        if not isinstance(data, dict):
-            raise DaemonError("format de reponse /status inattendu")
-        return data
+    def playback_status(self, session_id: str) -> dict:
+        return self._get(f"api/playback/{quote(str(session_id), safe='')}")
 
-    def control_torrent(self, action: str, torrent_id: str) -> dict:
-        if action not in ("pause", "resume", "delete"):
-            raise DaemonError(f"action inconnue: {action}")
-        return self._post(action, {"id": torrent_id})
+    def stop_playback(self, session_id: str) -> None:
+        self._delete(f"api/playback/{quote(str(session_id), safe='')}")
 
-    def files(self, uri: str) -> list[dict]:
-        data = self._get("files", params={"uri": quote(uri, safe="")})
-        items = data.get("files", data) if isinstance(data, dict) else data
-        if not isinstance(items, list):
-            raise DaemonError("format de reponse /files inattendu")
-        return [f for f in items if isinstance(f, dict)]
+    def status(self) -> dict:
+        """Torrents actifs (/api/torrents), presente comme {'torrents': [...]} pour les vues."""
+        data = self._get("api/torrents")
+        torrents = data if isinstance(data, list) else data.get("torrents", [])
+        return {"torrents": torrents}
+
+    def control_torrent(self, action: str, info_hash: str) -> dict:
+        h = quote(str(info_hash), safe="")
+        if action == "pause":
+            return self._post(f"api/torrents/{h}/pause")
+        if action == "resume":
+            return self._post(f"api/torrents/{h}/resume")
+        if action == "delete":
+            return self._delete(f"api/torrents/{h}", params={"delete_files": "true"})
+        raise DaemonError(f"action inconnue: {action}")
+
+    def list_providers(self) -> list[dict]:
+        data = self._get("api/providers")
+        items = data if isinstance(data, list) else data.get("providers", [])
+        return [p for p in items if isinstance(p, dict)]
+
+    def enable_provider(self, provider_id: str) -> dict:
+        return self._put(f"api/providers/{quote(str(provider_id), safe='')}", {"enabled": True})
 
     @staticmethod
-    def _normalize(item: dict) -> TorrentResult:
+    def _media_to_result(item: dict) -> TorrentResult:
         return TorrentResult(
             title=str(item.get("title") or item.get("name") or ""),
-            uri=str(item.get("uri") or item.get("magnet") or ""),
-            quality=str(item.get("quality") or ""),
-            size=int(item.get("size") or 0),
-            seeders=int(item.get("seeders") or 0),
-            source=str(item.get("source") or item.get("provider") or ""),
+            uri="",
             media_type=str(item.get("type") or ""),
-            extra={k: v for k, v in item.items()},
+            extra=dict(item),
+        )
+
+    @staticmethod
+    def _stream_to_result(stream: dict, tmdb_id: int, kind: str) -> TorrentResult:
+        return TorrentResult(
+            title=str(stream.get("name") or stream.get("title") or ""),
+            uri=str(stream.get("uri") or ""),
+            quality=str(stream.get("resolution") or ""),
+            size=int(stream.get("size_bytes") or 0),
+            seeders=int(stream.get("seeds") or 0),
+            source=str(stream.get("provider") or ""),
+            media_type=kind,
+            extra={**stream, "tmdb_id": tmdb_id},
         )

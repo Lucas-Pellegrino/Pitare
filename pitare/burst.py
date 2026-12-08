@@ -89,7 +89,7 @@ def enable_all_providers(client, providers: list[dict]) -> dict:
         if not pid:
             continue
         try:
-            client._post("api/providers/enable", {"id": pid})
+            client.enable_provider(pid)
             enabled.append(pid)
         except Exception as exc:
             log.warning("activation provider %s echouee: %s", pid, exc)

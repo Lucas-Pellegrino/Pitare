@@ -56,7 +56,9 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
         port=settings.daemon_port,
         api_prefix=settings.api_prefix,
     )
-    manager = DaemonManager(client, settings.daemon_path, settings.autostart_daemon)
+    manager = DaemonManager(
+        client, settings.daemon_path, settings.autostart_daemon, work_dir=default_config_dir() / "daemon"
+    )
     from .player import make_player
 
     player_path = settings.player_path

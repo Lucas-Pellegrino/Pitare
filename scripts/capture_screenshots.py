@@ -33,27 +33,45 @@ from pitare.ui.providers_dialog import ProvidersDialog  # noqa: E402
 from pitare.ui.settings_dialog import SettingsDialog  # noqa: E402
 from pitare.ui.theme import stylesheet  # noqa: E402
 
-RESULTS = {
-    "results": [
-        {"title": "Big Buck Bunny (2008) - Blender Open Movie", "uri": "magnet:?xt=urn:btih:bbb",
-         "quality": "1080p", "size": 1_500_000_000, "seeders": 412, "source": "Internet Archive", "type": "movie"},
-        {"title": "Sintel (2010) - Blender Open Movie", "uri": "magnet:?xt=urn:btih:sintel",
-         "quality": "720p", "size": 888_000_000, "seeders": 356, "source": "Internet Archive", "type": "movie"},
-        {"title": "Tears of Steel (2012) - Blender Open Movie", "uri": "magnet:?xt=urn:btih:tos",
-         "quality": "2160p", "size": 4_200_000_000, "seeders": 289, "source": "Internet Archive", "type": "movie"},
-        {"title": "Big Buck Bunny (2008) - version courte", "uri": "magnet:?xt=urn:btih:bbb2",
-         "quality": "720p", "size": 350_000_000, "seeders": 198, "source": "Public Domain Movies", "type": "movie"},
-        {"title": "Debian 13.2.0 amd64 netinst ISO", "uri": "magnet:?xt=urn:btih:deb",
-         "quality": "ISO", "size": 900_000_000, "seeders": 1520, "source": "Distributions Linux", "type": "other"},
-    ]
-}
-
-FILES = {"files": [
-    {"name": "S01E01.mkv", "size": 400_000_000},
-    {"name": "S01E02.mkv", "size": 420_000_000},
-    {"name": "S01E03.mkv", "size": 390_000_000},
-    {"name": "notes.txt", "size": 2048},
+MEDIA = {"items": [
+    {"type": "movie", "tmdb_id": 1, "title": "Big Buck Bunny (2008) - Blender Open Movie", "year": 2008},
+    {"type": "movie", "tmdb_id": 2, "title": "Sintel (2010) - Blender Open Movie", "year": 2010},
+    {"type": "movie", "tmdb_id": 3, "title": "Tears of Steel (2012) - Blender Open Movie", "year": 2012},
+    {"type": "movie", "tmdb_id": 4, "title": "Big Buck Bunny (2008) - version courte", "year": 2008},
+    {"type": "movie", "tmdb_id": 5, "title": "Debian 13.2.0 amd64 netinst ISO", "year": 2025},
 ]}
+
+STREAMS = [
+    {"uri": "magnet:?xt=urn:btih:bbb", "name": "Big Buck Bunny 2008 1080p BluRay",
+     "provider": "Internet Archive", "size_bytes": 1_500_000_000, "seeds": 412,
+     "resolution": "1080p", "info_hash": "bbb"},
+    {"uri": "magnet:?xt=urn:btih:sintel", "name": "Sintel 2010 720p",
+     "provider": "Internet Archive", "size_bytes": 888_000_000, "seeds": 356,
+     "resolution": "720p", "info_hash": "sintel"},
+    {"uri": "magnet:?xt=urn:btih:tos", "name": "Tears of Steel 2012 2160p",
+     "provider": "Internet Archive", "size_bytes": 4_200_000_000, "seeders": 289,
+     "resolution": "4K", "info_hash": "tos"},
+    {"uri": "magnet:?xt=urn:btih:bbb2", "name": "Big Buck Bunny 2008 version courte 720p",
+     "provider": "Public Domain Movies", "size_bytes": 350_000_000, "seeds": 198,
+     "resolution": "720p", "info_hash": "bbb2"},
+    {"uri": "magnet:?xt=urn:btih:deb", "name": "Debian 13.2.0 amd64 netinst ISO",
+     "provider": "Distributions Linux", "size_bytes": 900_000_000, "seeders": 1520,
+     "resolution": None, "info_hash": "deb"},
+]
+
+TORRENTS = [
+    {"info_hash": "bbb", "name": "Big Buck Bunny 1080p", "progress": 0.42,
+     "download_rate": 2_400_000, "upload_rate": 120_000, "seeds": 412, "state": "downloading"},
+    {"info_hash": "sintel", "name": "Sintel 720p", "progress": 0.05,
+     "download_rate": 800_000, "upload_rate": 0, "seeds": 356, "state": "downloading"},
+]
+
+FILES = [
+    {"index": 0, "name": "S01E01.mkv", "size_bytes": 400_000_000},
+    {"index": 1, "name": "S01E02.mkv", "size_bytes": 420_000_000},
+    {"index": 2, "name": "S01E03.mkv", "size_bytes": 390_000_000},
+    {"index": 3, "name": "notes.txt", "size_bytes": 2048},
+]
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -69,20 +87,33 @@ class Stub(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path.startswith("/status"):
-            self._json({"status": "ok", "progress": 42, "total": 100, "torrents": [
-                {"id": "t1", "name": "Big Buck Bunny 1080p", "progress": 0.42, "download_rate": 2_400_000, "upload_rate": 120_000, "eta": "3 min", "state": "downloading"},
-                {"id": "t2", "name": "Sintel 720p", "progress": 0.05, "download_rate": 800_000, "upload_rate": 0, "eta": "12 min", "state": "downloading"},
-            ]})
-        elif self.path.startswith("/search"):
-            self._json(RESULTS)
-        elif self.path.startswith("/files"):
-            self._json(FILES)
+        path = self.path.split("?")[0]
+        if path == "/api/system/info" or path == "/status":
+            self._json({"version": "stub", "settings_source": "file"})
+        elif path == "/api/search":
+            self._json(MEDIA)
+        elif "/streams" in path:
+            self._json(STREAMS)
+        elif path == "/api/torrents":
+            self._json(TORRENTS)
+        elif path.startswith("/api/playback/"):
+            self._json({"id": "abc123", "state": "ready", "buffer_progress": 42.0,
+                        "stream_url": "http://127.0.0.1:7070/api/stream/abc123/0?sig=stub"})
         else:
             self._json({})
 
     def do_POST(self):
-        self._json({"url": "/stream/abc123"})
+        if self.path.startswith("/api/playback"):
+            self.send_response(201)
+            body = json.dumps({"id": "abc123", "state": "ready", "buffer_progress": 42.0,
+                               "stream_url": "http://127.0.0.1:7070/api/stream/abc123/0?sig=stub"}).encode()
+        else:
+            body = b"{}"
+            self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
 
 def pump(app, n=20):
@@ -137,7 +168,7 @@ def main() -> int:
     pump(app, 120)
     window.grab().save(str(OUT / "07-catalogue.png"))
 
-    d = EpisodeDialog("Ma serie S01", video_files(FILES["files"]))
+    d = EpisodeDialog("Ma serie S01", video_files(FILES))
     d.show()
     pump(app, 10)
     d.grab().save(str(OUT / "08-episode-picker.png"))
