@@ -8,12 +8,24 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-env:
-  # Version derivee du tag v* (v0.3.0 -> 0.3.0), a synchroniser avec pyproject.toml.
-  PITARE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && substring(github.ref, 4, 100) || '0.0.0-dev' }}
-
 jobs:
+  # Version unique lue depuis pyproject.toml (le tag v* porte la meme version).
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: v
+        run: |
+          V="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          echo "version=${V}" >> "$GITHUB_OUTPUT"
+
   deb-amd64:
+    needs: [version]
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: ubuntu-24.04
@@ -26,10 +38,11 @@ jobs:
       - run: bash scripts/build_deb.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_${{ env.PITARE_VERSION }}_amd64.deb
-          path: pitare_${{ env.PITARE_VERSION }}_amd64.deb
+          name: pitare_${{ needs.version.outputs.version }}_amd64.deb
+          path: pitare_${{ needs.version.outputs.version }}_amd64.deb
 
   deb-arm64:
+    needs: [version]
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     # Pas de runner arm64 public gratuit : on build le .deb arm64 dans un
@@ -41,8 +54,8 @@ jobs:
       - run: bash scripts/build_deb_arm64.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_${{ env.PITARE_VERSION }}_arm64.deb
-          path: pitare_${{ env.PITARE_VERSION }}_arm64.deb
+          name: pitare_${{ needs.version.outputs.version }}_arm64.deb
+          path: pitare_${{ needs.version.outputs.version }}_arm64.deb
 
   # L'API JSON /api (search, playback, torrents...) n'existe que sur master
   # d'Elementum : les binaires publies (v0.1.119) n'ont que les routes Kodi.
@@ -88,7 +101,7 @@ jobs:
   exe-windows:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    needs: [daemon-windows]
+    needs: [version, daemon-windows]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -108,7 +121,7 @@ jobs:
 
   release:
     # Publie le zip Windows ET les .deb (amd64 + arm64/RPi5).
-    needs: [daemon-windows, exe-windows, deb-amd64, deb-arm64]
+    needs: [version, daemon-windows, exe-windows, deb-amd64, deb-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -122,15 +135,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          name: pitare_${{ env.PITARE_VERSION }}_amd64.deb
+          name: pitare_${{ needs.version.outputs.version }}_amd64.deb
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          name: pitare_${{ env.PITARE_VERSION }}_arm64.deb
+          name: pitare_${{ needs.version.outputs.version }}_arm64.deb
       - name: Publish GitHub release with packages
         uses: softprops/action-gh-release@v2
         with:
           files: |
             artifacts/pitare-windows-x64.zip
-            artifacts/pitare_${{ env.PITARE_VERSION }}_amd64.deb
-            artifacts/pitare_${{ env.PITARE_VERSION }}_arm64.deb
+            artifacts/pitare_${{ needs.version.outputs.version }}_amd64.deb
+            artifacts/pitare_${{ needs.version.outputs.version }}_arm64.deb
