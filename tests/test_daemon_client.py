@@ -226,4 +226,9 @@ def test_daemon_manager_writes_settings_file_and_args(tmp_path):
     assert bundle["Version"] == 1
     assert bundle["Info"]["ID"] == "plugin.video.elementum"
     assert bundle["Platform"]["OS"]
-    assert isinstance(bundle["Settings"], dict)
+    settings = bundle["Settings"]
+    assert settings["download_path"].endswith("downloads")
+    assert settings["torrents_path"].endswith("torrents")
+    assert settings["library_path"].endswith("library")
+    assert settings["download_storage"] == 1
+    assert (tmp_path / "daemon" / "downloads").is_dir()

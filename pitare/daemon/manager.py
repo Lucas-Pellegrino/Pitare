@@ -47,6 +47,8 @@ class DaemonManager:
         path = self.work_dir / "settings.json"
         if not path.exists():
             os_name = "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
+            for sub in ("downloads", "torrents", "library", "temp"):
+                (self.work_dir / sub).mkdir(parents=True, exist_ok=True)
             bundle = {
                 "Version": 1,
                 "Info": {
@@ -59,7 +61,14 @@ class DaemonManager:
                     "TempPath": str(self.work_dir / "temp"),
                 },
                 "Platform": {"OS": os_name, "Arch": _platform.machine()},
-                "Settings": {},
+                "Settings": {
+                    # Requis : sans ces chemins le daemon panique au 1er
+                    # chargement ("Cannot write to download location").
+                    "download_storage": 1,
+                    "download_path": str(self.work_dir / "downloads"),
+                    "torrents_path": str(self.work_dir / "torrents"),
+                    "library_path": str(self.work_dir / "library"),
+                },
                 "Language": "en",
                 "Region": "US",
             }
