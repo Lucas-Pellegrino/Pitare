@@ -7,6 +7,7 @@ from importlib import resources
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -61,6 +62,16 @@ class ProvidersDialog(QDialog):
             self.custom_list.addItem(QListWidgetItem(str(name)))
         layout.addWidget(self.custom_list)
 
+        burst_row = QHBoxLayout()
+        self.burst_btn = QPushButton("Installer / mettre a jour Burst (providers tiers)")
+        self.burst_btn.setObjectName("secondary")
+        self.burst_btn.clicked.connect(self._on_burst)
+        self.burst_status = QLabel("")
+        self.burst_status.setObjectName("subtitle")
+        burst_row.addWidget(self.burst_btn)
+        burst_row.addWidget(self.burst_status, 1)
+        layout.addLayout(burst_row)
+
         add_row = QHBoxLayout()
         self.custom_input = QLineEdit()
         self.custom_input.setPlaceholderText("Nom ou URL du provider tiers...")
@@ -82,6 +93,35 @@ class ProvidersDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
+
+    def _on_burst(self) -> None:
+        from ..burst import BurstError, ensure_burst
+        from ..config import default_config_dir
+        from ..daemon.client import ElementumClient
+
+        QMessageBox.warning(
+            self,
+            "Providers tiers",
+            "Burst active automatiquement des sources tierces (sites de torrents). "
+            "L'utilisation de ces sources est sous votre seule responsabilite. "
+            "La liste des providers est recuperee a la volee depuis le depot officiel, "
+            "jamais stockee dans Pitare.",
+        )
+        self.burst_btn.setEnabled(False)
+        self.burst_status.setText("Telechargement de Burst...")
+        QApplication.processEvents()
+        try:
+            client = ElementumClient(port=self.settings.daemon_port)
+            recap = ensure_burst(default_config_dir() / "burst", client)
+            act = recap.get("activation", {})
+            self.burst_status.setText(
+                f"Burst {recap['version']} : {recap['providers_count']} providers, "
+                f"{len(act.get('enabled', []))} actives"
+            )
+        except BurstError as exc:
+            self.burst_status.setText(f"Echec: {exc}")
+        finally:
+            self.burst_btn.setEnabled(True)
 
     def _on_test(self) -> None:
         import requests

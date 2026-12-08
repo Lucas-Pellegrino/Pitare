@@ -1,0 +1,115 @@
+"""Installation/mise a jour automatique de script.elementum.burst (providers tiers).
+
+La liste des providers n'est JAMAIS hebergee dans ce depot : elle est lue a la
+volee depuis le providers.json embarque dans le zip officiel de Burst, puis
+poussee vers le daemon via son API. L'activation de providers tiers reste sous
+la responsabilite de l'utilisateur (avertissement affiche dans l'UI).
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import zipfile
+from pathlib import Path
+
+import requests
+
+from .updater import UpdaterError, _github_headers
+
+log = logging.getLogger(__name__)
+
+BURST_REPO = "elgatito/script.elementum.burst"
+RELEASES_API = f"https://api.github.com/repos/{BURST_REPO}/releases/latest"
+
+
+class BurstError(Exception):
+    pass
+
+
+def latest_release(session: requests.Session | None = None, timeout: float = 15.0) -> dict:
+    sess = session or requests.Session()
+    try:
+        resp = sess.get(RELEASES_API, timeout=timeout, headers=_github_headers())
+    except requests.RequestException as exc:
+        raise BurstError(f"API GitHub injoignable: {exc}") from exc
+    if resp.status_code >= 400:
+        raise BurstError(f"API GitHub: HTTP {resp.status_code}")
+    return resp.json()
+
+
+def pick_zip_asset(release: dict) -> dict:
+    for asset in release.get("assets", []):
+        name = asset.get("name", "").lower()
+        if name.startswith("script.elementum.burst") and name.endswith(".zip"):
+            return asset
+    raise BurstError("aucun zip script.elementum.burst dans la release")
+
+
+def download_burst(dest_dir: Path, session: requests.Session | None = None, timeout: float = 120.0) -> tuple[Path, str]:
+    """Telecharge et extrait le dernier Burst. Retourne (dossier extrait, tag)."""
+    release = latest_release(session, timeout)
+    tag = release.get("tag_name", "")
+    asset = pick_zip_asset(release)
+    sess = session or requests.Session()
+    try:
+        resp = sess.get(asset["browser_download_url"], stream=True, timeout=timeout)
+    except requests.RequestException as exc:
+        raise BurstError(f"telechargement echoue: {exc}") from exc
+    if resp.status_code >= 400:
+        raise BurstError(f"telechargement: HTTP {resp.status_code}")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    except zipfile.BadZipFile as exc:
+        raise BurstError("asset recu n'est pas un zip valide") from exc
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    zf.extractall(dest_dir)
+    return dest_dir, tag
+
+
+def read_providers_from(dest_dir: Path) -> list[dict]:
+    """Lit providers.json depuis le zip extrait (jamais stocke dans le repo)."""
+    candidates = list(dest_dir.rglob("providers.json"))
+    if not candidates:
+        raise BurstError("providers.json introuvable dans le zip Burst")
+    data = json.loads(candidates[0].read_text(encoding="utf-8"))
+    providers = data.get("providers", data) if isinstance(data, dict) else data
+    if not isinstance(providers, list):
+        raise BurstError("format providers.json inattendu")
+    return providers
+
+
+def enable_all_providers(client, providers: list[dict]) -> dict:
+    """Active chaque provider Burst via l'API du daemon. Retourne un récap."""
+    enabled, failed = [], []
+    for p in providers:
+        pid = p.get("id") or p.get("name")
+        if not pid:
+            continue
+        try:
+            client._post("api/providers/enable", {"id": pid})
+            enabled.append(pid)
+        except Exception as exc:
+            log.warning("activation provider %s echouee: %s", pid, exc)
+            failed.append(pid)
+    return {"enabled": enabled, "failed": failed, "total": len(providers)}
+
+
+def installed_version(dest_dir: Path) -> str | None:
+    try:
+        return (dest_dir / ".burst_version").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
+def ensure_burst(dest_dir: Path, client=None, session: requests.Session | None = None) -> dict:
+    """Installe ou met a jour Burst, active tous ses providers. Retourne un récap."""
+    dest_dir, tag = download_burst(dest_dir, session)
+    (dest_dir / ".burst_version").write_text(tag, encoding="utf-8")
+    providers = read_providers_from(dest_dir)
+    result = {"version": tag, "providers_count": len(providers)}
+    if client is not None:
+        result["activation"] = enable_all_providers(client, providers)
+    return result
