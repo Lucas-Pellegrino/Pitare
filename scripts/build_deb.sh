@@ -14,6 +14,9 @@ case "${ARCH}" in
   *) echo "architecture non supportee: ${ARCH}" >&2; exit 1 ;;
 esac
 
+# Version unique : lue depuis pyproject.toml (le tag v* porte la meme version).
+VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+
 pip install pyinstaller PySide6 requests subliminal
 pyinstaller --onefile --name pitare \
     --add-data "pitare/providers/legal_providers.json:pitare/providers" \
@@ -35,12 +38,12 @@ Categories=AudioVideo;
 EOF
 cat > deb/pitare/DEBIAN/control <<EOF
 Package: pitare
-Version: 0.2.1
+Version: ${VERSION}
 Architecture: ${ARCH}
 Maintainer: Lucas Pellegrino
 Depends: mpv, libgl1, libegl1, libxkbcommon0, libdbus-1-3, libfontconfig1
 Description: Client natif de recherche et lecture de torrents (daemon Elementum embarque)
  Pitare embarque son interface Qt et le daemon Elementum : un seul paquet suffit.
 EOF
-dpkg-deb --build --root-owner-group deb/pitare "pitare_0.2.1_${ARCH}.deb"
-echo "Paquet autonome genere : pitare_0.2.1_${ARCH}.deb"
+dpkg-deb --build --root-owner-group deb/pitare "pitare_${VERSION}_${ARCH}.deb"
+echo "Paquet autonome genere : pitare_${VERSION}_${ARCH}.deb"

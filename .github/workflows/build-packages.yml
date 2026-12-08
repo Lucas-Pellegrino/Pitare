@@ -8,6 +8,10 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
+env:
+  # Version derivee du tag v* (v0.3.0 -> 0.3.0), a synchroniser avec pyproject.toml.
+  PITARE_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && substring(github.ref, 4, 100) || '0.0.0-dev' }}
+
 jobs:
   deb-amd64:
     env:
@@ -22,8 +26,8 @@ jobs:
       - run: bash scripts/build_deb.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_0.2.1_amd64.deb
-          path: pitare_0.2.1_amd64.deb
+          name: pitare_${{ env.PITARE_VERSION }}_amd64.deb
+          path: pitare_${{ env.PITARE_VERSION }}_amd64.deb
 
   deb-arm64:
     env:
@@ -37,8 +41,8 @@ jobs:
       - run: bash scripts/build_deb_arm64.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_0.2.1_arm64.deb
-          path: pitare_0.2.1_arm64.deb
+          name: pitare_${{ env.PITARE_VERSION }}_arm64.deb
+          path: pitare_${{ env.PITARE_VERSION }}_arm64.deb
 
   # L'API JSON /api (search, playback, torrents...) n'existe que sur master
   # d'Elementum : les binaires publies (v0.1.119) n'ont que les routes Kodi.
@@ -118,15 +122,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          name: pitare_0.2.1_amd64.deb
+          name: pitare_${{ env.PITARE_VERSION }}_amd64.deb
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          name: pitare_0.2.1_arm64.deb
+          name: pitare_${{ env.PITARE_VERSION }}_arm64.deb
       - name: Publish GitHub release with packages
         uses: softprops/action-gh-release@v2
         with:
           files: |
             artifacts/pitare-windows-x64.zip
-            artifacts/pitare_0.2.1_amd64.deb
-            artifacts/pitare_0.2.1_arm64.deb
+            artifacts/pitare_${{ env.PITARE_VERSION }}_amd64.deb
+            artifacts/pitare_${{ env.PITARE_VERSION }}_arm64.deb
