@@ -232,3 +232,20 @@ def test_daemon_manager_writes_settings_file_and_args(tmp_path):
     assert settings["library_path"].endswith("library")
     assert settings["download_storage"] == 1
     assert (tmp_path / "daemon" / "downloads").is_dir()
+
+
+def test_daemon_manager_repairs_invalid_settings_file(tmp_path):
+    import json
+
+    from pitare.daemon.manager import DaemonManager
+
+    work = tmp_path / "daemon"
+    work.mkdir()
+    bad = work / "settings.json"
+    bad.write_text(json.dumps({"Version": 1, "Settings": {}}))
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    m = DaemonManager(c, "elementum", work_dir=work)
+    m._args()
+    bundle = json.loads(bad.read_text())
+    assert "download_path" in bundle["Settings"]
+    assert (work / "settings.json.bak").exists()

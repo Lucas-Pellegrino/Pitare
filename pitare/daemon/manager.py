@@ -45,34 +45,49 @@ class DaemonManager:
         import platform as _platform
 
         path = self.work_dir / "settings.json"
-        if not path.exists():
-            os_name = "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
-            for sub in ("downloads", "torrents", "library", "temp"):
-                (self.work_dir / sub).mkdir(parents=True, exist_ok=True)
-            bundle = {
-                "Version": 1,
-                "Info": {
-                    "ID": "plugin.video.elementum",
-                    "Name": "Elementum",
-                    "Version": "0.2.0",
-                    "Path": "",
-                    "Profile": str(self.work_dir),
-                    "Home": str(self.work_dir),
-                    "TempPath": str(self.work_dir / "temp"),
-                },
-                "Platform": {"OS": os_name, "Arch": _platform.machine()},
-                "Settings": {
-                    # Requis : sans ces chemins le daemon panique au 1er
-                    # chargement ("Cannot write to download location").
-                    "download_storage": 1,
-                    "download_path": str(self.work_dir / "downloads"),
-                    "torrents_path": str(self.work_dir / "torrents"),
-                    "library_path": str(self.work_dir / "library"),
-                },
-                "Language": "en",
-                "Region": "US",
-            }
-            path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+        required = {"download_storage", "download_path", "torrents_path", "library_path"}
+        if path.exists():
+            # Un fichier invalide (ex: genere par une ancienne version avec un
+            # Settings vide) fait paniquer le daemon : on le detecte et on le
+            # regenere proprement.
+            try:
+                existing = json.loads(path.read_text(encoding="utf-8"))
+                if existing.get("Version") == 1 and required <= set(existing.get("Settings") or {}):
+                    return path
+            except (OSError, json.JSONDecodeError, AttributeError):
+                pass
+            backup = path.with_suffix(".json.bak")
+            try:
+                path.rename(backup)
+            except OSError:
+                pass
+        os_name = "windows" if sys.platform.startswith("win") else ("darwin" if sys.platform == "darwin" else "linux")
+        for sub in ("downloads", "torrents", "library", "temp"):
+            (self.work_dir / sub).mkdir(parents=True, exist_ok=True)
+        bundle = {
+            "Version": 1,
+            "Info": {
+                "ID": "plugin.video.elementum",
+                "Name": "Elementum",
+                "Version": "0.2.0",
+                "Path": "",
+                "Profile": str(self.work_dir),
+                "Home": str(self.work_dir),
+                "TempPath": str(self.work_dir / "temp"),
+            },
+            "Platform": {"OS": os_name, "Arch": _platform.machine()},
+            "Settings": {
+                # Requis : sans ces chemins le daemon panique au 1er
+                # chargement ("Cannot write to download location").
+                "download_storage": 1,
+                "download_path": str(self.work_dir / "downloads"),
+                "torrents_path": str(self.work_dir / "torrents"),
+                "library_path": str(self.work_dir / "library"),
+            },
+            "Language": "en",
+            "Region": "US",
+        }
+        path.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
         return path
 
     def _args(self) -> list[str]:
