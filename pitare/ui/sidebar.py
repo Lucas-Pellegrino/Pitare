@@ -18,14 +18,16 @@ class NavSidebar(QListWidget):
 
     def __init__(self, tr) -> None:
         super().__init__()
+        from PySide6.QtCore import QSize
+
         self.setObjectName("sidebar")
-        self.setFixedWidth(64)
-        self.setIconSize(self.sizeHint() if False else __import__("PySide6.QtCore", fromlist=["QSize"]).QSize(24, 24))
+        self.setFixedWidth(168)
+        self.setIconSize(QSize(20, 20))
         self.tr = tr
         self._items = []
         for key, icon in ENTRIES:
-            item = QListWidgetItem(f"{icon}\n{tr(key)}")
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            item = QListWidgetItem(f"{icon}  {tr(key)}")
+            item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.addItem(item)
             self._items.append(item)
         self.currentRowChanged.connect(self.section_changed)
@@ -34,4 +36,4 @@ class NavSidebar(QListWidget):
     def retranslate(self, tr) -> None:
         self.tr = tr
         for item, (key, icon) in zip(self._items, ENTRIES):
-            item.setText(f"{icon}\n{tr(key)}")
+            item.setText(f"{icon}  {tr(key)}")

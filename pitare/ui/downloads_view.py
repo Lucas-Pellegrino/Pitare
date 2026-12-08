@@ -28,6 +28,10 @@ class DownloadsView(QWidget):
         self.title = QLabel("Telechargements")
         self.title.setObjectName("title")
         layout.addWidget(self.title)
+        self.empty_label = QLabel("Aucun telechargement en cours.")
+        self.empty_label.setObjectName("empty")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_label)
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setHorizontalHeaderLabels(HEADERS)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -83,6 +87,8 @@ class DownloadsView(QWidget):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
         self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setVisible(bool(torrents))
+        self.empty_label.setVisible(not torrents)
         self.status_label.setText(f"{len(torrents)} torrent(s)")
 
     def _action(self, action: str) -> None:

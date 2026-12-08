@@ -28,6 +28,10 @@ class HistoryView(QWidget):
         self.title = QLabel(tr("nav.history"))
         self.title.setObjectName("title")
         layout.addWidget(self.title)
+        self.empty_label = QLabel("Aucun historique pour le moment.")
+        self.empty_label.setObjectName("empty")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.empty_label)
         self.list = QListWidget()
         self.list.doubleClicked.connect(self._on_play)
         layout.addWidget(self.list, 1)
@@ -46,7 +50,10 @@ class HistoryView(QWidget):
 
     def refresh(self) -> None:
         self.list.clear()
-        for entry in self.library.history():
+        entries = self.library.history()
+        self.list.setVisible(bool(entries))
+        self.empty_label.setVisible(not entries)
+        for entry in entries:
             prog = entry.get("progress", 0) * 100
             watched = " [vu]" if self.library.is_watched(entry["uri"]) else ""
             fav = " *" if self.library.is_favorite(entry["uri"]) else ""

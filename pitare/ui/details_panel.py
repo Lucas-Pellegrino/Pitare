@@ -70,6 +70,11 @@ class DetailsPanel(QWidget):
         self.fav_btn.clicked.connect(self._on_fav)
         layout.addWidget(self.fav_btn)
 
+        self.placeholder = QLabel("Selectionnez un resultat\npour voir ses details.")
+        self.placeholder.setObjectName("placeholder")
+        self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.placeholder.setWordWrap(True)
+        layout.addWidget(self.placeholder)
         layout.addStretch(1)
         self.clear()
 
@@ -92,6 +97,10 @@ class DetailsPanel(QWidget):
         self.badges.setText(f'<span style="color:{color};font-weight:700">{result.quality or "?"}</span>')
         self.poster.setPixmap(placeholder_pixmap(result.title).scaledToHeight(200, Qt.TransformationMode.SmoothTransformation))
         self.fav_btn.setText(tr("favorite.remove") if is_favorite else tr("favorite.add"))
+        self.placeholder.setVisible(False)
+        self.play_btn.setEnabled(True)
+        self.queue_btn.setEnabled(True)
+        self.fav_btn.setEnabled(True)
         self.setVisible(True)
 
     def clear(self) -> None:
@@ -100,3 +109,7 @@ class DetailsPanel(QWidget):
         self.meta_label.setText("")
         self.badges.setText("")
         self.poster.clear()
+        self.placeholder.setVisible(True)
+        self.play_btn.setEnabled(False)
+        self.queue_btn.setEnabled(False)
+        self.fav_btn.setEnabled(False)

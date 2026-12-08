@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QHeaderView,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -73,11 +74,20 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         top = QHBoxLayout()
-        top.setContentsMargins(12, 8, 12, 8)
+        top.setContentsMargins(12, 10, 12, 10)
+        top.setSpacing(14)
         self.title_label = QLabel(tr("app.title"))
         self.title_label.setObjectName("title")
         top.addWidget(self.title_label)
-        top.addStretch(1)
+        self.search_input = QLineEdit()
+        self.search_input.setPlaceholderText(tr("search.placeholder"))
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.returnPressed.connect(self._on_search)
+        self.search_input.setMinimumWidth(320)
+        top.addWidget(self.search_input, 1)
+        search_btn = QPushButton(tr("search.button"))
+        search_btn.clicked.connect(self._on_search)
+        top.addWidget(search_btn)
         self.daemon_label = QLabel("")
         self.daemon_label.setObjectName("subtitle")
         top.addWidget(self.daemon_label)
@@ -96,17 +106,6 @@ class MainWindow(QMainWindow):
         slayout = QVBoxLayout(search_page)
         slayout.setContentsMargins(12, 8, 12, 8)
         slayout.setSpacing(8)
-
-        search_row = QHBoxLayout()
-        self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText(tr("search.placeholder"))
-        self.search_input.setClearButtonEnabled(True)
-        self.search_input.returnPressed.connect(self._on_search)
-        search_btn = QPushButton(tr("search.button"))
-        search_btn.clicked.connect(self._on_search)
-        search_row.addWidget(self.search_input, 1)
-        search_row.addWidget(search_btn)
-        slayout.addLayout(search_row)
 
         filter_row = QHBoxLayout()
         filter_row.setSpacing(8)
@@ -231,10 +230,12 @@ class MainWindow(QMainWindow):
                 [r.title, r.quality, format_size(r.size), str(r.seeders), r.source]
             ):
                 item = QTableWidgetItem(value)
+                item.setToolTip(r.title if col == 0 else value)
                 if col in (2, 3):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setStretchLastSection(True)
         has = bool(items)
         self.table.setVisible(has)
