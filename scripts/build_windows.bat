@@ -6,8 +6,11 @@ REM Installe TOUTES les deps du projet (PySide6, subliminal, requests) : sans
 REM PySide6, PyInstaller construit un exe qui plante au lancement (ImportError).
 pip install pyinstaller .
 
-REM 1. Binaire Elementum embarque
-python scripts\fetch_elementum.py --platform-key windows_amd64 --dest build\bin || exit /b 1
+REM 1. Binaire Elementum embarque : celui buildé depuis master par la CI si
+REM present, sinon repli sur le binaire publie (v0.1.119, sans l'API /api).
+if not exist build\bin\elementum.exe (
+  python scripts\fetch_elementum.py --platform-key windows_amd64 --dest build\bin || exit /b 1
+)
 if not exist build\bin\elementum.exe (
   echo ECHEC: elementum.exe non telecharge & exit /b 1
 )

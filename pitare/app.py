@@ -29,6 +29,12 @@ def ensure_daemon_binary(settings: Settings) -> None:
     desactivee, on repli sur le binaire Elementum embarque dans le paquet.
     """
     bundled = _bundled_daemon()
+    if bundled and getattr(sys, "frozen", False):
+        # Build packagé : le binaire embarque est construit depuis master
+        # (seule source avec l'API /api) ; on l'utilise directement, la mise a
+        # jour distante (binaires v0.1.119 sans /api) ne s'appliquerait pas.
+        settings.daemon_path = bundled
+        return
     if not settings.auto_update_daemon:
         if bundled and settings.daemon_path == "elementum":
             settings.daemon_path = bundled

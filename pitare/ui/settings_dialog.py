@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLineEdit,
+    QPushButton,
     QSpinBox,
 )
 
@@ -87,7 +89,18 @@ class SettingsDialog(QDialog):
         )
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
-        form.addRow(buttons)
+        providers_btn = QPushButton("Gérer les providers (sources, Burst)...")
+        providers_btn.setObjectName("secondary")
+        providers_btn.clicked.connect(self._open_providers)
+        row = QHBoxLayout()
+        row.addWidget(providers_btn)
+        row.addWidget(buttons)
+        form.addRow(row)
+
+    def _open_providers(self) -> None:
+        from .providers_dialog import ProvidersDialog
+
+        ProvidersDialog(self.settings, self).exec()
 
     def _on_accept(self) -> None:
         self.settings.daemon_port = self.port.value()

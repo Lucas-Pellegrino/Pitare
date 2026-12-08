@@ -38,15 +38,43 @@ jobs:
           name: pitare_0.2.0_arm64.deb
           path: pitare_0.2.0_arm64.deb
 
+  # L'API JSON /api (search, playback, torrents...) n'existe que sur master
+  # d'Elementum : les binaires publies (v0.1.119) n'ont que les routes Kodi.
+  # On build donc le daemon depuis un commit master epingle, via l'image
+  # cross-compiler officielle (conteneurs linux -> runner ubuntu).
+  daemon-windows:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Build elementum.exe depuis master epingle
+        env:
+          ELEMENTUM_SHA: "22a6a782d73b2128434026b4cf5bfe711da8a17a"
+        run: |
+          git clone --depth 1 https://github.com/elgatito/elementum /tmp/elementum
+          cd /tmp/elementum
+          git fetch --depth 1 origin "$ELEMENTUM_SHA"
+          git checkout "$ELEMENTUM_SHA"
+          BUNDLE_SOURCE=github make windows-x64
+          mkdir -p "$GITHUB_WORKSPACE/build/bin"
+          cp build/windows_x64/elementum.exe "$GITHUB_WORKSPACE/build/bin/elementum.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elementum-windows-x64
+          path: build/bin/elementum.exe
+
   exe-windows:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    needs: [daemon-windows]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: elementum-windows-x64
+          path: build/bin
       - run: scripts\build_windows.bat
         shell: cmd
       - uses: actions/upload-artifact@v4
@@ -58,7 +86,7 @@ jobs:
     # Phase Windows prioritaire : la release ne publie QUE le zip Windows.
     # Les jobs deb continuent de tourner (le code reste valide et teste en CI)
     # mais ne bloquent pas la release et leurs artefacts ne sont pas publies.
-    needs: [exe-windows]
+    needs: [daemon-windows, exe-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
