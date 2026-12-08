@@ -92,6 +92,17 @@ class Stub(BaseHTTPRequestHandler):
             self._json({"version": "stub", "settings_source": "file"})
         elif path == "/api/search":
             self._json(MEDIA)
+        elif "/lists/" in path:
+            self._json(MEDIA)
+        elif "/seasons/" in path:
+            self._json({"season_number": 1, "name": "Season 1", "episodes": [
+                {"tmdb_id": 101, "season_number": 1, "episode_number": 1, "name": "Pilot"},
+                {"tmdb_id": 102, "season_number": 1, "episode_number": 2, "name": "Second"},
+            ]})
+        elif path.startswith("/api/shows/"):
+            self._json({"type": "show", "tmdb_id": 1, "title": "Serie demo",
+                        "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 2}],
+                        "number_of_seasons": 1})
         elif "/streams" in path:
             self._json(STREAMS)
         elif path == "/api/torrents":
@@ -138,14 +149,16 @@ def main() -> int:
     pump(app)
     window.grab().save(str(OUT / "01-main-window.png"))
 
-    window.search_input.setText("Big Buck Bunny")
-    window._on_search()
+    window.search_tab.search_input.setText("Big Buck Bunny")
+    window.search_tab._on_search()
     pump(app)
     window.grab().save(str(OUT / "02-search-results.png"))
 
-    window.quality_filter.setCurrentText("1080p")
-    pump(app, 10)
-    window.grab().save(str(OUT / "03-filtered.png"))
+    # 03: fiche ouverte dans le panneau de droite (film -> streams)
+    if window.search_tab.table.rowCount():
+        window.search_tab._on_cell_changed(0)
+        pump(app, 60)
+    window.grab().save(str(OUT / "03-search-detail.png"))
 
     d = ProvidersDialog(settings)
     d.show()
@@ -168,19 +181,23 @@ def main() -> int:
     pump(app, 120)
     window.grab().save(str(OUT / "07-catalogue.png"))
 
+    # 07b: catalogue, fiche serie -> saisons dans le panneau droit
+    from pitare.daemon.client import TorrentResult
+    show = TorrentResult(title="Serie demo", uri="", media_type="show", extra={"tmdb_id": 1})
+    window.catalogue.panel.show_media(show)
+    pump(app, 60)
+    window.grab().save(str(OUT / "07b-catalogue-seasons.png"))
+
     d = EpisodeDialog("Ma serie S01", video_files(FILES))
     d.show()
     pump(app, 10)
     d.grab().save(str(OUT / "08-episode-picker.png"))
     d.close()
 
-    # 09: panneau details (ligne selectionnee)
+    # 09: onglet recherche avec panneau de detail
     window.sidebar.set_current(0)
-    pump(app)
-    if window.table.rowCount():
-        window.table.setCurrentCell(0, 0)
-        pump(app, 10)
-    window.grab().save(str(OUT / "09-details.png"))
+    pump(app, 30)
+    window.grab().save(str(OUT / "09-search-panel.png"))
 
     # 10: mini-lecteur en lecture
     window.mini.show_track("Big Buck Bunny (2008)")
@@ -207,14 +224,10 @@ def main() -> int:
     pump(app, 10)
     window.grab().save(str(OUT / "13-tv-accent.png"))
 
-    # 14: fiche detail au clic sur une carte
-    from pitare.ui.catalogue import CardDetailDialog
-    first = window.catalogue._filtered()[0]
-    d4 = CardDetailDialog(first)
-    d4.show()
-    pump(app, 10)
-    d4.grab().save(str(OUT / "14-card-detail.png"))
-    d4.close()
+    # 14: panneau du catalogue (saisons d'une serie)
+    window.sidebar.set_current(1)
+    pump(app, 30)
+    window.grab().save(str(OUT / "14-catalogue-panel.png"))
 
     server.shutdown()
     print(f"{len(list(OUT.glob('*.png')))} captures dans {OUT}")

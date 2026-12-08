@@ -126,7 +126,7 @@ class SearchTab(QWidget):
         if not query:
             return
         media_type = self.type_filter.currentText()
-        self.status_text = f"Recherche de « {query} »..."
+        self.status_text = tr("search.running")
         self.empty_label.setText(self.status_text)
         self.empty_box.setVisible(True)
         self.table.setVisible(False)
@@ -136,7 +136,7 @@ class SearchTab(QWidget):
             )
         except DaemonError as exc:
             self.results = []
-            self.empty_label.setText(f"Erreur daemon : {exc}")
+            self.empty_label.setText(tr("catalog.error").format(exc=exc))
             self.count_label.setText("")
             return
         self._render()
@@ -159,8 +159,8 @@ class SearchTab(QWidget):
         self.table.setVisible(has)
         self.empty_box.setVisible(not has)
         if not has:
-            self.empty_label.setText("Aucun résultat.")
-        self.count_label.setText(f"{len(self.results)} résultat(s)")
+            self.empty_label.setText(tr("search.empty_results"))
+        self.count_label.setText(tr("search.count").format(n=len(self.results)))
 
     def _on_cell_changed(self, row: int, *_args) -> None:
         if 0 <= row < len(self.results):

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
+from ..i18n import tr
 from .media_detail_panel import MediaDetailPanel
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
@@ -51,7 +52,7 @@ class CatalogueWidget(QWidget):
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        bar.addWidget(QLabel("Liste :"))
+        bar.addWidget(QLabel(tr("catalog.list")))
         self.list_filter = QComboBox()
         self.list_filter.addItems([name for name, _, _ in LISTS])
         self.list_filter.currentIndexChanged.connect(self.reload)
@@ -59,12 +60,12 @@ class CatalogueWidget(QWidget):
         self.quality_filter = QComboBox()
         self.quality_filter.addItems(["Toutes qualites", "720p", "1080p", "2160p", "4K"])
         self.quality_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(QLabel("Qualite :"))
+        bar.addWidget(QLabel(tr("filter.quality") + " :"))
         bar.addWidget(self.quality_filter)
         self.sort_order = QComboBox()
         self.sort_order.addItems(["Pertinence", "Titre", "Annee"])
         self.sort_order.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(QLabel("Tri :"))
+        bar.addWidget(QLabel(tr("filter.sort") + " :"))
         bar.addWidget(self.sort_order)
         bar.addStretch(1)
         self.count_label = QLabel("")
@@ -120,11 +121,11 @@ class CatalogueWidget(QWidget):
     def reload(self) -> None:
         self.page = 0
         _, kind, list_name = LISTS[self.list_filter.currentIndex()]
-        self.status_label.setText("Chargement du catalogue...")
+        self.status_label.setText(tr("catalog.loading"))
         try:
             self.all_results = self.client.list(kind, list_name)
         except DaemonError as exc:
-            self.status_label.setText(f"Erreur daemon : {exc}")
+            self.status_label.setText(tr("catalog.error").format(exc=exc))
             self.all_results = []
         self._render_page()
 
@@ -155,8 +156,8 @@ class CatalogueWidget(QWidget):
         self.page_label.setText(f"Page {self.page + 1} / {pages}")
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
-        self.status_label.setText(f"{len(items)} titres")
-        self.count_label.setText(f"{len(items)} titres")
+        self.status_label.setText(tr("catalog.count").format(n=len(items)))
+        self.count_label.setText(tr("catalog.count").format(n=len(items)))
 
     def _prev_page(self) -> None:
         if self.page > 0:

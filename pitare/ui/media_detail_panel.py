@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
+from ..i18n import tr
 from ..media import format_size
 
 SHOW_TYPES = ("show", "serie", "tv")
@@ -68,7 +69,7 @@ class MediaDetailPanel(QWidget):
         layout.setSpacing(8)
 
         header = QHBoxLayout()
-        self.back_btn = QPushButton("Retour")
+        self.back_btn = QPushButton(tr("panel.back"))
         self.back_btn.setObjectName("secondary")
         self.back_btn.clicked.connect(self.back)
         header.addWidget(self.back_btn)
@@ -83,7 +84,7 @@ class MediaDetailPanel(QWidget):
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
         layout.addWidget(self.list_area)
 
-        self.placeholder = QLabel("Sélectionnez un média")
+        self.placeholder = QLabel(tr("panel.empty"))
         self.placeholder.setObjectName("placeholder")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder.setWordWrap(True)
@@ -93,7 +94,7 @@ class MediaDetailPanel(QWidget):
         self.error_label.setObjectName("subtitle")
         self.error_label.setWordWrap(True)
         layout.addWidget(self.error_label)
-        self.retry_btn = QPushButton("Réessayer")
+        self.retry_btn = QPushButton(tr("panel.retry"))
         self.retry_btn.setObjectName("secondary")
         self.retry_btn.clicked.connect(self._retry)
         layout.addWidget(self.retry_btn)
@@ -204,10 +205,10 @@ class MediaDetailPanel(QWidget):
         self.streams = []
 
         if self._view == "loading":
-            self.title_label.setText("Chargement…")
+            self.title_label.setText(tr("panel.loading"))
             return
         if self._view == "error":
-            self.title_label.setText("Erreur")
+            self.title_label.setText(tr("panel.error"))
             return
         if not self._stack:
             self.title_label.setText("")
@@ -242,7 +243,7 @@ class MediaDetailPanel(QWidget):
                 self.list_area.addItem(item)
         elif name == "streams":
             self.streams = list(payload or [])
-            self.title_label.setText("Streams")
+            self.title_label.setText(tr("panel.streams"))
             for stream in self.streams:
                 size = format_size(stream.size) if stream.size else "-"
                 item = QListWidgetItem(f"{stream.title} [{stream.quality or '?'}] {size} · {stream.seeders} seeders")

@@ -75,7 +75,7 @@ OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
 ## Fonctionnalites
 
-- Sidebar de navigation : Recherche, Catalogue (cartes posters), Telechargements, Historique
+- Sidebar de navigation : **Recherche** (recherche TMDB -> liste de medias, panneau droit avec streams ; series : saisons -> episodes -> streams), **Catalogue** (listes TMDB officielles en grille de cartes, meme panneau de navigation fiche -> saisons -> episodes -> streams), Telechargements, Historique
 - Panneau details : poster, metadonnees, badges qualite, Lecture / File d'attente / Favori / copier le magnet
 - Mini-lecteur persistant pilote par IPC mpv : pause, seek, volume, episode suivant
 - File d'attente, historique avec reprise (--start=%), favoris, marquer vu
@@ -128,16 +128,18 @@ Voir [`docs/screenshots/`](docs/screenshots/) — **régénérées automatiqueme
 
 | Capture | Vue |
 |---|---|
-| `01-main-window.png` | Fenetre principale (etat vide) |
-| `02-search-results.png` | Resultats de recherche |
-| `03-filtered.png` | Filtre qualite applique |
+| `01-main-window.png` | Fenetre principale (onglet Recherche, etat vide) |
+| `02-search-results.png` | Resultats de recherche (onglet Recherche) |
+| `03-search-detail.png` | Recherche : panneau droit (streams du film) |
 | `04-providers.png` | Providers (sources legales + ajout tiers) |
 | `05-settings.png` | Parametres |
 | `06-theme-light.png` | Theme clair |
-| `07-catalogue.png` | Catalogue (grille de cartes posters) |
+| `07-catalogue.png` | Catalogue (grille de cartes, listes TMDB) |
+| `07b-catalogue-seasons.png` | Catalogue : fiche serie -> saisons (panneau droit) |
 | `08-episode-picker.png` | Selecteur d'episode (packs/series) |
-| `09-details.png` | Panneau details (poster, meta, actions) |
+| `09-search-panel.png` | Onglet Recherche + panneau de detail |
 | `10-mini-player.png` | Mini-lecteur (seek, pause, volume, suivant) |
 | `11-downloads.png` | Vue Telechargements |
 | `12-history.png` | Historique / reprise / favoris |
 | `13-tv-accent.png` | Mode TV + accent personnalise |
+| `14-catalogue-panel.png` | Catalogue : panneau de navigation (saisons) |
