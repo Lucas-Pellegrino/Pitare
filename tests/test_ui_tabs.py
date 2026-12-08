@@ -71,6 +71,18 @@ def wait_search(tab, timeout=5.0):
     return tab._worker is None
 
 
+def wait_catalogue(tab, timeout=5.0):
+    """Attend la fin du worker de chargement de liste du catalogue."""
+    deadline = time.monotonic() + timeout
+    while tab._worker is not None and time.monotonic() < deadline:
+        w = tab._worker
+        if w.isRunning():
+            w.wait(200)
+        QTest.qWait(20)
+    QTest.qWait(50)
+    return tab._worker is None
+
+
 def matrix_streams_route():
     return ("/api/movies/603/streams", [{
         "uri": "magnet:?xt=urn:btih:" + "a" * 40,
@@ -215,6 +227,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
 
     client = ElementumClient(session=FakeSession(routes))
     tab = CatalogueWidget(client)
+    assert wait_catalogue(tab)  # chargement asynchrone
     assert len(tab.all_results) == 1
     assert tab.grid.count() == 1
     opened = []
@@ -227,6 +240,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
         {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011},
     ]}))
     tab.list_filter.setCurrentIndex(4)  # Series populaires
+    assert wait_catalogue(tab)
     assert tab.grid.count() == 1
     tab.grid.setCurrentRow(0)
     opened.clear()

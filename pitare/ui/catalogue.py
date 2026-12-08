@@ -3,7 +3,7 @@ page detail plein ecran MediaDetailPage pour la navigation fiche -> saisons -> e
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -34,6 +34,23 @@ LISTS = [
 PAGE_SIZE = 24
 
 
+class _ListWorker(QThread):
+    """Chargement d'une liste TMDB dans un thread : l'UI ne doit pas geler."""
+
+    done = Signal(list)
+    failed = Signal(str)
+
+    def __init__(self, fn) -> None:
+        super().__init__()
+        self._fn = fn
+
+    def run(self) -> None:
+        try:
+            self.done.emit(self._fn())
+        except DaemonError as exc:
+            self.failed.emit(str(exc))
+
+
 class CatalogueWidget(QWidget):
     play_requested = Signal(object)
     open_media = Signal(object)  # fiche media -> page detail partagee de MainWindow
@@ -45,6 +62,7 @@ class CatalogueWidget(QWidget):
         self.loader.loaded.connect(self._on_thumbnail)
         self.all_results: list[TorrentResult] = []
         self.page = 0
+        self._worker: _ListWorker | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
@@ -114,14 +132,29 @@ class CatalogueWidget(QWidget):
         self.reload()
 
     def reload(self) -> None:
+        if self._worker is not None and self._worker.isRunning():
+            return
         self.page = 0
         _, kind, list_name = LISTS[self.list_filter.currentIndex()]
         self.status_label.setText(tr("catalog.loading"))
-        try:
-            self.all_results = self.client.list(kind, list_name)
-        except DaemonError as exc:
-            self.status_label.setText(tr("catalog.error").format(exc=exc))
-            self.all_results = []
+        self.list_filter.setEnabled(False)
+        worker = _ListWorker(lambda: self.client.list(kind, list_name))
+        worker.done.connect(self._on_list_done)
+        worker.failed.connect(self._on_list_failed)
+        self._worker = worker
+        worker.start()
+
+    def _on_list_done(self, results: list) -> None:
+        self._worker = None
+        self.list_filter.setEnabled(True)
+        self.all_results = results
+        self._render_page()
+
+    def _on_list_failed(self, message: str) -> None:
+        self._worker = None
+        self.list_filter.setEnabled(True)
+        self.all_results = []
+        self.status_label.setText(tr("catalog.error").format(exc=message))
         self._render_page()
 
     def _filtered(self) -> list[TorrentResult]:
@@ -153,6 +186,7 @@ class CatalogueWidget(QWidget):
         self.next_btn.setEnabled(self.page < pages - 1)
         self.status_label.setText(tr("catalog.count").format(n=len(items)))
         self.count_label.setText(tr("catalog.count").format(n=len(items)))
+        self.list_filter.setEnabled(self._worker is None)
 
     def _prev_page(self) -> None:
         if self.page > 0:
