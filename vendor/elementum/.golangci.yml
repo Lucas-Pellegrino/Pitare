@@ -1,0 +1,16 @@
+version: "2"
+
+linters:
+  enable:
+    - bodyclose
+  disable:
+    - errcheck
+    - ineffassign
+  settings:
+    staticcheck:
+      # v2 merged stylecheck and quickfix into staticcheck; keep the SA/S
+      # checks the project ran with before the upgrade.
+      checks:
+        - all
+        - -ST*
+        - -QF*

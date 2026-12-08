@@ -42,12 +42,13 @@ jobs:
 
   # L'API JSON /api (search, playback, torrents...) n'existe que sur master
   # d'Elementum : les binaires publies (v0.1.119) n'ont que les routes Kodi.
-  # On build donc le daemon depuis un commit master epingle, via l'image
+  # On build donc le daemon depuis les sources VENDORISEES dans vendor/elementum
+  # (upstream elgatito/elementum @ sha pinned, voir vendor/elementum/UPSTREAM.txt,
+  # + nos patches deja appliques, cf. patches/elementum/), via l'image
   # cross-compiler officielle (conteneurs linux -> runner ubuntu).
   daemon-windows:
     runs-on: ubuntu-24.04
     steps:
-      # Checkout de Pitare pour recuperer les patches du daemon.
       - uses: actions/checkout@v4
       # Le Makefile d'Elementum shell-out sur `go env GOPATH/GOCACHE` cote hote
       # pour monter les volumes docker : il faut Go installé et les dossiers
@@ -55,22 +56,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - name: Build elementum.exe depuis master epingle
-        env:
-          ELEMENTUM_SHA: "22a6a782d73b2128434026b4cf5bfe711da8a17a"
+      - name: Build elementum.exe depuis vendor/elementum (sources pitare)
         run: |
           # Le Makefile d'Elementum utilise la variable d'env GOPATH (pas
           # `go env`) pour monter /go dans le conteneur : on l'exporte.
           export GOPATH="$(go env GOPATH)"
           mkdir -p "$GOPATH" "$(go env GOCACHE)"
-          git clone --depth 1 https://github.com/elgatito/elementum /tmp/elementum
-          cd /tmp/elementum
-          git fetch --depth 1 origin "$ELEMENTUM_SHA"
-          git checkout "$ELEMENTUM_SHA"
-          # Patches Pitare (ex. GET /api/search/torrents, recherche brute providers).
-          for p in "$GITHUB_WORKSPACE"/patches/elementum/*.patch; do
-            git apply "$p"
-          done
+          cd "$GITHUB_WORKSPACE/vendor/elementum"
           BUNDLE_SOURCE=github make windows-x64
           test -f build/windows_x64/elementum.exe
           mkdir -p "$GITHUB_WORKSPACE/build/bin"

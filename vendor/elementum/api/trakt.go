@@ -1,0 +1,1815 @@
+package api
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/anacrolix/missinggo/perf"
+	"github.com/anacrolix/sync"
+	"github.com/gin-gonic/gin"
+
+	"github.com/elgatito/elementum/cache"
+	"github.com/elgatito/elementum/config"
+	"github.com/elgatito/elementum/database"
+	"github.com/elgatito/elementum/library"
+	"github.com/elgatito/elementum/library/uid"
+	"github.com/elgatito/elementum/tmdb"
+	"github.com/elgatito/elementum/tracker"
+	"github.com/elgatito/elementum/trakt"
+	"github.com/elgatito/elementum/util"
+	"github.com/elgatito/elementum/xbmc"
+)
+
+func trackerSynced() bool {
+	return tracker.Active() != nil && config.Get().TraktSyncEnabled
+}
+
+func inMoviesWatchlist(tmdbID int) bool {
+	return trackerSynced() && uid.InContainer(uid.WatchlistedMoviesContainer, library.MovieType, tmdbID)
+}
+
+func inShowsWatchlist(tmdbID int) bool {
+	return trackerSynced() && uid.InContainer(uid.WatchlistedShowsContainer, library.ShowType, tmdbID)
+}
+
+func inMoviesCollection(tmdbID int) bool {
+	return trackerSynced() && uid.InContainer(uid.CollectedMoviesContainer, library.MovieType, tmdbID)
+}
+
+func inShowsCollection(tmdbID int) bool {
+	return trackerSynced() && uid.InContainer(uid.CollectedShowsContainer, library.ShowType, tmdbID)
+}
+
+//
+// Authorization
+//
+
+// AuthorizeTracker starts authorization on the tracker selected in settings
+func AuthorizeTracker(ctx *gin.Context) {
+	trackerAuthAction(ctx, tracker.Provider.Authorize)
+}
+
+// DeauthorizeTracker removes authorization of the tracker selected in settings
+func DeauthorizeTracker(ctx *gin.Context) {
+	trackerAuthAction(ctx, tracker.Provider.Deauthorize)
+}
+
+func trackerAuthAction(ctx *gin.Context, action func(tracker.Provider) error) {
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	// Settings actions name their tracker, as the daemon may not have reloaded a just changed selection yet
+	p := tracker.Get(ctx.Query("tracker"))
+	if p == nil {
+		p = settingsTracker(xbmcHost)
+	}
+	if p == nil {
+		xbmcHost.Notify("Elementum", "LOCALIZE[30795]", config.AddonIcon())
+	} else if err := action(p); err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	ctx.String(200, "")
+}
+
+//
+// Main lists
+//
+
+// WatchlistMovies ...
+func WatchlistMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	activities, err := trakt.GetActivities("WatchlistMovies")
+	if activities == nil {
+		return
+	}
+
+	movies, err := trakt.WatchlistMovies(err != nil || activities.MoviesWatchlisted())
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, -1, 0)
+}
+
+// WatchlistShows ...
+func WatchlistShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	activities, err := trakt.GetActivities("WatchlistShows")
+	if activities == nil {
+		return
+	}
+
+	shows, err := trakt.WatchlistShows(err != nil || activities.ShowsWatchlisted())
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, -1, 0)
+}
+
+// CollectionMovies ...
+func CollectionMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	activities, err := trakt.GetActivities("CollectionMovies")
+	if activities == nil {
+		return
+	}
+
+	movies, err := trakt.CollectionMovies(err != nil || activities.MoviesCollected())
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, -1, 0)
+}
+
+// CollectionShows ...
+func CollectionShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	activities, err := trakt.GetActivities("CollectionShows")
+	if activities == nil {
+		return
+	}
+
+	shows, err := trakt.CollectionShows(err != nil || activities.EpisodesCollected())
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, -1, 0)
+}
+
+// UserlistMovies ...
+func UserlistMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	user := ctx.Params.ByName("user")
+	listID := ctx.Params.ByName("listId")
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	movies, err := trakt.ListItemsMovies(user, listID)
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, -1, page)
+}
+
+// UserlistShows ...
+func UserlistShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	user := ctx.Params.ByName("user")
+	listID := ctx.Params.ByName("listId")
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	shows, err := trakt.ListItemsShows(user, listID)
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, -1, page)
+}
+
+// func WatchlistSeasons(ctx *gin.Context) {
+// 	renderTraktSeasons(trakt.Watchlist("seasons", pageParam), ctx, page)
+// }
+
+// func WatchlistEpisodes(ctx *gin.Context) {
+// 	renderTraktEpisodes(trakt.Watchlist("episodes", pageParam), ctx, page)
+// }
+
+//
+// Main lists actions
+//
+
+// TrackerListAction adds an item to, or removes it from, the watchlist or collection of the active tracker.
+func TrackerListAction(media string, loc tracker.Location, add bool) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		defer perf.ScopeTimer()()
+
+		xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+		if xbmcHost == nil {
+			return
+		}
+
+		t, param, noun := tracker.MovieType, "tmdbId", "Movie"
+		if media == showType {
+			t, param, noun = tracker.ShowType, "showId", "Show"
+		}
+		list := "watchlist"
+		if loc == tracker.LocationCollection {
+			list = "collection"
+		}
+		items := []*tracker.Item{trackerItem(t, ctx.Params.ByName(param))}
+
+		var err error
+		if p := tracker.Active(); p == nil {
+			err = tracker.ErrNotAuthorized
+		} else if add {
+			err = p.Add(loc, "", items)
+		} else {
+			err = p.Remove(loc, "", items)
+		}
+		if err != nil {
+			xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+			return
+		}
+
+		verb := "removed from"
+		if add {
+			verb = "added to"
+		}
+		xbmcHost.Notify("Elementum", fmt.Sprintf("%s %s %s", noun, verb, list), config.AddonIcon())
+		database.GetCache().DeleteWithPrefix(database.CommonBucket, []byte(fmt.Sprintf("com.trakt.%s.%ss", list, media)))
+		database.GetCache().DeleteWithPrefix(database.CommonBucket, []byte(fmt.Sprintf("com.trakt.%ss.%s", media, list)))
+		if ctx != nil {
+			ctx.Abort()
+		}
+		library.ClearPageCache(xbmcHost)
+	}
+}
+
+// func AddEpisodeToWatchlist(ctx *gin.Context) {
+// 	tmdbId := ctx.Params.ByName("episodeId")
+// 	resp, err := trakt.AddToWatchlist("episodes", tmdbId)
+// 	if err != nil {
+// 		xbmc.Notify("Elementum", fmt.Sprintf("Failed: %s", err), config.AddonIcon())
+// 	} else if resp.Status() != 201 {
+// 		xbmc.Notify("Elementum", fmt.Sprintf("Failed: %d", resp.Status()), config.AddonIcon())
+// 	} else {
+// 		xbmc.Notify("Elementum", "Episode added to watchlist", config.AddonIcon())
+// 	}
+// }
+
+func renderTraktMovies(ctx *gin.Context, movies []*trakt.Movies, total int, page int) {
+	defer perf.ScopeTimer()()
+
+	hasNextPage := 0
+	if page > 0 {
+		resultsPerPage := config.Get().ResultsPerPage
+
+		if total == -1 {
+			total = len(movies)
+		}
+		if total > resultsPerPage {
+			if page*resultsPerPage < total {
+				hasNextPage = 1
+			}
+		}
+
+		if len(movies) > resultsPerPage {
+			start := (page - 1) * resultsPerPage
+			end := start + resultsPerPage
+			if len(movies) <= end {
+				movies = movies[start:]
+			} else {
+				movies = movies[start:end]
+			}
+		}
+	}
+
+	items := make(xbmc.ListItems, len(movies))
+	wg := sync.WaitGroup{}
+	for idx := 0; idx < len(movies); idx++ {
+		wg.Add(1)
+		go func(movieListing *trakt.Movies, index int) {
+			defer wg.Done()
+			if movieListing == nil || movieListing.Movie == nil {
+				return
+			}
+
+			item := movieListing.Movie.ToListItem()
+			if item == nil {
+				return
+			}
+
+			// Example of adding UTF8 char into title,
+			// list: https://www.utf8-chartable.de/unicode-utf8-table.pl?start=9728&number=1024&names=2&utf8=string-literal
+			// item.Label += " \xe2\x98\x85"
+			// item.Info.Title += " \xe2\x98\x85"
+
+			tmdbID := strconv.Itoa(movieListing.Movie.IDs.TMDB)
+
+			thisURL := URLForXBMC("/movie/%d/", movieListing.Movie.IDs.TMDB) + "%s/%s"
+
+			contextLabel := playLabel
+			contextTitle := fmt.Sprintf("%s (%d)", item.Info.OriginalTitle, movieListing.Movie.Year)
+			contextURL := contextPlayOppositeURL(thisURL, contextTitle, false)
+			if config.Get().ChooseStreamAutoMovie {
+				contextLabel = linksLabel
+			}
+
+			item.Path = contextPlayURL(thisURL, contextTitle, false)
+			setMovieItemProgress(item.Path, movieListing.Movie.IDs.TMDB)
+
+			libraryActions := [][]string{
+				{contextLabel, fmt.Sprintf("PlayMedia(%s)", contextURL)},
+			}
+			if uid.IsDuplicateMovie(tmdbID) || uid.IsAddedToLibrary(tmdbID, library.MovieType) || library.IsInLibrary(movieListing.Movie.IDs.TMDB, library.MovieType) {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30283]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/movie/add/%d?force=true", movieListing.Movie.IDs.TMDB))})
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30253]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/movie/remove/%d", movieListing.Movie.IDs.TMDB))})
+			} else {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30252]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/movie/add/%d", movieListing.Movie.IDs.TMDB))})
+			}
+
+			toggleWatchedAction := []string{"LOCALIZE[30667]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/watched", movieListing.Movie.IDs.TMDB))}
+			if item.Info.PlayCount > 0 {
+				toggleWatchedAction = []string{"LOCALIZE[30668]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/unwatched", movieListing.Movie.IDs.TMDB))}
+			}
+
+			watchlistAction := []string{"LOCALIZE[30255]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/watchlist/add", movieListing.Movie.IDs.TMDB))}
+			if inMoviesWatchlist(movieListing.Movie.IDs.TMDB) {
+				watchlistAction = []string{"LOCALIZE[30256]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/watchlist/remove", movieListing.Movie.IDs.TMDB))}
+			}
+
+			collectionAction := []string{"LOCALIZE[30258]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/collection/add", movieListing.Movie.IDs.TMDB))}
+			if inMoviesCollection(movieListing.Movie.IDs.TMDB) {
+				collectionAction = []string{"LOCALIZE[30259]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/collection/remove", movieListing.Movie.IDs.TMDB))}
+			}
+
+			item.ContextMenu = [][]string{
+				{"LOCALIZE[30619];;LOCALIZE[30214]", fmt.Sprintf("Container.Update(%s)", URLForXBMC("/movies/"))},
+				toggleWatchedAction,
+				watchlistAction,
+				collectionAction,
+				{"LOCALIZE[30034]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/setviewmode/movies"))},
+			}
+			item.ContextMenu = trackerContextMenu(item.ContextMenu)
+			item.ContextMenu = append(libraryActions, item.ContextMenu...)
+
+			if config.Get().Platform.Kodi < 17 {
+				item.ContextMenu = append(item.ContextMenu,
+					[]string{"LOCALIZE[30203]", "Action(Info)"},
+					[]string{"LOCALIZE[30268]", "Action(ToggleWatched)"},
+				)
+			}
+
+			item.IsPlayable = true
+			items[index] = item
+
+		}(movies[idx], idx)
+	}
+	wg.Wait()
+
+	if page >= 0 && hasNextPage > 0 {
+		path := ctx.Request.URL.Path
+		nextpage := &xbmc.ListItem{
+			Label:      "LOCALIZE[30415];;" + strconv.Itoa(page+1),
+			Path:       URLForXBMC("%s", fmt.Sprintf("%s?page=%d", path, page+1)),
+			Thumbnail:  config.AddonResource("img", "nextpage.png"),
+			Properties: &xbmc.ListItemProperties{SpecialSort: "bottom"},
+		}
+		items = append(items, nextpage)
+	}
+	ctx.JSON(200, xbmc.NewViewFor(ctx, "movies", items))
+}
+
+// TraktPopularMovies ...
+func TraktPopularMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.TopMovies("popular", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktRecommendationsMovies ...
+func TraktRecommendationsMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	page := config.Get().ResultsPerPage * -5
+	pageParam := strconv.Itoa(page)
+	movies, total, err := trakt.TopMovies("recommendations", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktTrendingMovies ...
+func TraktTrendingMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.TopMovies("trending", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktMostPlayedMovies ...
+func TraktMostPlayedMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.TopMovies("played", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktMostWatchedMovies ...
+func TraktMostWatchedMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.TopMovies("watched", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktMostCollectedMovies ...
+func TraktMostCollectedMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.TopMovies("collected", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktMostAnticipatedMovies ...
+func TraktMostAnticipatedMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.TopMovies("anticipated", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, total, page)
+}
+
+// TraktBoxOffice ...
+func TraktBoxOffice(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	movies, _, err := trakt.TopMovies("boxoffice", "1", config.Get().ResultsPerPage)
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktMovies(ctx, movies, -1, 0)
+}
+
+// TraktHistoryMovies ...
+func TraktHistoryMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("HistoryMovies")
+	if activities == nil {
+		return
+	}
+
+	watchedMovies, err := trakt.WatchedMovies(err != nil || activities.MoviesWatched())
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	movies := make([]*trakt.Movies, 0)
+	for _, movie := range watchedMovies {
+		movieItem := trakt.Movies{
+			Movie: movie.Movie,
+		}
+		movies = append(movies, &movieItem)
+	}
+
+	renderTraktMovies(ctx, movies, -1, page)
+}
+
+// TraktHistoryShows ...
+func TraktHistoryShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("HistoryShows")
+	if activities == nil {
+		return
+	}
+
+	watchedShows, err := trakt.WatchedShows(err != nil || activities.EpisodesWatched())
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	shows := make([]*trakt.Shows, 0)
+	for _, show := range watchedShows {
+		showItem := trakt.Shows{
+			Show: show.Show,
+		}
+		shows = append(shows, &showItem)
+	}
+
+	renderTraktShows(ctx, shows, -1, page)
+}
+
+// TraktProgressShows ...
+func TraktProgressShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	shows, err := trakt.WatchedShowsProgress()
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+
+	renderProgressShows(ctx, shows, -1, 0)
+}
+
+func renderTraktShows(ctx *gin.Context, shows []*trakt.Shows, total int, page int) {
+	hasNextPage := 0
+	if page > 0 {
+		resultsPerPage := config.Get().ResultsPerPage
+
+		if total == -1 {
+			total = len(shows)
+		}
+		if total > resultsPerPage {
+			if page*resultsPerPage < total {
+				hasNextPage = 1
+			}
+		}
+
+		if len(shows) > resultsPerPage {
+			start := (page - 1) * resultsPerPage
+			end := start + resultsPerPage
+			if len(shows) <= end {
+				shows = shows[start:]
+			} else {
+				shows = shows[start:end]
+			}
+		}
+	}
+
+	items := make(xbmc.ListItems, len(shows)+hasNextPage)
+
+	wg := sync.WaitGroup{}
+	wg.Add(len(shows))
+
+	for i, showListing := range shows {
+		go func(i int, showListing *trakt.Shows) {
+			defer wg.Done()
+
+			if showListing == nil || showListing.Show == nil {
+				return
+			}
+
+			item := showListing.Show.ToListItem()
+			if item == nil {
+				return
+			}
+
+			tmdbID := strconv.Itoa(showListing.Show.IDs.TMDB)
+
+			item.Path = URLForXBMC("/show/%d/seasons", showListing.Show.IDs.TMDB)
+
+			libraryActions := [][]string{}
+			if uid.IsDuplicateShow(tmdbID) || uid.IsAddedToLibrary(tmdbID, library.ShowType) || library.IsInLibrary(showListing.Show.IDs.TMDB, library.ShowType) {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30283]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/show/add/%d?force=true", showListing.Show.IDs.TMDB))})
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30253]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/show/remove/%d", showListing.Show.IDs.TMDB))})
+			} else {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30252]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/show/add/%d", showListing.Show.IDs.TMDB))})
+			}
+
+			toggleWatchedAction := []string{"LOCALIZE[30667]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/watched", showListing.Show.IDs.TMDB))}
+			if item.Info.PlayCount > 0 {
+				toggleWatchedAction = []string{"LOCALIZE[30668]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/unwatched", showListing.Show.IDs.TMDB))}
+			}
+
+			watchlistAction := []string{"LOCALIZE[30255]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/watchlist/add", showListing.Show.IDs.TMDB))}
+			if inShowsWatchlist(showListing.Show.IDs.TMDB) {
+				watchlistAction = []string{"LOCALIZE[30256]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/watchlist/remove", showListing.Show.IDs.TMDB))}
+			}
+
+			collectionAction := []string{"LOCALIZE[30258]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/collection/add", showListing.Show.IDs.TMDB))}
+			if inShowsCollection(showListing.Show.IDs.TMDB) {
+				collectionAction = []string{"LOCALIZE[30259]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/collection/remove", showListing.Show.IDs.TMDB))}
+			}
+
+			item.ContextMenu = [][]string{
+				{"LOCALIZE[30619];;LOCALIZE[30215]", fmt.Sprintf("Container.Update(%s)", URLForXBMC("/shows/"))},
+				toggleWatchedAction,
+				watchlistAction,
+				collectionAction,
+				{"LOCALIZE[30035]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/setviewmode/tvshows"))},
+			}
+			item.ContextMenu = trackerContextMenu(item.ContextMenu)
+			item.ContextMenu = append(libraryActions, item.ContextMenu...)
+
+			if config.Get().Platform.Kodi < 17 {
+				item.ContextMenu = append(item.ContextMenu,
+					[]string{"LOCALIZE[30203]", "Action(Info)"},
+					[]string{"LOCALIZE[30268]", "Action(ToggleWatched)"},
+				)
+			}
+
+			items[i] = item
+		}(i, showListing)
+	}
+	wg.Wait()
+
+	for i, item := range slices.Backward(items) {
+		if item == nil {
+			items = append(items[:i], items[i+1:]...)
+		}
+	}
+
+	if page >= 0 && hasNextPage > 0 {
+		path := ctx.Request.URL.Path
+		nextpage := &xbmc.ListItem{
+			Label:      "LOCALIZE[30415];;" + strconv.Itoa(page+1),
+			Path:       URLForXBMC("%s", fmt.Sprintf("%s?page=%d", path, page+1)),
+			Thumbnail:  config.AddonResource("img", "nextpage.png"),
+			Properties: &xbmc.ListItemProperties{SpecialSort: "bottom"},
+		}
+		items = append(items, nextpage)
+	}
+	ctx.JSON(200, xbmc.NewViewFor(ctx, "tvshows", items))
+}
+
+// TraktPopularShows ...
+func TraktPopularShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.TopShows("popular", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+// TraktRecommendationsShows ...
+func TraktRecommendationsShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	page := config.Get().ResultsPerPage * -5
+	pageParam := strconv.Itoa(page)
+	shows, total, err := trakt.TopShows("recommendations", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+// TraktTrendingShows ...
+func TraktTrendingShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.TopShows("trending", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+// TraktMostPlayedShows ...
+func TraktMostPlayedShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.TopShows("played", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+// TraktMostWatchedShows ...
+func TraktMostWatchedShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.TopShows("watched", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+// TraktMostCollectedShows ...
+func TraktMostCollectedShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.TopShows("collected", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+// TraktMostAnticipatedShows ...
+func TraktMostAnticipatedShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.TopShows("anticipated", pageParam, config.Get().ResultsPerPage)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderTraktShows(ctx, shows, total, page)
+}
+
+//
+// Calendars
+//
+
+// TraktMyShows ...
+func TraktMyShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("MyShows")
+	if activities == nil {
+		return
+	}
+
+	isUpdateNeeded := err != nil ||
+		activities.ShowsWatchlisted() ||
+		activities.EpisodesWatchlisted() ||
+		activities.EpisodesCollected() ||
+		activities.EpisodesWatched()
+
+	shows, total, err := trakt.CalendarShows("my/shows", pageParam, cache.TraktShowsCalendarMyExpire, isUpdateNeeded)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarShows(ctx, shows, total, page)
+}
+
+// TraktMyNewShows ...
+func TraktMyNewShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("MyNewShows")
+	if activities == nil {
+		return
+	}
+
+	isUpdateNeeded := err != nil ||
+		activities.ShowsWatchlisted() ||
+		activities.EpisodesWatchlisted() ||
+		activities.EpisodesCollected() ||
+		activities.EpisodesWatched()
+
+	shows, total, err := trakt.CalendarShows("my/shows/new", pageParam, cache.TraktShowsCalendarMyExpire, isUpdateNeeded)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarShows(ctx, shows, total, page)
+}
+
+// TraktMyPremieres ...
+func TraktMyPremieres(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("MyPremieres")
+	if activities == nil {
+		return
+	}
+
+	isUpdateNeeded := err != nil ||
+		activities.ShowsWatchlisted() ||
+		activities.EpisodesWatchlisted() ||
+		activities.EpisodesCollected() ||
+		activities.EpisodesWatched()
+
+	shows, total, err := trakt.CalendarShows("my/shows/premieres", pageParam, cache.TraktShowsCalendarMyExpire, isUpdateNeeded)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarShows(ctx, shows, total, page)
+}
+
+// TraktMyMovies ...
+func TraktMyMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("MyMovies")
+	if activities == nil {
+		return
+	}
+
+	isUpdateNeeded := err != nil ||
+		activities.MoviesWatchlisted() ||
+		activities.MoviesCollected()
+
+	movies, total, err := trakt.CalendarMovies("my/movies", pageParam, cache.TraktMoviesCalendarMyExpire, isUpdateNeeded)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarMovies(ctx, movies, total, page, false)
+}
+
+// TraktMyReleases ...
+func TraktMyReleases(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+
+	activities, err := trakt.GetActivities("MyReleases")
+	if activities == nil {
+		return
+	}
+
+	isUpdateNeeded := err != nil ||
+		activities.MoviesWatchlisted() ||
+		activities.MoviesCollected()
+
+	movies, total, err := trakt.CalendarMovies("my/dvd", pageParam, cache.TraktMoviesCalendarMyExpire, isUpdateNeeded)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarMovies(ctx, movies, total, page, true)
+}
+
+// TraktAllShows ...
+func TraktAllShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.CalendarShows("all/shows", pageParam, cache.TraktShowsCalendarAllExpire, false)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarShows(ctx, shows, total, page)
+}
+
+// TraktAllNewShows ...
+func TraktAllNewShows(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.CalendarShows("all/shows/new", pageParam, cache.TraktShowsCalendarAllExpire, false)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarShows(ctx, shows, total, page)
+}
+
+// TraktAllPremieres ...
+func TraktAllPremieres(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	shows, total, err := trakt.CalendarShows("all/shows/premieres", pageParam, cache.TraktShowsCalendarAllExpire, false)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarShows(ctx, shows, total, page)
+}
+
+// TraktAllMovies ...
+func TraktAllMovies(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.CalendarMovies("all/movies", pageParam, cache.TraktMoviesCalendarAllExpire, false)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarMovies(ctx, movies, total, page, false)
+}
+
+// TraktAllReleases ...
+func TraktAllReleases(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	pageParam := ctx.DefaultQuery("page", "1")
+	page, _ := strconv.Atoi(pageParam)
+	movies, total, err := trakt.CalendarMovies("all/dvd", pageParam, cache.TraktMoviesCalendarAllExpire, false)
+
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	renderCalendarMovies(ctx, movies, total, page, true)
+}
+
+func renderCalendarMovies(ctx *gin.Context, movies []*trakt.CalendarMovie, total int, page int, isDVD bool) {
+	hasNextPage := 0
+	if page > 0 {
+		resultsPerPage := config.Get().ResultsPerPage
+
+		if total == -1 {
+			total = len(movies)
+		}
+		if total > resultsPerPage {
+			if page*resultsPerPage < total {
+				hasNextPage = 1
+			}
+		}
+
+		if len(movies) > resultsPerPage {
+			start := (page - 1) * resultsPerPage
+			end := start + resultsPerPage
+			if len(movies) <= end {
+				movies = movies[start:]
+			} else {
+				movies = movies[start:end]
+			}
+		}
+	}
+
+	colorDate := config.Get().TraktCalendarsColorDate
+	colorMovie := config.Get().TraktCalendarsColorShow
+	dateFormat := getCalendarsDateFormat()
+
+	now := util.UTCBod()
+	items := make(xbmc.ListItems, len(movies)+hasNextPage)
+
+	wg := sync.WaitGroup{}
+	wg.Add(len(movies))
+
+	for i, m := range movies {
+		go func(i int, movieListing *trakt.CalendarMovie) {
+			defer wg.Done()
+
+			if movieListing == nil || movieListing.Movie == nil {
+				return
+			}
+
+			airDateFormat := time.DateOnly
+
+			airDate := movieListing.Movie.Released
+			if isDVD {
+				airDate = movieListing.Released
+			}
+
+			if len(airDate) > 10 && strings.Contains(airDate, "T") {
+				airDateFormat = time.RFC3339
+			}
+
+			aired, _ := time.Parse(airDateFormat, airDate)
+			// hide expired cached items
+			if aired.Before(now) {
+				return
+			}
+
+			item := movieListing.Movie.ToListItem()
+			if item == nil {
+				return
+			}
+
+			if config.Get().TraktCalendarsHideWatched && item.Info.PlayCount == 0 {
+				return
+			}
+
+			label := fmt.Sprintf(`%s | [B]%s[/B]`,
+				util.ApplyColor(aired.Format(dateFormat), colorDate), util.ApplyColor(item.Label, colorMovie))
+			item.Label = label
+			item.Info.Title = label
+
+			tmdbID := strconv.Itoa(movieListing.Movie.IDs.TMDB)
+
+			thisURL := URLForXBMC("/movie/%d/", movieListing.Movie.IDs.TMDB) + "%s/%s"
+
+			contextLabel := playLabel
+			contextTitle := fmt.Sprintf("%s (%d)", item.Info.OriginalTitle, movieListing.Movie.Year)
+			contextURL := contextPlayOppositeURL(thisURL, contextTitle, false)
+			if config.Get().ChooseStreamAutoMovie {
+				contextLabel = linksLabel
+			}
+
+			item.Path = contextPlayURL(thisURL, contextTitle, false)
+			setMovieItemProgress(item.Path, movieListing.Movie.IDs.TMDB)
+
+			libraryActions := [][]string{
+				{contextLabel, fmt.Sprintf("PlayMedia(%s)", contextURL)},
+			}
+			if uid.IsDuplicateMovie(tmdbID) || uid.IsAddedToLibrary(tmdbID, library.MovieType) {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30283]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/movie/add/%d?force=true", movieListing.Movie.IDs.TMDB))})
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30253]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/movie/remove/%d", movieListing.Movie.IDs.TMDB))})
+			} else {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30252]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/movie/add/%d", movieListing.Movie.IDs.TMDB))})
+			}
+
+			toggleWatchedAction := []string{"LOCALIZE[30667]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/watched", movieListing.Movie.IDs.TMDB))}
+			if item.Info.PlayCount > 0 {
+				toggleWatchedAction = []string{"LOCALIZE[30668]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/unwatched", movieListing.Movie.IDs.TMDB))}
+			}
+
+			watchlistAction := []string{"LOCALIZE[30255]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/watchlist/add", movieListing.Movie.IDs.TMDB))}
+			if inMoviesWatchlist(movieListing.Movie.IDs.TMDB) {
+				watchlistAction = []string{"LOCALIZE[30256]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/watchlist/remove", movieListing.Movie.IDs.TMDB))}
+			}
+
+			collectionAction := []string{"LOCALIZE[30258]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/collection/add", movieListing.Movie.IDs.TMDB))}
+			if inMoviesCollection(movieListing.Movie.IDs.TMDB) {
+				collectionAction = []string{"LOCALIZE[30259]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/movie/%d/collection/remove", movieListing.Movie.IDs.TMDB))}
+			}
+
+			item.ContextMenu = [][]string{
+				{"LOCALIZE[30619];;LOCALIZE[30214]", fmt.Sprintf("Container.Update(%s)", URLForXBMC("/movies/"))},
+				toggleWatchedAction,
+				watchlistAction,
+				collectionAction,
+				{"LOCALIZE[30034]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/setviewmode/movies"))},
+			}
+			item.ContextMenu = trackerContextMenu(item.ContextMenu)
+			item.ContextMenu = append(libraryActions, item.ContextMenu...)
+
+			if config.Get().Platform.Kodi < 17 {
+				item.ContextMenu = append(item.ContextMenu,
+					[]string{"LOCALIZE[30203]", "Action(Info)"},
+					[]string{"LOCALIZE[30268]", "Action(ToggleWatched)"},
+				)
+			}
+
+			item.IsPlayable = true
+			items = append(items, item)
+		}(i, m)
+	}
+	wg.Wait()
+
+	for i, item := range slices.Backward(items) {
+		if item == nil {
+			items = append(items[:i], items[i+1:]...)
+		}
+	}
+
+	if page >= 0 && hasNextPage > 0 {
+		path := ctx.Request.URL.Path
+		nextpage := &xbmc.ListItem{
+			Label:      "LOCALIZE[30415];;" + strconv.Itoa(page+1),
+			Path:       URLForXBMC("%s", fmt.Sprintf("%s?page=%d", path, page+1)),
+			Thumbnail:  config.AddonResource("img", "nextpage.png"),
+			Properties: &xbmc.ListItemProperties{SpecialSort: "bottom"},
+		}
+		items = append(items, nextpage)
+	}
+	ctx.JSON(200, xbmc.NewViewFor(ctx, "movies", items))
+}
+
+func renderCalendarShows(ctx *gin.Context, shows []*trakt.CalendarShow, total int, page int) {
+	hasNextPage := 0
+	if page > 0 {
+		resultsPerPage := config.Get().ResultsPerPage
+
+		if total == -1 {
+			total = len(shows)
+		}
+		if total > resultsPerPage {
+			if page*resultsPerPage < total {
+				hasNextPage = 1
+			}
+		}
+
+		if len(shows) > resultsPerPage {
+			start := (page - 1) * resultsPerPage
+			end := start + resultsPerPage
+			if len(shows) <= end {
+				shows = shows[start:]
+			} else {
+				shows = shows[start:end]
+			}
+		}
+	}
+
+	language := config.Get().Language
+	colorDate := config.Get().TraktCalendarsColorDate
+	colorShow := config.Get().TraktCalendarsColorShow
+	colorEpisode := config.Get().TraktCalendarsColorEpisode
+	colorUnaired := config.Get().TraktCalendarsColorUnaired
+	dateFormat := getCalendarsDateFormat()
+
+	now := util.UTCBod()
+	items := make(xbmc.ListItems, len(shows)+hasNextPage)
+
+	wg := sync.WaitGroup{}
+	wg.Add(len(shows))
+
+	for i, s := range shows {
+		go func(i int, showListing *trakt.CalendarShow) {
+			defer wg.Done()
+			if showListing == nil || showListing.Episode == nil {
+				return
+			}
+
+			tmdbID := strconv.Itoa(showListing.Show.IDs.TMDB)
+			epi := showListing.Episode
+			airDate := epi.FirstAired
+			seasonNumber := epi.Season
+			episodeNumber := epi.Number
+			episodeName := epi.Title
+			showName := showListing.Show.Title
+			showOriginalName := showListing.Show.Title
+			airDateFormat := time.RFC3339
+
+			var episode *tmdb.Episode
+			var season *tmdb.Season
+			var show *tmdb.Show
+
+			if !config.Get().ForceUseTrakt && showListing.Show.IDs.TMDB != 0 {
+				show = tmdb.GetShow(showListing.Show.IDs.TMDB, language)
+				seasonsCount := 0
+				if show != nil {
+					seasonsCount = len(show.Seasons)
+				}
+				season = tmdb.GetSeason(showListing.Show.IDs.TMDB, epi.Season, language, seasonsCount, false)
+				episode = tmdb.GetEpisode(showListing.Show.IDs.TMDB, epi.Season, epi.Number, language)
+
+				if episode != nil {
+					airDate, airDateFormat = episode.GetLowestAirDate(airDate, airDateFormat)
+
+					seasonNumber = episode.SeasonNumber
+					episodeNumber = episode.EpisodeNumber
+
+					if show != nil {
+						episodeName = episode.GetName(show)
+					} else {
+						episodeName = episode.Name
+					}
+				}
+				if show != nil {
+					showName = show.GetName()
+					showOriginalName = show.OriginalName
+				}
+			}
+			// items from other trackers carry no Trakt id to look the air date up with
+			if airDate == "" && showListing.Show.IDs.Trakt != 0 {
+				episodes := trakt.GetSeasonEpisodes(showListing.Show.IDs.Trakt, seasonNumber)
+				for _, e := range episodes {
+					if e != nil && e.Number == epi.Number {
+						airDate = e.FirstAired
+						airDateFormat = time.RFC3339
+						break
+					}
+				}
+			}
+
+			aired, isAired := util.AirDateWithAiredCheck(airDate, airDateFormat, config.Get().ShowEpisodesOnReleaseDay)
+			// hide expired cached items
+			if aired.Before(now) {
+				return
+			}
+			localEpisodeColor := colorEpisode
+			if !isAired {
+				localEpisodeColor = colorUnaired
+			}
+
+			var item *xbmc.ListItem
+			if show != nil && season != nil && episode != nil {
+				item = episode.ToListItem(show, season)
+			} else {
+				item = epi.ToListItem(showListing.Show, show)
+			}
+			if item == nil {
+				return
+			}
+
+			if config.Get().TraktCalendarsHideWatched && item.Info.PlayCount == 0 {
+				return
+			}
+
+			item.Info.Aired = airDate
+			item.Info.DateAdded = airDate
+			item.Info.Premiered = airDate
+
+			fullEpisodeName := fmt.Sprintf(`%dx%02d %s`, seasonNumber, episodeNumber, episodeName)
+			episodeLabel := fmt.Sprintf(`%s | [B]%s[/B] - [I]%s[/I]`,
+				util.ApplyColor(aired.Format(dateFormat), colorDate), util.ApplyColor(showName, colorShow), util.ApplyColor(fullEpisodeName, localEpisodeColor))
+			item.Label = episodeLabel
+			item.Info.Title = episodeLabel
+
+			itemPath := URLQuery(URLForXBMC("/search"), "q", fmt.Sprintf("%s S%02dE%02d", showOriginalName, epi.Season, epi.Number))
+			if epi.Season > 100 {
+				itemPath = URLQuery(URLForXBMC("/search"), "q", fmt.Sprintf("%s %d %d", showOriginalName, epi.Number, epi.Season))
+			}
+			item.Path = itemPath
+			setEpisodeItemProgress(item.Path, showListing.Show.IDs.TMDB, seasonNumber, episodeNumber)
+
+			// TODO: calendar show episodes, but libraryActions/watchlistAction/collectionAction are for shows, which might be confusing
+			libraryActions := [][]string{}
+			if uid.IsDuplicateShow(tmdbID) || uid.IsAddedToLibrary(tmdbID, library.ShowType) {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30283]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/show/add/%d?force=true", showListing.Show.IDs.TMDB))})
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30253]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/show/remove/%d", showListing.Show.IDs.TMDB))})
+			} else {
+				libraryActions = append(libraryActions, []string{"LOCALIZE[30252]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/library/show/add/%d", showListing.Show.IDs.TMDB))})
+			}
+
+			toggleWatchedAction := []string{"LOCALIZE[30667]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/season/%d/episode/%d/watched", showListing.Show.IDs.TMDB, epi.Number, epi.Season))}
+			if item.Info.PlayCount > 0 {
+				toggleWatchedAction = []string{"LOCALIZE[30668]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/season/%d/episode/%d/unwatched", showListing.Show.IDs.TMDB, epi.Number, epi.Season))}
+			}
+
+			watchlistAction := []string{"LOCALIZE[30255]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/watchlist/add", showListing.Show.IDs.TMDB))}
+			if inShowsWatchlist(showListing.Show.IDs.TMDB) {
+				watchlistAction = []string{"LOCALIZE[30256]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/watchlist/remove", showListing.Show.IDs.TMDB))}
+			}
+
+			collectionAction := []string{"LOCALIZE[30258]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/collection/add", showListing.Show.IDs.TMDB))}
+			if inShowsCollection(showListing.Show.IDs.TMDB) {
+				collectionAction = []string{"LOCALIZE[30259]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/collection/remove", showListing.Show.IDs.TMDB))}
+			}
+
+			openShowAction := []string{fmt.Sprintf("LOCALIZE[30709];;%s", showName), fmt.Sprintf("Container.Update(%s)", URLForXBMC("/show/%d/seasons", showListing.Show.IDs.TMDB))}
+
+			item.ContextMenu = [][]string{
+				{"LOCALIZE[30619];;LOCALIZE[30215]", fmt.Sprintf("Container.Update(%s)", URLForXBMC("/shows/"))},
+				toggleWatchedAction,
+				watchlistAction,
+				collectionAction,
+				openShowAction,
+				{"LOCALIZE[30035]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/setviewmode/tvshows"))},
+			}
+			item.ContextMenu = trackerContextMenu(item.ContextMenu)
+			item.ContextMenu = append(libraryActions, item.ContextMenu...)
+
+			if config.Get().Platform.Kodi < 17 {
+				item.ContextMenu = append(item.ContextMenu,
+					[]string{"LOCALIZE[30203]", "Action(Info)"},
+					[]string{"LOCALIZE[30268]", "Action(ToggleWatched)"},
+				)
+			}
+
+			item.IsPlayable = true
+
+			items[i] = item
+		}(i, s)
+	}
+	wg.Wait()
+
+	for i, item := range slices.Backward(items) {
+		if item == nil {
+			items = append(items[:i], items[i+1:]...)
+		}
+	}
+
+	if page >= 0 && hasNextPage > 0 {
+		path := ctx.Request.URL.Path
+		nextpage := &xbmc.ListItem{
+			Label:      "LOCALIZE[30415];;" + strconv.Itoa(page+1),
+			Path:       URLForXBMC("%s", fmt.Sprintf("%s?page=%d", path, page+1)),
+			Thumbnail:  config.AddonResource("img", "nextpage.png"),
+			Properties: &xbmc.ListItemProperties{SpecialSort: "bottom"},
+		}
+		items = append(items, nextpage)
+	}
+	ctx.JSON(200, xbmc.NewViewFor(ctx, "episodes", items))
+}
+
+func renderProgressShows(ctx *gin.Context, shows []*trakt.ProgressShow, total int, page int) {
+	language := config.Get().Language
+
+	colorDate := config.Get().TraktProgressColorDate
+	colorShow := config.Get().TraktProgressColorShow
+	colorEpisode := config.Get().TraktProgressColorEpisode
+	colorUnaired := config.Get().TraktProgressColorUnaired
+	dateFormat := getProgressDateFormat()
+
+	items := make(xbmc.ListItems, len(shows))
+
+	wg := sync.WaitGroup{}
+	wg.Add(len(shows))
+	for i, s := range shows {
+		go func(i int, showListing *trakt.ProgressShow) {
+			defer wg.Done()
+			if showListing == nil && showListing.Episode == nil {
+				return
+			}
+
+			epi := showListing.Episode
+			airDate := epi.FirstAired
+			seasonNumber := epi.Season
+			episodeNumber := epi.Number
+			episodeName := epi.Title
+			showName := showListing.Show.Title
+			airDateFormat := time.RFC3339
+
+			var episode *tmdb.Episode
+			var season *tmdb.Season
+			var show *tmdb.Show
+
+			if !config.Get().ForceUseTrakt && showListing.Show.IDs.TMDB != 0 {
+				show = tmdb.GetShow(showListing.Show.IDs.TMDB, language)
+				if show != nil {
+					season = tmdb.GetSeason(showListing.Show.IDs.TMDB, epi.Season, language, len(show.Seasons), false)
+					episode = tmdb.GetEpisode(showListing.Show.IDs.TMDB, epi.Season, epi.Number, language)
+				}
+
+				if episode != nil {
+					airDate, airDateFormat = episode.GetLowestAirDate(airDate, airDateFormat)
+
+					seasonNumber = episode.SeasonNumber
+					episodeNumber = episode.EpisodeNumber
+
+					if show != nil {
+						episodeName = episode.GetName(show)
+					} else {
+						episodeName = episode.Name
+					}
+				}
+				if show != nil {
+					showName = show.GetName()
+				}
+			}
+			// items from other trackers carry no Trakt id to look the air date up with
+			if airDate == "" && showListing.Show.IDs.Trakt != 0 {
+				episodes := trakt.GetSeasonEpisodes(showListing.Show.IDs.Trakt, seasonNumber)
+				for _, e := range episodes {
+					if e != nil && e.Number == epi.Number {
+						airDate = e.FirstAired
+						airDateFormat = time.RFC3339
+						break
+					}
+				}
+			}
+
+			aired, isAired := util.AirDateWithAiredCheck(airDate, airDateFormat, config.Get().ShowEpisodesOnReleaseDay)
+			if config.Get().TraktProgressHideUnaired && !isAired {
+				return
+			}
+
+			localEpisodeColor := colorEpisode
+			if !isAired {
+				localEpisodeColor = colorUnaired
+			}
+
+			var item *xbmc.ListItem
+			if show != nil && season != nil && episode != nil {
+				item = episode.ToListItem(show, season)
+			} else {
+				item = epi.ToListItem(showListing.Show, show)
+			}
+			if item == nil {
+				return
+			}
+
+			item.Info.Aired = airDate
+			item.Info.DateAdded = airDate
+			item.Info.Premiered = airDate
+
+			fullEpisodeName := fmt.Sprintf(`%dx%02d %s`, seasonNumber, episodeNumber, episodeName)
+			episodeLabel := fmt.Sprintf(`%s | [B]%s[/B] - [I]%s[/I]`,
+				util.ApplyColor(aired.Format(dateFormat), colorDate), util.ApplyColor(showName, colorShow), util.ApplyColor(fullEpisodeName, localEpisodeColor))
+			item.Label = episodeLabel
+			item.Info.Title = episodeLabel
+
+			thisURL := URLForXBMC("/show/%d/season/%d/episode/%d/",
+				showListing.Show.IDs.TMDB,
+				seasonNumber,
+				episodeNumber,
+			) + "%s/%s"
+
+			contextLabel := playLabel
+			contextTitle := fmt.Sprintf("%s S%02dE%02d", showListing.Show.Title, seasonNumber, episodeNumber)
+			contextURL := contextPlayOppositeURL(thisURL, contextTitle, false)
+			if config.Get().ChooseStreamAutoShow {
+				contextLabel = linksLabel
+			}
+
+			item.Path = contextPlayURL(thisURL, contextTitle, false)
+			setEpisodeItemProgress(item.Path, showListing.Show.IDs.TMDB, seasonNumber, episodeNumber)
+
+			libraryActions := [][]string{
+				{contextLabel, fmt.Sprintf("PlayMedia(%s)", contextURL)},
+			}
+
+			toggleWatchedAction := []string{"LOCALIZE[30667]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/season/%d/episode/%d/watched", showListing.Show.IDs.TMDB, seasonNumber, episodeNumber))}
+			if item.Info.PlayCount > 0 {
+				toggleWatchedAction = []string{"LOCALIZE[30668]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/show/%d/season/%d/episode/%d/unwatched", showListing.Show.IDs.TMDB, seasonNumber, episodeNumber))}
+			}
+
+			openShowAction := []string{fmt.Sprintf("LOCALIZE[30709];;%s", showName), fmt.Sprintf("Container.Update(%s)", URLForXBMC("/show/%d/seasons", showListing.Show.IDs.TMDB))}
+
+			item.ContextMenu = [][]string{
+				toggleWatchedAction,
+				openShowAction,
+				{"LOCALIZE[30037]", fmt.Sprintf("RunPlugin(%s)", URLForXBMC("/setviewmode/episodes"))},
+			}
+			item.ContextMenu = append(libraryActions, item.ContextMenu...)
+
+			if config.Get().Platform.Kodi < 17 {
+				item.ContextMenu = append(item.ContextMenu,
+					[]string{"LOCALIZE[30203]", "Action(Info)"},
+					[]string{"LOCALIZE[30268]", "Action(ToggleWatched)"})
+			}
+			item.IsPlayable = true
+			items[i] = item
+		}(i, s)
+	}
+	wg.Wait()
+
+	for i, item := range slices.Backward(items) {
+		if item == nil {
+			items = append(items[:i], items[i+1:]...)
+		}
+	}
+
+	if config.Get().TraktProgressSort == trakt.ProgressSortShow {
+		slices.SortFunc(items, func(a, b *xbmc.ListItem) int {
+			return cmp.Compare(a.Info.TVShowTitle, b.Info.TVShowTitle)
+		})
+	} else if config.Get().TraktProgressSort == trakt.ProgressSortAiredNewer {
+		slices.SortFunc(items, func(a, b *xbmc.ListItem) int {
+			ad, _ := time.Parse(time.DateOnly, a.Info.Aired)
+			bd, _ := time.Parse(time.DateOnly, b.Info.Aired)
+			return bd.Compare(ad)
+		})
+	} else if config.Get().TraktProgressSort == trakt.ProgressSortAiredOlder {
+		slices.SortFunc(items, func(a, b *xbmc.ListItem) int {
+			ad, _ := time.Parse(time.DateOnly, a.Info.Aired)
+			bd, _ := time.Parse(time.DateOnly, b.Info.Aired)
+			return ad.Compare(bd)
+		})
+	}
+
+	ctx.JSON(200, xbmc.NewViewFor(ctx, "episodes", items))
+}
+
+// SelectTrackerUserList lets the user pick a list of the active tracker for added/removed sync
+func SelectTrackerUserList(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+
+	action := ctx.Params.ByName("action")
+	media := ctx.Params.ByName("media")
+
+	p := settingsTracker(xbmcHost)
+	lr, ok := p.(tracker.ListReader)
+	if !ok || !p.Authorized() {
+		xbmcHost.Notify("Elementum", "LOCALIZE[30795]", config.AddonIcon())
+		ctx.String(200, "")
+		return
+	}
+
+	lists, err := lr.Lists()
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+	}
+	items := make([]string, 0, len(lists))
+	for _, l := range lists {
+		items = append(items, l.Name)
+	}
+	choice := xbmcHost.ListDialog("LOCALIZE[30438]", items...)
+	if choice >= 0 && choice < len(lists) {
+		xbmcHost.SetSetting(fmt.Sprintf("trakt_sync_%s_%s_location", action, media), "2")
+		xbmcHost.SetSetting(fmt.Sprintf("trakt_sync_%s_%s_list_name", action, media), lists[choice].Name)
+		xbmcHost.SetSetting(fmt.Sprintf("trakt_sync_%s_%s_list", action, media), lists[choice].ID)
+	}
+
+	ctx.String(200, "")
+}
+
+// SelectTrackerSyncLists lets the user pick which lists of the active tracker are synced into the library
+func SelectTrackerSyncLists(ctx *gin.Context) {
+	defer perf.ScopeTimer()()
+
+	xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+	if xbmcHost == nil {
+		return
+	}
+	defer ctx.String(200, "")
+
+	p := settingsTracker(xbmcHost)
+	lr, ok := p.(tracker.ListReader)
+	if !ok || !p.Authorized() {
+		xbmcHost.Notify("Elementum", "LOCALIZE[30795]", config.AddonIcon())
+		return
+	}
+
+	lists, err := lr.Lists()
+	if err != nil {
+		xbmcHost.Notify("Elementum", err.Error(), config.AddonIcon())
+		return
+	}
+	lists = slices.DeleteFunc(lists, func(l *tracker.List) bool { return l == nil })
+
+	selected := strings.Split(xbmcHost.GetSettingString("trakt_sync_userlists_ids"), ",")
+	items := make([]string, 0, len(lists))
+	preselect := []int{}
+	for i, l := range lists {
+		items = append(items, l.Name)
+		if slices.Contains(selected, l.ID) {
+			preselect = append(preselect, i)
+		}
+	}
+
+	chosen := xbmcHost.DialogMultiSelect("LOCALIZE[30808]", items, preselect)
+	if chosen == nil {
+		return
+	}
+	ids := make([]string, 0, len(chosen))
+	names := make([]string, 0, len(chosen))
+	for _, i := range chosen {
+		if i >= 0 && i < len(lists) {
+			ids = append(ids, lists[i].ID)
+			names = append(names, lists[i].Name)
+		}
+	}
+	xbmcHost.SetSetting("trakt_sync_userlists_names", strings.Join(names, ", "))
+	xbmcHost.SetSetting("trakt_sync_userlists_ids", strings.Join(ids, ","))
+}
+
+// ToggleWatched mark as watched or unwatched on the active tracker and in Kodi library
+func ToggleWatched(media string, setWatched bool) gin.HandlerFunc {
+	return func(ctx *gin.Context) {
+		defer perf.ScopeTimer()()
+
+		xbmcHost, _ := xbmc.GetXBMCHostWithContext(ctx)
+		if xbmcHost == nil {
+			return
+		}
+
+		var item tracker.Item
+		showID, _ := strconv.Atoi(ctx.Params.ByName("showId"))
+		seasonNumber, _ := strconv.Atoi(ctx.Params.ByName("season"))
+		episodeNumber, _ := strconv.Atoi(ctx.Params.ByName("episode"))
+		switch media {
+		case movieType:
+			movieID, _ := strconv.Atoi(ctx.Params.ByName("tmdbId"))
+			item = tracker.Item{Type: tracker.MovieType, IDs: tracker.IDs{TMDB: movieID}}
+		case episodeType:
+			item = tracker.Item{Type: tracker.EpisodeType, IDs: tracker.IDs{TMDB: showID}, Season: seasonNumber, Episode: episodeNumber}
+		case seasonType:
+			item = tracker.Item{Type: tracker.SeasonType, IDs: tracker.IDs{TMDB: showID}, Season: seasonNumber}
+		case showType:
+			item = tracker.Item{Type: tracker.ShowType, IDs: tracker.IDs{TMDB: showID}}
+		default:
+			return
+		}
+		setter := library.KodiWatchedSetter(item)
+
+		if setter != nil {
+			playcount := 1
+			if !setWatched {
+				playcount = 0
+			}
+			setter(xbmcHost, playcount)
+		} else {
+			xbmcHost.ToggleWatched()
+		}
+		if setter != nil || tracker.Active() != nil {
+			go func() {
+				if err := library.SetWatched(item, setWatched); err != nil {
+					log.Warningf("Could not set watched state: %s", err)
+				}
+			}()
+		}
+	}
+}
+
+func getProgressDateFormat() string {
+	return prepareDateFormat(config.Get().TraktProgressDateFormat)
+}
+
+func getCalendarsDateFormat() string {
+	return prepareDateFormat(config.Get().TraktCalendarsDateFormat)
+}
+
+func prepareDateFormat(f string) string {
+	f = strings.ToLower(f)
+	f = strings.ReplaceAll(f, "yyyy", "2006")
+	f = strings.ReplaceAll(f, "yy", "06")
+	f = strings.ReplaceAll(f, "y", "6")
+	f = strings.ReplaceAll(f, "mm", "01")
+	f = strings.ReplaceAll(f, "m", "1")
+	f = strings.ReplaceAll(f, "dd", "02")
+	f = strings.ReplaceAll(f, "d", "2")
+
+	return f
+}
