@@ -41,7 +41,7 @@ from .history_view import HistoryView
 from .mini_player import MiniPlayer
 from .sidebar import NavSidebar
 
-HEADERS = ["", "Titre", "Qualite", "Taille (Mo)", "Seeders", "Source"]
+HEADERS = ["", "Titre", "Qualite", "Taille (Mo)", "Seeders"]
 EPISODE_RE = re.compile(r"^(?P<base>.*?)\s*[Ss](?P<season>\d{1,2})[Ee](?P<episode>\d{1,3})\s*$")
 
 
@@ -134,6 +134,15 @@ class MainWindow(QMainWindow):
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
         self.table.verticalHeader().setDefaultSectionSize(56)
+        header0 = self.table.horizontalHeader()
+        header0.setStretchLastSection(False)
+        header0.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(0, 64)
+        header0.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(1, 360)
+        for c in (2, 3, 4):
+            header0.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
+            self.table.setColumnWidth(c, 90)
         self.table.doubleClicked.connect(self._on_play_selected)
         self.table.currentCellChanged.connect(self._on_cell_changed)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -270,18 +279,18 @@ class MainWindow(QMainWindow):
                 if col in (3, 4):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
-            src_item = QTableWidgetItem(r.source)
-            src_item.setForeground(__import__("PySide6.QtGui", fromlist=["QBrush"]).QBrush(__import__("PySide6.QtGui", fromlist=["QColor"]).QColor("#9aa3b2")))
-            self.table.setItem(row, 5, src_item)
+
         self.table.setWordWrap(True)
-        self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
         self.table.setColumnWidth(0, 64)
-        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(1, max(self.table.columnWidth(1), 300))
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
+        self.table.setColumnWidth(1, 360)
         for c in (2, 3, 4):
+            header.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
             self.table.setColumnWidth(c, 90)
-        self.table.setColumnWidth(5, 150)
+
         self.table.horizontalHeader().setStretchLastSection(True)
         has = bool(items)
         self.table.setVisible(has)

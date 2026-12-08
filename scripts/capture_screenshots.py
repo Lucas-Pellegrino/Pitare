@@ -70,7 +70,10 @@ class Stub(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.startswith("/status"):
-            self._json({"status": "ok", "progress": 42, "total": 100})
+            self._json({"status": "ok", "progress": 42, "total": 100, "torrents": [
+                {"id": "t1", "name": "Big Buck Bunny 1080p", "progress": 0.42, "download_rate": 2_400_000, "upload_rate": 120_000, "eta": "3 min", "state": "downloading"},
+                {"id": "t2", "name": "Sintel 720p", "progress": 0.05, "download_rate": 800_000, "upload_rate": 0, "eta": "12 min", "state": "downloading"},
+            ]})
         elif self.path.startswith("/search"):
             self._json(RESULTS)
         elif self.path.startswith("/files"):
