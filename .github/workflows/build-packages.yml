@@ -62,12 +62,16 @@ jobs:
           # `go env`) pour monter /go dans le conteneur : on l'exporte.
           export GOPATH="$(go env GOPATH)"
           mkdir -p "$GOPATH" "$(go env GOCACHE)"
-          cd "$GITHUB_WORKSPACE/vendor/elementum"
           # Nos patches (ex. GET /api/search/torrents) s'appliquent sur l'arbre
           # pristine upstream ; un conflit fait echouer le build (fail-fast).
-          for p in "$GITHUB_WORKSPACE"/patches/elementum/*.patch; do
-            git apply "$p"
+          # --directory= OBLIGATOIRE : depuis vendor/elementum, git apply
+          # resoudrait les chemins depuis la racine du repo Pitare et skipperait
+          # silencieusement (exit 0).
+          cd "$GITHUB_WORKSPACE"
+          for p in patches/elementum/*.patch; do
+            git apply --directory=vendor/elementum "$p"
           done
+          cd vendor/elementum
           BUNDLE_SOURCE=github make windows-x64
           test -f build/windows_x64/elementum.exe
           mkdir -p "$GITHUB_WORKSPACE/build/bin"
