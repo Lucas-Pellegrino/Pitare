@@ -60,6 +60,7 @@ class CatalogueWidget(QWidget):
         self.client = client
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
+        self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
         self.all_results: list[TorrentResult] = []
         self.page = 0
         self._worker: _ListWorker | None = None
@@ -172,12 +173,14 @@ class CatalogueWidget(QWidget):
         pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
         self.page = min(self.page, pages - 1)
         self.grid.clear()
+        self._thumb_items.clear()
         for r in items[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]:
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             self.grid.addItem(item)
+            self._thumb_items[r.title] = item
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
@@ -208,8 +211,9 @@ class CatalogueWidget(QWidget):
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
-        for i in range(self.grid.count()):
-            item = self.grid.item(i)
-            result = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(result, TorrentResult) and result.title == key:
-                item.setIcon(compose_card(pix, result.title, result.quality))
+        item = self._thumb_items.get(key)
+        if item is None:
+            return
+        result = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(result, TorrentResult):
+            item.setIcon(compose_card(pix, result.title, result.quality))

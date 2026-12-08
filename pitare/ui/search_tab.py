@@ -346,12 +346,14 @@ class SearchTab(QWidget):
 
     def _render_grid(self) -> None:
         self.grid.clear()
+        self._thumb_items.clear()
         for r in self.results:
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             self.grid.addItem(item)
+            self._thumb_items[r.title] = item
             year = r.extra.get("year") if isinstance(r.extra, dict) else None
             chip = str(year) if year else (r.media_type or "")
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip))
@@ -384,13 +386,14 @@ class SearchTab(QWidget):
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
-        for i in range(self.grid.count()):
-            item = self.grid.item(i)
-            result = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(result, TorrentResult) and result.title == key:
-                year = result.extra.get("year") if isinstance(result.extra, dict) else None
-                chip = str(year) if year else (result.media_type or "")
-                item.setIcon(compose_card(pix, result.title, chip))
+        item = self._thumb_items.get(key)
+        if item is None:
+            return
+        result = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(result, TorrentResult):
+            year = result.extra.get("year") if isinstance(result.extra, dict) else None
+            chip = str(year) if year else (result.media_type or "")
+            item.setIcon(compose_card(pix, result.title, chip))
 
     def _on_open(self) -> None:
         if self.raw_mode:
