@@ -18,11 +18,14 @@ from typing import Callable
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
@@ -129,12 +132,31 @@ class MediaDetailPage(QWidget):
         info_row.addLayout(right, 1)
         self.content_layout.addLayout(info_row)
 
-        # liste de contenu (seasons / episodes / streams)
+        # liste de contenu (seasons / episodes)
         self.list_area = QListWidget()
         self.list_area.setObjectName("detailList")
         self.list_area.itemClicked.connect(self._on_item_clicked)
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
         self.content_layout.addWidget(self.list_area, 1)
+
+        # streams : table triable (titre, qualite, taille, seeders, source)
+        self.streams_table = QTableWidget(0, 5)
+        self.streams_table.setObjectName("streamsTable")
+        self.streams_table.setHorizontalHeaderLabels(
+            [tr("raw.col.title"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source")]
+        )
+        self.streams_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.streams_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.streams_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.streams_table.setAlternatingRowColors(True)
+        self.streams_table.verticalHeader().setVisible(False)
+        self.streams_table.setSortingEnabled(True)
+        self.streams_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for c in (1, 2, 3, 4):
+            self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        self.streams_table.cellActivated.connect(self._on_stream_activated)
+        self.streams_table.setVisible(False)
+        self.content_layout.addWidget(self.streams_table, 1)
 
         # etats loading / error
         self.loading_label = QLabel(tr("panel.loading"))
@@ -287,7 +309,8 @@ class MediaDetailPage(QWidget):
         self.title_label.setVisible(has_content and self._view not in ("loading", "error"))
         self.meta_label.setVisible(has_content and self._view not in ("loading", "error"))
         self.overview_label.setVisible(has_content and self._view not in ("loading", "error"))
-        self.list_area.setVisible(self._view in LIST_VIEWS)
+        self.list_area.setVisible(self._view in ("seasons", "episodes"))
+        self.streams_table.setVisible(self._view == "streams")
         self.loading_label.setVisible(self._view == "loading")
         self.error_label.setVisible(self._view == "error")
         self.retry_btn.setVisible(self._view == "error")
@@ -338,11 +361,23 @@ class MediaDetailPage(QWidget):
             self.title_label.setText(tr("panel.streams"))
             self.meta_label.setText("")
             self.overview_label.setText("")
+            self.streams_table.setSortingEnabled(False)  # remplissage non trie
+            self.streams_table.setRowCount(0)
             for stream in self.streams:
-                size = format_size(stream.size) if stream.size else "-"
-                item = QListWidgetItem(f"{stream.title} [{stream.quality or '?'}] {size} \u00B7 {stream.seeders} seeders")
-                item.setData(Qt.ItemDataRole.UserRole, stream)
-                self.list_area.addItem(item)
+                row = self.streams_table.rowCount()
+                self.streams_table.insertRow(row)
+                title = QTableWidgetItem(stream.title)
+                title.setData(Qt.ItemDataRole.UserRole, stream)
+                self.streams_table.setItem(row, 0, title)
+                self.streams_table.setItem(row, 1, QTableWidgetItem(stream.quality or "-"))
+                size_item = QTableWidgetItem(format_size(stream.size) if stream.size else "-")
+                size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
+                self.streams_table.setItem(row, 2, size_item)
+                seeds_item = QTableWidgetItem(str(stream.seeders))
+                seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
+                self.streams_table.setItem(row, 3, seeds_item)
+                self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
+            self.streams_table.setSortingEnabled(True)
 
     def _on_item_clicked(self, item: QListWidgetItem) -> None:
         if self._view == "seasons":
@@ -355,7 +390,11 @@ class MediaDetailPage(QWidget):
             season_number = int(payload.get("season_number") or 0) if isinstance(payload, dict) else 0
             if isinstance(ep, dict):
                 self.open_episode(season_number, int(ep.get("episode_number") or 0))
-        elif self._view == "streams":
-            stream = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(stream, TorrentResult):
-                self.play_requested.emit(stream)
+    def _on_stream_activated(self, row: int, col: int) -> None:
+        """Double-clic ou Entree sur une ligne de stream -> lecture."""
+        if self._view != "streams":
+            return
+        item = self.streams_table.item(row, 0)
+        stream = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if isinstance(stream, TorrentResult):
+            self.play_requested.emit(stream)

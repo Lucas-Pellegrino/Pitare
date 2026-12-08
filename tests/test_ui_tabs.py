@@ -137,6 +137,27 @@ def test_page_navigates_show_seasons_episodes_streams(app):
     assert page.streams[0].title.startswith("GoT.S01E01")
 
 
+def test_page_streams_rendered_as_sortable_table(app):
+    client = ElementumClient(session=FakeSession([
+        ("/api/movies/603/streams", [
+            {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Matrix.1080p", "resolution": "1080p",
+             "size_bytes": 2_000_000_000, "seeds": 100, "provider": "YTS", "info_hash": "a" * 40},
+            {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Matrix.720p", "resolution": "720p",
+             "size_bytes": 900_000_000, "seeds": 250, "provider": "YTS", "info_hash": "b" * 40},
+        ]),
+    ]))
+    page = MediaDetailPage(client)
+    page.show_media(TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603}))
+    assert wait_view(page, "streams")
+    assert page.streams_table.isVisibleTo(page)
+    assert not page.list_area.isVisibleTo(page)
+    assert page.streams_table.rowCount() == 2
+    played = []
+    page.play_requested.connect(lambda s: played.append(s))
+    page._on_stream_activated(0, 0)
+    assert len(played) == 1 and played[0].title.startswith("Matrix.")
+
+
 def test_page_back_at_root_emits_back_requested(app):
     client = ElementumClient(session=FakeSession([matrix_streams_route()]))
     page = MediaDetailPage(client)

@@ -48,6 +48,11 @@ STRINGS = {
         "search.running": "Recherche en cours...",
         "search.progress": "Recherche : {done}/{total} providers ({n} en attente)",
         "search.count": "{n} resultat(s)",
+        "raw.col.title": "Titre",
+        "raw.col.quality": "Qualite",
+        "raw.col.size": "Taille",
+        "raw.col.seeds": "Seeds",
+        "raw.col.source": "Provider",
     },
     "en": {
         "app.title": "Pitare",
@@ -96,6 +101,11 @@ STRINGS = {
         "search.running": "Searching...",
         "search.progress": "Searching: {done}/{total} providers ({n} waiting)",
         "search.count": "{n} result(s)",
+        "raw.col.title": "Title",
+        "raw.col.quality": "Quality",
+        "raw.col.size": "Size",
+        "raw.col.seeds": "Seeds",
+        "raw.col.source": "Provider",
     },
 }
 
