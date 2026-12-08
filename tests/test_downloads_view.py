@@ -1,0 +1,74 @@
+"""Tests offscreen de la vue Telechargements (ETA lisible, actions contextuelles)."""
+
+import os
+
+import pytest
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from pitare.daemon.client import ElementumClient
+from pitare.ui.downloads_view import DownloadsView, format_eta
+
+
+@pytest.fixture(scope="module")
+def app():
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+class FakeSession:
+    def __init__(self, routes):
+        self.routes = routes
+
+    def request(self, method, url, params=None, json=None, timeout=None, stream=False):
+        routes = self.routes
+
+        class Resp:
+            status_code = 200
+
+            def json(self):
+                for suffix, payload in routes:
+                    if url.endswith(suffix):
+                        return payload
+                raise AssertionError(f"route inconnue: {url}")
+
+        return Resp()
+
+
+def test_format_eta():
+    assert format_eta(0) == "-"
+    assert format_eta(-5) == "-"
+    assert format_eta(45) == "45s"
+    assert format_eta(125) == "2min05s"
+    assert format_eta(3600) == "1h00"
+    assert format_eta(3725) == "1h02"
+
+
+def test_actions_disabled_without_selection(app):
+    client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": []})]))
+    view = DownloadsView(client)
+    view.refresh()
+    QTest.qWait(20)
+    assert not view.pause_btn.isEnabled()
+    assert not view.resume_btn.isEnabled()
+    assert not view.delete_btn.isEnabled()
+    assert view.empty_label.isVisibleTo(view)
+
+
+def test_actions_enabled_with_selection_and_eta_formatted(app):
+    client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": [{
+        "name": "Big.Buck.Bunny.1080p", "info_hash": "a" * 40, "progress": 0.5,
+        "download_rate": 1024 * 1024, "upload_rate": 0, "size_bytes": 2_000_000_000, "state": "downloading",
+    }]})]))
+    view = DownloadsView(client)
+    view.refresh()
+    QTest.qWait(20)
+    assert view.table.rowCount() == 1
+    assert view.table.item(0, 4).text() == "15min53s"  # 1e9 octets restants / 1 Mo/s
+    view.table.setCurrentCell(0, 0)
+    QTest.qWait(20)
+    assert view.pause_btn.isEnabled()
+    assert view.delete_btn.isEnabled()

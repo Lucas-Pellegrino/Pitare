@@ -21,6 +21,19 @@ HEADER_KEYS = ["downloads.col.name", "downloads.col.progress", "downloads.col.dl
                "downloads.col.up", "downloads.col.eta", "downloads.col.state"]
 
 
+def format_eta(seconds: float) -> str:
+    """ETA lisible : '45s', '2min05s', '1h02'."""
+    if seconds <= 0:
+        return "-"
+    m, s = divmod(int(seconds), 60)
+    h, m = divmod(m, 60)
+    if h:
+        return f"{h}h{m:02d}"
+    if m:
+        return f"{m}min{s:02d}s"
+    return f"{s}s"
+
+
 class DownloadsView(QWidget):
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -54,6 +67,8 @@ class DownloadsView(QWidget):
         self.pause_btn.clicked.connect(lambda: self._action("pause"))
         self.resume_btn.clicked.connect(lambda: self._action("resume"))
         self.delete_btn.clicked.connect(lambda: self._action("delete"))
+        self.table.itemSelectionChanged.connect(self._update_actions)
+        self._update_actions()
         self.status_label = QLabel("")
         self.status_label.setObjectName("subtitle")
         layout.addWidget(self.status_label)
@@ -77,7 +92,7 @@ class DownloadsView(QWidget):
             rate = int(t.get("download_rate", 0) or 0)
             size = int(t.get("size_bytes", 0) or 0)
             remaining = max(0, size * (1 - prog))
-            eta = f"{int(remaining / rate)} s" if rate > 0 and remaining > 0 else "-"
+            eta = format_eta(remaining / rate) if rate > 0 and remaining > 0 else "-"
             cells = [
                 str(t.get("name", t.get("info_hash", ""))),
                 f"{prog * 100:.0f}%",
@@ -97,6 +112,12 @@ class DownloadsView(QWidget):
         self.table.setVisible(bool(torrents))
         self.empty_label.setVisible(not torrents)
         self.status_label.setText(tr("downloads.count").format(n=len(torrents)))
+
+    def _update_actions(self) -> None:
+        """Actions contextuelles : desactivees sans selection."""
+        has_selection = self.table.currentRow() >= 0
+        for b in (self.pause_btn, self.resume_btn, self.delete_btn):
+            b.setEnabled(has_selection)
 
     def _action(self, action: str) -> None:
         row = self.table.currentRow()
