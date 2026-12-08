@@ -45,15 +45,23 @@ jobs:
   daemon-windows:
     runs-on: ubuntu-24.04
     steps:
+      # Le Makefile d'Elementum shell-out sur `go env GOPATH/GOCACHE` cote hote
+      # pour monter les volumes docker : il faut Go installé et les dossiers
+      # crees, sinon `docker run -v :/go` echoue.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
       - name: Build elementum.exe depuis master epingle
         env:
           ELEMENTUM_SHA: "22a6a782d73b2128434026b4cf5bfe711da8a17a"
         run: |
+          mkdir -p "$(go env GOPATH)" "$(go env GOCACHE)"
           git clone --depth 1 https://github.com/elgatito/elementum /tmp/elementum
           cd /tmp/elementum
           git fetch --depth 1 origin "$ELEMENTUM_SHA"
           git checkout "$ELEMENTUM_SHA"
           BUNDLE_SOURCE=github make windows-x64
+          test -f build/windows_x64/elementum.exe
           mkdir -p "$GITHUB_WORKSPACE/build/bin"
           cp build/windows_x64/elementum.exe "$GITHUB_WORKSPACE/build/bin/elementum.exe"
       - uses: actions/upload-artifact@v4
