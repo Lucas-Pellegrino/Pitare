@@ -20,8 +20,8 @@ jobs:
       - run: bash scripts/build_deb.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_0.2.0_amd64.deb
-          path: pitare_0.2.0_amd64.deb
+          name: pitare_0.2.1_amd64.deb
+          path: pitare_0.2.1_amd64.deb
 
   deb-arm64:
     env:
@@ -35,8 +35,8 @@ jobs:
       - run: bash scripts/build_deb_arm64.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: pitare_0.2.0_arm64.deb
-          path: pitare_0.2.0_arm64.deb
+          name: pitare_0.2.1_arm64.deb
+          path: pitare_0.2.1_arm64.deb
 
   # L'API JSON /api (search, playback, torrents...) n'existe que sur master
   # d'Elementum : les binaires publies (v0.1.119) n'ont que les routes Kodi.
@@ -94,10 +94,8 @@ jobs:
           path: pitare-windows-x64.zip
 
   release:
-    # Phase Windows prioritaire : la release ne publie QUE le zip Windows.
-    # Les jobs deb continuent de tourner (le code reste valide et teste en CI)
-    # mais ne bloquent pas la release et leurs artefacts ne sont pas publies.
-    needs: [daemon-windows, exe-windows]
+    # Publie le zip Windows ET les .deb (amd64 + arm64/RPi5).
+    needs: [daemon-windows, exe-windows, deb-amd64, deb-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -108,7 +106,18 @@ jobs:
           path: artifacts
           pattern: pitare-windows-x64.zip
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          name: pitare_0.2.1_amd64.deb
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          name: pitare_0.2.1_arm64.deb
       - name: Publish GitHub release with packages
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/pitare-windows-x64.zip
+          files: |
+            artifacts/pitare-windows-x64.zip
+            artifacts/pitare_0.2.1_amd64.deb
+            artifacts/pitare_0.2.1_arm64.deb

@@ -1,6 +1,6 @@
 # Pitare
 
-Version 0.2.0 — UI v3 (sidebar, listes pro, catalogue filtres/tri/pagination/fiche), lecteur mpv + fallback VLC, Burst auto.
+Version 0.2.1 — UI v3 (sidebar, listes pro, catalogue filtres/tri/pagination/fiche), lecteur mpv + fallback VLC, Burst auto.
 
 Client desktop **natif** de recherche et lecture de torrents, base sur le daemon
 [Elementum](https://github.com/elgatito/elementum) (GPL v3). Aucune web app, aucun
@@ -92,8 +92,8 @@ lancement si la machine est hors ligne (le binaire embarque sert alors de repli 
 en ligne, la mise a jour auto vers la derniere release reste active).
 
 - **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
-  `pitare_0.2.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
-  binaire `elementum` officiel). Installation : `sudo dpkg -i pitare_0.2.0_arm64.deb`
+  `pitare_0.2.1_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
+  binaire `elementum` officiel). Installation : `sudo dpkg -i pitare_0.2.1_arm64.deb`
   (`mpv`, `libgl1`, `libegl1`, `libxkbcommon0` sont tires automatiquement via les
   dependances `apt` declarees). Lancement : `pitare` ou l'entree de bureau.
   Les .deb amd64 et arm64 sont aussi construits automatiquement par la CI

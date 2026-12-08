@@ -35,12 +35,12 @@ Categories=AudioVideo;
 EOF
 cat > deb/pitare/DEBIAN/control <<EOF
 Package: pitare
-Version: 0.2.0
+Version: 0.2.1
 Architecture: ${ARCH}
 Maintainer: Lucas Pellegrino
 Depends: mpv, libgl1, libegl1, libxkbcommon0, libdbus-1-3, libfontconfig1
 Description: Client natif de recherche et lecture de torrents (daemon Elementum embarque)
  Pitare embarque son interface Qt et le daemon Elementum : un seul paquet suffit.
 EOF
-dpkg-deb --build --root-owner-group deb/pitare "pitare_0.2.0_${ARCH}.deb"
-echo "Paquet autonome genere : pitare_0.2.0_${ARCH}.deb"
+dpkg-deb --build --root-owner-group deb/pitare "pitare_0.2.1_${ARCH}.deb"
+echo "Paquet autonome genere : pitare_0.2.1_${ARCH}.deb"
