@@ -31,7 +31,6 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from ..media import format_size
-from .media_detail_page import MediaDetailPage
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 RAW_HEADERS = ["Titre", "Qualite", "Taille", "Seeds", "Provider"]
@@ -59,7 +58,8 @@ class _SearchWorker(QThread):
 
 
 class SearchTab(QWidget):
-    play_requested = Signal(object)  # TorrentResult (stream) emis par la page detail ou la liste brute
+    play_requested = Signal(object)  # TorrentResult (stream) emis par la liste brute
+    open_media = Signal(object)  # TorrentResult (fiche media) -> page detail partagee de MainWindow
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -195,12 +195,6 @@ class SearchTab(QWidget):
 
         self.stack.addWidget(results_page)
 
-        # --- page detail ------------------------------------------------------
-        self.detail = MediaDetailPage(client)
-        self.detail.back_requested.connect(self.show_results)
-        self.detail.play_requested.connect(self.play_requested)
-        self.stack.addWidget(self.detail)
-
     def focus_search(self) -> None:
         self.search_input.setFocus()
 
@@ -208,9 +202,6 @@ class SearchTab(QWidget):
         """Lance une recherche depuis la barre globale de la fenetre principale."""
         self.search_input.setText(query)
         self._on_search()
-
-    def show_results(self) -> None:
-        self.stack.setCurrentIndex(0)
 
     @property
     def raw_mode(self) -> bool:
@@ -388,5 +379,4 @@ class SearchTab(QWidget):
         result = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(result, TorrentResult):
             return
-        self.detail.show_media(result)
-        self.stack.setCurrentIndex(1)
+        self.open_media.emit(result)  # la page detail appartient a MainWindow

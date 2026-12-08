@@ -183,15 +183,12 @@ def test_search_tab_search_then_card_opens_detail_page(app):
     assert not tab._loading
     assert len(tab.results) == 1
     assert tab.grid.count() == 1  # grille de cartes, plus de table
-    assert tab.stack.currentIndex() == 0
+    opened = []
+    tab.open_media.connect(lambda r: opened.append(r))
     tab.grid.setCurrentRow(0)
     tab._on_open()
-    assert tab.stack.currentIndex() == 1  # page detail plein ecran
-    assert wait_view(tab.detail, "streams")
-    assert len(tab.detail.streams) == 1
-    tab.detail.back()
-    tab.detail.back()
-    assert tab.stack.currentIndex() == 0  # retour aux resultats
+    assert len(opened) == 1  # la page detail appartient a MainWindow (signal open_media)
+    assert opened[0].title == "The Matrix"
 
 
 def test_catalogue_lists_grid_and_drill_down(app):
@@ -220,13 +217,11 @@ def test_catalogue_lists_grid_and_drill_down(app):
     tab = CatalogueWidget(client)
     assert len(tab.all_results) == 1
     assert tab.grid.count() == 1
+    opened = []
+    tab.open_media.connect(lambda r: opened.append(r))
     tab.grid.setCurrentRow(0)
     tab._on_open()
-    assert tab.stack.currentIndex() == 1
-    assert wait_view(tab.detail, "streams")  # film -> streams directement
-    tab.detail.back()
-    tab.detail.back()
-    assert tab.stack.currentIndex() == 0
+    assert len(opened) == 1 and opened[0].title == "The Matrix"
     # maintenant une serie : on recharge la liste shows
     routes.insert(0, ("/api/shows/lists/popular", {"items": [
         {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011},
@@ -234,13 +229,9 @@ def test_catalogue_lists_grid_and_drill_down(app):
     tab.list_filter.setCurrentIndex(4)  # Series populaires
     assert tab.grid.count() == 1
     tab.grid.setCurrentRow(0)
+    opened.clear()
     tab._on_open()
-    assert wait_view(tab.detail, "seasons")
-    tab.detail.open_season(1)
-    assert wait_view(tab.detail, "episodes")
-    tab.detail.open_episode(1, 1)
-    assert wait_view(tab.detail, "streams")
-    assert len(tab.detail.streams) == 1
+    assert len(opened) == 1 and opened[0].title == "Game of Thrones"
 
 
 def test_main_window_builds_with_tabs(app):
@@ -252,14 +243,23 @@ def test_main_window_builds_with_tabs(app):
         ("/api/system/info", {"version": "stub"}),
         ("/api/search", {"items": []}),
         ("/api/movies/lists/popular", {"items": []}),
+        matrix_streams_route(),
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))
-    assert window.stack.count() == 4  # Recherche, Catalogue, Telechargements, Historique
+    assert window.stack.count() == 5  # 4 vues + page detail partagee (index 4)
     assert window.stack.widget(0) is window.search_tab
+    assert window.stack.widget(4) is window.detail_page
     # recherche globale : top bar -> onglet recherche
     window.global_search.setText("matrix")
     window._on_global_search()
     assert window.search_tab.search_input.text() == "matrix"
+    assert window.stack.currentIndex() == 0
+    # open_media depuis un onglet -> page detail plein ecran, retour a l'onglet d'origine
+    media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
+    window.search_tab.open_media.emit(media)
+    assert window.stack.currentIndex() == 4
+    assert window._detail_return_row == 0
+    window._on_detail_back()
     assert window.stack.currentIndex() == 0
 
 

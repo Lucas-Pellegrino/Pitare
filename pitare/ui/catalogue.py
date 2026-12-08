@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
-from .media_detail_page import MediaDetailPage
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 LISTS = [
@@ -37,6 +36,7 @@ PAGE_SIZE = 24
 
 class CatalogueWidget(QWidget):
     play_requested = Signal(object)
+    open_media = Signal(object)  # fiche media -> page detail partagee de MainWindow
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -111,15 +111,7 @@ class CatalogueWidget(QWidget):
         llayout.addWidget(self.status_label)
         self.stack.addWidget(left)
 
-        self.detail = MediaDetailPage(client)
-        self.detail.back_requested.connect(self.show_results)
-        self.detail.play_requested.connect(self.play_requested)
-        self.stack.addWidget(self.detail)
-
         self.reload()
-
-    def show_results(self) -> None:
-        self.stack.setCurrentIndex(0)
 
     def reload(self) -> None:
         self.page = 0
@@ -177,8 +169,7 @@ class CatalogueWidget(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
-            self.detail.show_media(result)
-            self.stack.setCurrentIndex(1)
+            self.open_media.emit(result)  # la page detail appartient a MainWindow
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

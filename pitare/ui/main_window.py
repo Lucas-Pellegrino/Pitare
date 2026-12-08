@@ -29,6 +29,7 @@ from ..subtitles import download_subtitle
 from .catalogue import CatalogueWidget
 from .downloads_view import DownloadsView
 from .history_view import HistoryView
+from .media_detail_page import MediaDetailPage
 from .mini_player import MiniPlayer
 from .search_tab import SearchTab
 from .sidebar import NavSidebar
@@ -127,6 +128,16 @@ class MainWindow(QMainWindow):
         self.history_view.play_requested.connect(self._play_entry)
         self.stack.addWidget(self.history_view)
 
+        # page detail plein ecran unique, partagee par Recherche et Catalogue
+        self.detail_page = MediaDetailPage(client)
+        self.detail_page.back_requested.connect(self._on_detail_back)
+        self.detail_page.play_requested.connect(self._play)
+        self.stack.addWidget(self.detail_page)  # index 4
+        self._detail_return_row = 0
+
+        self.search_tab.open_media.connect(self._show_detail)
+        self.catalogue.open_media.connect(self._show_detail)
+
         self.sidebar.section_changed.connect(self._on_section)
 
         body.setStretchFactor(1, 1)
@@ -179,6 +190,14 @@ class MainWindow(QMainWindow):
 
     def _hide_busy(self) -> None:
         self.busy_overlay.setVisible(False)
+
+    def _show_detail(self, result) -> None:
+        self._detail_return_row = self.stack.currentIndex()
+        self.detail_page.show_media(result)
+        self.stack.setCurrentIndex(4)
+
+    def _on_detail_back(self) -> None:
+        self.stack.setCurrentIndex(self._detail_return_row)
 
     def _on_global_search(self) -> None:
         query = self.global_search.text().strip()
