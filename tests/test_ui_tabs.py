@@ -418,3 +418,30 @@ def test_cancel_worker_thread_ends_cleanly(app):
     while tab._graveyard and _time.monotonic() < deadline:
         QTest.qWait(50)
     assert tab._graveyard == []
+
+
+def test_detail_header_renders_immediately_while_list_loads(app):
+    """La fiche s'affiche tout de suite ; seule la zone liste est en chargement."""
+    import time as _time
+
+    client = ElementumClient(session=FakeSession([matrix_streams_route()]))
+    orig = client.streams
+
+    def slow_streams(*a, **k):
+        _time.sleep(1)
+        return orig(*a, **k)
+
+    client.streams = slow_streams
+    page = MediaDetailPage(client)
+    media = TorrentResult(title="The Matrix", uri="", media_type="movie",
+                          extra={"tmdb_id": 603, "year": 1999, "rating": 8.7, "overview": "Un film culte."})
+    page.show_media(media)
+    # immédiatement : header visible, liste en chargement
+    assert page.view == "media"
+    assert page._list_state == "loading"
+    assert page.title_label.text() == "The Matrix"
+    assert page.loading_label.isVisibleTo(page)
+    assert not page.streams_table.isVisibleTo(page)
+    assert wait_view(page, "streams")
+    assert page._list_state == "ready"
+    assert page.streams_table.rowCount() == 1

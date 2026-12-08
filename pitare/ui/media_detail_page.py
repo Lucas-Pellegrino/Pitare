@@ -69,6 +69,7 @@ class MediaDetailPage(QWidget):
         self.client = client
         self._stack: list[tuple[str, object]] = []  # (view_name, payload mis en cache)
         self._view = "empty"
+        self._list_state = "idle"  # idle | loading | ready | error — indépendant de la vue (header visible pendant le chargement)
         self._worker: _FetchWorker | None = None
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self.streams: list[TorrentResult] = []
@@ -220,6 +221,7 @@ class MediaDetailPage(QWidget):
         self._stop_worker()
         self._stack.pop()
         self._intent = None
+        self._set_list_state("ready")
         self._set_view(self._stack[-1][0])
 
     # --- fetch en thread -----------------------------------------------------
@@ -227,7 +229,7 @@ class MediaDetailPage(QWidget):
     def _start_fetch(self, view_name: str, fn: Callable[[], object]) -> None:
         self._stop_worker()
         self._intent = (view_name, fn)
-        self._set_view("loading")
+        self._set_list_state("loading")  # le header reste visible, seule la zone liste charge
         worker = _FetchWorker(fn)
         worker.done.connect(self._on_fetch_done)
         worker.failed.connect(self._on_fetch_failed)
@@ -254,17 +256,22 @@ class MediaDetailPage(QWidget):
         view_name, _ = self._intent
         self._stack.append((view_name, payload))
         self._intent = None
+        self._set_list_state("ready")
         self._set_view(view_name)
 
     def _on_fetch_failed(self, message: str) -> None:
         self.error_label.setText(message)
-        self._set_view("error")
+        self._set_list_state("error")  # le header reste visible, l'erreur est dans la zone liste
 
     def _retry(self) -> None:
         """Reessayer relance le fetch de la vue courante."""
         if self._intent is not None:
             view_name, fn = self._intent
             self._start_fetch(view_name, fn)
+
+    def _set_list_state(self, state: str) -> None:
+        self._list_state = state
+        self._render()
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None or self._view == "empty" or not self._stack:
@@ -304,24 +311,25 @@ class MediaDetailPage(QWidget):
     def _render(self) -> None:
         has_content = bool(self._stack)
         self.placeholder.setVisible(self._view == "empty")
-        self.banner.setVisible(has_content and self._view != "loading")
-        self.poster_label.setVisible(has_content and self._view not in ("loading", "error"))
-        self.title_label.setVisible(has_content and self._view not in ("loading", "error"))
-        self.meta_label.setVisible(has_content and self._view not in ("loading", "error"))
-        self.overview_label.setVisible(has_content and self._view not in ("loading", "error"))
-        self.list_area.setVisible(self._view in ("seasons", "episodes"))
-        self.streams_table.setVisible(self._view == "streams")
-        self.loading_label.setVisible(self._view == "loading")
-        self.error_label.setVisible(self._view == "error")
-        self.retry_btn.setVisible(self._view == "error")
+        # le header (banniere/poster/titre/meta/synopsis) reste visible pendant le chargement de la liste
+        self.banner.setVisible(has_content)
+        self.poster_label.setVisible(has_content)
+        self.title_label.setVisible(has_content)
+        self.meta_label.setVisible(has_content)
+        self.overview_label.setVisible(has_content)
+        self.list_area.setVisible(self._view in ("seasons", "episodes") and self._list_state != "loading")
+        self.streams_table.setVisible(self._view == "streams" and self._list_state != "loading")
+        self.loading_label.setVisible(has_content and self._list_state == "loading")
+        self.error_label.setVisible(has_content and self._list_state == "error")
+        self.retry_btn.setVisible(has_content and self._list_state == "error")
         self.list_area.clear()
         self.streams = []
         self.breadcrumb.setText(self._breadcrumb() if has_content else "")
 
-        if self._view == "error":
-            return
         if not self._stack:
             return
+        if self._list_state == "loading":
+            return  # la zone liste affiche le loader, le header est déjà rendu
 
         name, payload = self._stack[-1]
         if name == "media":
