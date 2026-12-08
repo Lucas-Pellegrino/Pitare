@@ -176,6 +176,15 @@ def main() -> int:
     pump(app, 10)
     window.grab().save(str(OUT / "13-tv-accent.png"))
 
+    # 14: fiche detail au clic sur une carte
+    from pitare.ui.catalogue import CardDetailDialog
+    first = window.catalogue._filtered()[0]
+    d4 = CardDetailDialog(first)
+    d4.show()
+    pump(app, 10)
+    d4.grab().save(str(OUT / "14-card-detail.png"))
+    d4.close()
+
     server.shutdown()
     print(f"{len(list(OUT.glob('*.png')))} captures dans {OUT}")
     return 0
