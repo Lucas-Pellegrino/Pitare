@@ -1,13 +1,13 @@
-# Patches Elementum (daemon) — modèle « sources vendored chez nous »
+# Patches Elementum (daemon) — modèle « vendor pristine + patch au build »
 
-Pitare ne modifie **jamais** le repo upstream `elgatito/elementum`. À la place :
+Pitare ne modifie **jamais** le repo upstream `elgatito/elementum`.
 
-- `vendor/elementum/` = copie des sources upstream à un SHA épinglé
-  (provenance dans `vendor/elementum/UPSTREAM.txt`), **avec nos patches déjà appliqués**.
-- `patches/elementum/*.patch` = le diff exact appliqué sur les sources upstream
-  (trace de nos modifications, pour régénérer/reviewer facilement).
-- La CI (`.github/workflows/build-packages.yml`, job `daemon-windows`) build le daemon
-  **depuis `vendor/elementum/`** — plus de clone upstream ni de `git apply` en CI.
+- `vendor/elementum/` = sources upstream **pristines** au SHA épinglé
+  (provenance : `vendor/elementum/UPSTREAM.txt`). Ne JAMAIS éditer à la main.
+- `patches/elementum/*.patch` = **notre delta**, unique source de vérité.
+  Appliqué au moment du build par la CI (job `daemon-windows` :
+  `git apply patches/elementum/*.patch` dans `vendor/elementum/` avant `make`).
+  Ordre d'application : alphabétique. Un conflit = build en échec (fail-fast).
 
 ## 0001-api-search-torrents.patch
 
@@ -24,53 +24,44 @@ fonctionne sans Kodi). Cache sous `xxhash(query)`, partagé avec la route Kodi `
 (`if xbmcHost == nil { return }` dans `api/search.go`), inutilisable headless.
 La mécanique interne (`providers.Search` → Burst) marche sans Kodi.
 
-## Maintenance
-
-### Mettre à jour la version upstream (nouveau SHA)
+## Suivre les mises à jour upstream (procédure)
 
 ```bash
-# 1. Télécharger les sources du nouveau SHA
-SHA=<nouveau_sha>
-curl -L "https://github.com/elgatito/elementum/archive/$SHA.tar.gz" -o /tmp/elementum-$SHA.tar.gz
-mkdir -p /tmp/elementum-new && tar -xzf /tmp/elementum-$SHA.tar.gz -C /tmp/elementum-new --strip-components=1
+SHA=<nouveau_sha_upstream>
+# 1. Télécharger les sources pristine du nouveau SHA
+curl -L "https://github.com/elgatito/elementum/archive/$SHA.tar.gz" -o /tmp/e.tar.gz
+rm -rf /tmp/elementum-new && mkdir -p /tmp/elementum-new
+tar -xzf /tmp/e.tar.gz -C /tmp/elementum-new --strip-components=1
 
-# 2. Remplacer l'arbre vendoré
-cd /c/Users/hz230/dev/Pitare
-rm -rf vendor/elementum.new
-cp -r /tmp/elementum-new vendor/elementum.new
-
-# 3. Re-appliquer nos patches (ils doivent passer sans conflit)
-cd vendor/elementum.new
-for p in ../../patches/elementum/*.patch; do
+# 2. Vérifier que nos patches passent encore sur ce SHA
+cd /tmp/elementum-new
+for p in /c/Users/hz230/dev/Pitare/patches/elementum/*.patch; do
   git apply --check "$p" || { echo "CONFLIT: $p"; exit 1; }
-  git apply "$p"
 done
 
-# 4. Finaliser
+# 3. Remplacer l'arbre vendoré et mettre à jour la provenance
 cd /c/Users/hz230/dev/Pitare
-rm -rf vendor/elementum && mv vendor/elementum.new vendor/elementum
-printf 'upstream: https://github.com/elgatito/elementum\nsha: %s\ndate: %s\npatches: voir patches/elementum/ (deja appliques)\n' "$SHA" "$(date +%F)" > vendor/elementum/UPSTREAM.txt
+rm -rf vendor/elementum && cp -r /tmp/elementum-new vendor/elementum
+printf 'upstream: https://github.com/elgatito/elementum\nsha: %s\ndate: %s\nATTENTION: arbre PRISTINE — patches appliques au build par la CI.\n' "$SHA" "$(date +%F)" > vendor/elementum/UPSTREAM.txt
 ```
 
-Si un patch entre en conflit : résoudre à la main dans `vendor/elementum/`,
-puis régénérer le fichier `.patch` :
+Si un patch entre en conflit au step 2 : résoudre dans `/tmp/elementum-new`
+à la main, puis régénérer le fichier `.patch` :
 
 ```bash
-# dans un clone git du SHA upstream :
 git clone --depth 1 https://github.com/elgatito/elementum /tmp/e && cd /tmp/e
 git fetch --depth 1 origin $SHA && git checkout $SHA
-# ... refaire les modifs à la main dans /tmp/e ...
+# ... refaire les modifs ...
 git add -A && git diff --cached > /c/Users/hz230/dev/Pitare/patches/elementum/0001-....patch
 ```
 
-### Vérifications après chaque changement
+## Vérifications après chaque changement
 
-1. `git apply --check` de tous les patches sur un clone frais du SHA upstream (exit 0).
-2. CI : job `daemon-windows` build depuis `vendor/elementum/` — un daemon cassé
-   fait échouer le build (fail-fast).
+1. `git apply --check` de tous les patches sur l'arbre `vendor/elementum/` (exit 0).
+2. CI : job `daemon-windows` applique les patches puis build depuis `vendor/elementum/`.
 3. Smoke test sur le daemon buildé :
    `curl "http://127.0.0.1:65220/api/search/torrents?query=ubuntu"` → 200 + JSON
-   (404 = daemon non patché, ex. artefact v0.2.0).
+   (404 = daemon non patché).
 
 ## Récupérer le daemon patché (run CI manuel, sans release)
 

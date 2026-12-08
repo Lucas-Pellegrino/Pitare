@@ -53,8 +53,6 @@ func Register(r *gin.Engine, s *bittorrent.Service) {
 		abort(c, status, ErrorCodeBadRequest, err.Error())
 	}
 	RegisterHandlersWithOptions(group, Server{}, GinServerOptions{ErrorHandler: paramError})
-	// Pitare patch: recherche brute (texte libre) sur les providers, hors spec OpenAPI generee.
-	group.GET("/search/torrents", Server{}.SearchTorrents)
 	// OpenAPI 3.0 can't declare HEAD; the stream handler serves it like GET (players probe with it).
 	group.HEAD("/stream/:id/:file_index", (&ServerInterfaceWrapper{Handler: Server{}, ErrorHandler: paramError}).GetStream)
 

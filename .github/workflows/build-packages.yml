@@ -56,13 +56,18 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
-      - name: Build elementum.exe depuis vendor/elementum (sources pitare)
+      - name: Build elementum.exe depuis vendor/elementum + patches Pitare
         run: |
           # Le Makefile d'Elementum utilise la variable d'env GOPATH (pas
           # `go env`) pour monter /go dans le conteneur : on l'exporte.
           export GOPATH="$(go env GOPATH)"
           mkdir -p "$GOPATH" "$(go env GOCACHE)"
           cd "$GITHUB_WORKSPACE/vendor/elementum"
+          # Nos patches (ex. GET /api/search/torrents) s'appliquent sur l'arbre
+          # pristine upstream ; un conflit fait echouer le build (fail-fast).
+          for p in "$GITHUB_WORKSPACE"/patches/elementum/*.patch; do
+            git apply "$p"
+          done
           BUNDLE_SOURCE=github make windows-x64
           test -f build/windows_x64/elementum.exe
           mkdir -p "$GITHUB_WORKSPACE/build/bin"

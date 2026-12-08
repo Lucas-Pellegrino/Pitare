@@ -1,4 +1,4 @@
 upstream: https://github.com/elgatito/elementum
 sha: 22a6a782d73b2128434026b4cf5bfe711da8a17a
 date: 2026-12-08
-patch: patches/elementum/0001-api-search-torrents.patch (DEJA APPLIQUE dans cette arborescence)
+ATTENTION: arbre PRISTINE upstream — nos patches (patches/elementum/*.patch) ne sont PAS appliques ici, ils le sont au build par la CI (git apply).
