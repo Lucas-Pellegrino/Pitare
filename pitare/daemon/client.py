@@ -365,7 +365,9 @@ class ElementumClient:
         la route Kodi /search qui utilise xxhash(query)).
         """
         if int(tmdb_id) < 1:
-            tmdb_id = _xxh64(uri.encode("utf-8")) or 1
+            # xxhash64 rend un uint64 : borner a 63 bits, sinon > int64 max et
+            # /api/playback repond 400 "cannot unmarshal ... into int".
+            tmdb_id = (_xxh64(uri.encode("utf-8")) & 0x7FFFFFFFFFFFFFFF) or 1
         payload: dict[str, Any] = {"uri": self._resolve_uri(uri, info_hash), "type": "episode" if media_type == "episode" else "movie", "tmdb_id": int(tmdb_id)}
         if media_type == "episode":
             payload["season"] = int(season or 0)

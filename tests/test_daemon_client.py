@@ -419,8 +419,8 @@ def test_play_without_tmdb_id_sends_fake_xxhash_id():
 
     uri = "magnet:?xt=urn:btih:" + "a" * 40
     client_with(handler).play(uri, 0, "movie", info_hash="a" * 40)
-    assert sent["tmdb_id"] == (_xxh64(uri.encode()) or 1)
-    assert sent["tmdb_id"] >= 1
+    assert sent["tmdb_id"] == ((_xxh64(uri.encode()) & 0x7FFFFFFFFFFFFFFF) or 1)
+    assert 1 <= sent["tmdb_id"] <= 2**63 - 1  # int64 Go : jamais de 400 'cannot unmarshal'
 
 
 def test_search_torrents_ndjson_streams_progress():
