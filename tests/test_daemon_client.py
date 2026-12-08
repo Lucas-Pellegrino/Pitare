@@ -472,3 +472,22 @@ def test_streams_episode_matching_torrents_first():
         "GoT.S01E02.1080p.WEBRip",  # match épisode, 12 seeds
         "Game.of.Thrones.S01.COMPLETE.1080p",  # pack de saison en dernier malgré 900 seeds
     ]
+
+
+def test_streams_movie_title_relevance_first():
+    """Fiche film : les torrents correspondant au titre passent avant le junk des providers."""
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/movies/46648/streams")
+        return make_response([
+            {"uri": "magnet:?xt=1", "name": "CIA.2017.1080p.WEBRip [saison 2]", "seeds": 500,
+             "info_hash": "a" * 40, "resolution": "1080p"},
+            {"uri": "magnet:?xt=2", "name": "Law.and.Order.SVU.S11E04.1080p", "seeds": 8,
+             "info_hash": "b" * 40, "resolution": "1080p"},
+            {"uri": "magnet:?xt=3", "name": "Law & Order Special Victims Unit 1999 1080p", "seeds": 40,
+             "info_hash": "c" * 40, "resolution": "1080p"},
+        ])
+
+    streams = client_with(handler).streams(46648, "movie", title="Law & Order: Special Victims Unit")
+    assert streams[0].title.startswith("Law & Order Special Victims Unit")  # score 1.0, 40 seeds
+    assert streams[1].title.startswith("Law.and.Order.SVU.S11E04")          # score partiel, 8 seeds
+    assert streams[2].title.startswith("CIA")                                # aucun rapport -> dernier

@@ -104,16 +104,39 @@ def _extract_magnet(html_text: str) -> str:
     return ""
 
 
-def _sort_episode_streams(results: list, season: int, episode: int) -> list:
-    """Tri de pertinence pour un episode : les torrents dont le titre contient
-    SxxEyy (l'episode demande) passent d'abord,trie par seeders ; le reste
-    (packs de saison S01 COMPLETE, etc.) ensuite, aussi par seeders.
+def _title_score(title: str, torrent_name: str) -> float:
+    """Fraction des tokens du titre (>= 3 caracteres alphanumeriques) presents
+    dans le nom du torrent. 0.0 = aucun rapport, 1.0 = titre entier retrouve."""
+    toks = [t for t in re.split(r"[^a-z0-9]+", (title or "").lower()) if len(t) >= 3]
+    if not toks:
+        return 0.0
+    name = (torrent_name or "").lower()
+    return sum(1 for t in toks if t in name) / len(toks)
 
-    Sans cela, les providers renvoient les memes packs de saison en tete pour
-    chaque episode et la liste ne correspond pas a l'episode ouvert.
+
+def _sort_episode_streams(results: list, season: int, episode: int, title: str = "") -> list:
+    """Tri de pertinence pour un episode : les torrents SxxEyy (l'episode demande)
+    d'abord, puis pertinence par rapport au titre de la serie, puis seeders.
+
+    Sans cela, les providers renvoient les memes packs de saison ou des contenus
+    sans rapport en tete pour chaque episode.
     """
     pat = re.compile(rf"S{season:02d}E{episode:02d}", re.IGNORECASE)
-    return sorted(results, key=lambda r: (0 if pat.search(r.title or "") else 1, -(r.seeders or 0)))
+    return sorted(
+        results,
+        key=lambda r: (
+            0 if pat.search(r.title or "") else 1,
+            -_title_score(title, r.title),
+            -(r.seeders or 0),
+        ),
+    )
+
+
+def _sort_movie_streams(results: list, title: str) -> list:
+    """Tri de pertinence film : torrents dont le nom reprend le titre du film
+    d'abord (par score puis seeders) ; le contenu sans rapport (reponses junk
+    des providers) est repousse en bas."""
+    return sorted(results, key=lambda r: (-_title_score(title, r.title), -(r.seeders or 0)))
 
 
 def to_magnet_uri(uri: str, info_hash: str = "", title: str = "") -> str:
@@ -310,8 +333,13 @@ class ElementumClient:
         media_type: str = "movie",
         season: int | None = None,
         episode: int | None = None,
+        title: str = "",
     ) -> list[TorrentResult]:
-        """Streams (torrents) d'un media via /api/movies/{id}/streams ou /api/shows/.../streams."""
+        """Streams (torrents) d'un media via /api/movies/{id}/streams ou /api/shows/.../streams.
+
+        `title` (titre du film / de la serie) sert au tri de pertinence : les
+        torrents correspondant au media ouvert passent en premier.
+        """
         if media_type in ("show", "serie", "tv", "episode") or (season is not None and episode is not None):
             if season is None or episode is None:
                 raise DaemonError("saison et episode requis pour les series")
@@ -328,7 +356,9 @@ class ElementumClient:
             raise DaemonError(f"format de reponse {path} inattendu")
         results = [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
         if kind == "episode" and season is not None and episode is not None:
-            results = _sort_episode_streams(results, int(season), int(episode))
+            results = _sort_episode_streams(results, int(season), int(episode), title)
+        elif kind == "movie" and title:
+            results = _sort_movie_streams(results, title)
         return results
 
     def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:

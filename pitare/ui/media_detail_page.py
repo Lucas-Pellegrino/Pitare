@@ -212,7 +212,7 @@ class MediaDetailPage(QWidget):
         if result.media_type in SHOW_TYPES:
             self._start_fetch("seasons", lambda: self.client.show(tmdb_id))
         else:
-            self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "movie"))
+            self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "movie", title=result.title))
 
     def open_season(self, season_number: int) -> None:
         """Saison -> liste des épisodes."""
@@ -220,9 +220,13 @@ class MediaDetailPage(QWidget):
         self._start_fetch("episodes", lambda: self.client.season(tmdb_id, int(season_number)))
 
     def open_episode(self, season: int, episode: int) -> None:
-        """Épisode -> liste des streams."""
+        """Épisode -> liste des streams (tri de pertinence sur le titre de la série)."""
         tmdb_id = self._tmdb_id()
-        self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "episode", int(season), int(episode)))
+        title = ""
+        for name, payload in self._stack:
+            if name == "media" and isinstance(payload, TorrentResult):
+                title = payload.title
+        self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "episode", int(season), int(episode), title=title))
 
     def back(self) -> None:
         """Depile la vue précédente, ou revient aux resultats si on est a la racine."""
