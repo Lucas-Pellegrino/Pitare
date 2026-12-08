@@ -46,10 +46,13 @@ class MiniPlayer(QWidget):
         layout.addWidget(self.play_btn)
         layout.addWidget(self.next_btn)
 
+        self.time_label = QLabel("0%")
+        self.time_label.setObjectName("subtitle")
         self.progress = QSlider(Qt.Orientation.Horizontal)
         self.progress.setRange(0, 1000)
         self.progress.sliderReleased.connect(self._on_seek)
         layout.addWidget(self.progress, 2)
+        layout.addWidget(self.time_label)
 
         self.vol = QSlider(Qt.Orientation.Horizontal)
         self.vol.setRange(0, 100)
@@ -76,6 +79,7 @@ class MiniPlayer(QWidget):
 
     def set_progress(self, percent: float) -> None:
         self.progress.setValue(int(percent * 10))
+        self.time_label.setText(f"{percent * 100:.0f}%")
 
     def set_playing(self, playing: bool) -> None:
         self.play_btn.setText("\u23F8" if playing else "\u25B6")

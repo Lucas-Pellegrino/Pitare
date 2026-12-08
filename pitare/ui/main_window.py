@@ -76,9 +76,12 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         top.setContentsMargins(12, 10, 12, 10)
         top.setSpacing(14)
-        self.title_label = QLabel(tr("app.title"))
-        self.title_label.setObjectName("title")
+        self.title_label = QLabel("P")
+        self.title_label.setObjectName("logo")
         top.addWidget(self.title_label)
+        app_name = QLabel(tr("app.title"))
+        app_name.setObjectName("title")
+        top.addWidget(app_name)
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(tr("search.placeholder"))
         self.search_input.setClearButtonEnabled(True)
@@ -89,7 +92,7 @@ class MainWindow(QMainWindow):
         search_btn.clicked.connect(self._on_search)
         top.addWidget(search_btn)
         self.daemon_label = QLabel("")
-        self.daemon_label.setObjectName("subtitle")
+        self.daemon_label.setObjectName("daemonPill")
         top.addWidget(self.daemon_label)
         root.addLayout(top)
 
@@ -131,6 +134,7 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(36)
         self.table.doubleClicked.connect(self._on_play_selected)
         self.table.currentCellChanged.connect(self._on_cell_changed)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -199,7 +203,12 @@ class MainWindow(QMainWindow):
     def _refresh_daemon_label(self) -> None:
         ok = self.client.ping()
         state = tr("daemon.online") if ok else tr("daemon.offline")
-        self.daemon_label.setText(f"{self.client.base_url} ({state})")
+        self.daemon_label.setText(f"\u25CF {state}")
+        self.daemon_label.setToolTip(self.client.base_url)
+        self.daemon_label.setStyleSheet(
+            "QLabel#daemonPill { background: %s; color: #ffffff; }"
+            % ("#2e7d4f" if ok else "#8a3a3a")
+        )
 
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
@@ -209,6 +218,9 @@ class MainWindow(QMainWindow):
         if episode:
             query = f"{episode.group('base')} S{int(episode.group('season')):02d}E{int(episode.group('episode')):02d}"
         self.statusBar().showMessage(f"Recherche de \u00ab {query} \u00bb...")
+        self.empty_label.setText("Recherche en cours...")
+        self.empty_label.setVisible(True)
+        self.table.setVisible(False)
         media_type = self.type_filter.currentText()
         try:
             self.results = self.client.search(query, None if media_type == "Tous les types" else media_type)

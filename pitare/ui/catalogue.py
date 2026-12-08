@@ -91,7 +91,7 @@ class CatalogueWidget(QWidget):
         self.status_label.setText(f"{len(self.results)} resultat(s)")
         for r in self.results:
             item = QListWidgetItem()
-            item.setText(f"{r.title}\n{r.quality} - {r.seeders} seeders")
+            item.setText(f"{r.title}\n{r.quality} \u00b7 {r.seeders} seeders")
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom)
             self.grid.addItem(item)

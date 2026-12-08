@@ -38,7 +38,7 @@ class DetailsPanel(QWidget):
 
         self.poster = QLabel()
         self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.poster.setFixedHeight(200)
+        self.poster.setFixedHeight(230)
         layout.addWidget(self.poster)
 
         self.title_label = QLabel("")
@@ -55,20 +55,19 @@ class DetailsPanel(QWidget):
         self.badges.setObjectName("subtitle")
         layout.addWidget(self.badges)
 
-        btn_row = QHBoxLayout()
         self.play_btn = QPushButton(tr("play"))
         self.play_btn.clicked.connect(lambda: self.result and self.play_clicked.emit(self.result))
+        layout.addWidget(self.play_btn)
+        btn_row = QHBoxLayout()
         self.queue_btn = QPushButton(tr("queue.add"))
         self.queue_btn.setObjectName("secondary")
         self.queue_btn.clicked.connect(lambda: self.result and self.queue_clicked.emit(self.result))
-        btn_row.addWidget(self.play_btn)
-        btn_row.addWidget(self.queue_btn)
-        layout.addLayout(btn_row)
-
         self.fav_btn = QPushButton(tr("favorite.add"))
         self.fav_btn.setObjectName("secondary")
         self.fav_btn.clicked.connect(self._on_fav)
-        layout.addWidget(self.fav_btn)
+        btn_row.addWidget(self.queue_btn)
+        btn_row.addWidget(self.fav_btn)
+        layout.addLayout(btn_row)
 
         self.placeholder = QLabel("Selectionnez un resultat\npour voir ses details.")
         self.placeholder.setObjectName("placeholder")

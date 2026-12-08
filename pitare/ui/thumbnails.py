@@ -9,7 +9,7 @@ import requests
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 
-CARD_SIZE = QSize(320, 180)
+CARD_SIZE = QSize(260, 146)
 
 
 def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
