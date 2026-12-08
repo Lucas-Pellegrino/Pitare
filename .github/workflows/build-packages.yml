@@ -47,6 +47,8 @@ jobs:
   daemon-windows:
     runs-on: ubuntu-24.04
     steps:
+      # Checkout de Pitare pour recuperer les patches du daemon.
+      - uses: actions/checkout@v4
       # Le Makefile d'Elementum shell-out sur `go env GOPATH/GOCACHE` cote hote
       # pour monter les volumes docker : il faut Go installé et les dossiers
       # crees, sinon `docker run -v :/go` echoue.
@@ -65,6 +67,10 @@ jobs:
           cd /tmp/elementum
           git fetch --depth 1 origin "$ELEMENTUM_SHA"
           git checkout "$ELEMENTUM_SHA"
+          # Patches Pitare (ex. GET /api/search/torrents, recherche brute providers).
+          for p in "$GITHUB_WORKSPACE"/patches/elementum/*.patch; do
+            git apply "$p"
+          done
           BUNDLE_SOURCE=github make windows-x64
           test -f build/windows_x64/elementum.exe
           mkdir -p "$GITHUB_WORKSPACE/build/bin"
