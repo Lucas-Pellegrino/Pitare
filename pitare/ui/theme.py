@@ -118,7 +118,7 @@ QListWidget#cardGrid {
 QListWidget#cardGrid::item {
     background: #2a2c33;
     border: 1px solid #3a3d46;
-    border-radius: 10px;
+    border-radius: 16px;
     padding: 6px;
     color: #e6e6ea;
 }
@@ -192,6 +192,7 @@ QListWidget#sidebar::item:selected {
 QWidget#detailsPanel {
     background: #1a1b21;
     border-left: 1px solid #2c2e36;
+    qproperty-style: none;
 }
 QLabel#placeholder {
     color: #565b66;
