@@ -225,19 +225,26 @@ def available_players() -> list[str]:
 
 
 MPV_RELEASES_API = "https://api.github.com/repos/mpv-player/mpv/releases/latest"
-# Ancien asset "mpv-x86_64.zip" (disparu des releases recentes) : repli si l'API echoue.
-MPV_PORTABLE_URL = "https://github.com/mpv-player/mpv/releases/download/latest/mpv-x86_64.zip"
+# Repli epingle sur la release embarquee en local (le tag 'latest' n'existe pas
+# sur le repo mpv : l'ancienne URL de repli 404 et a fait echouer le build CI mpv).
+MPV_PORTABLE_URL = "https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip"
 
 
 def mpv_portable_url(session=None) -> str:
     """URL du zip mpv x86_64 'full' (mpv.exe + DLLs) de la derniere release.
 
     Le nom d'asset varie selon les releases (mpv-vX.Y.Z-x86_64-w64-mingw32-full.zip),
-    on le resout via l'API GitHub ; repli sur l'ancienne URL fixe.
+    on le resout via l'API GitHub ; repli sur l'URL epinglee (release connue).
+    Utilise GITHUB_TOKEN si present (CI : evite la rate-limit 60/h des IPs shared).
     """
+    import os
+
     import requests
 
     sess = session or requests.Session()
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        sess.headers["Authorization"] = f"Bearer {token}"
     try:
         resp = sess.get(MPV_RELEASES_API, timeout=15)
         if resp.status_code == 200:

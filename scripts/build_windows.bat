@@ -26,6 +26,11 @@ if not exist build\mpv.exe (
   if exist build\mpv\mpv.exe copy /y build\mpv\mpv.exe build\mpv.exe
 )
 
+REM Le exe DOIT embarquer mpv : hors de question de publier un build sans lecteur.
+if not exist build\mpv.exe (
+  echo ECHEC: mpv portable introuvable apres telechargement, build annule & exit /b 1
+)
+
 REM 3. Exe onefile avec binaires embarques (--windowed : pas de console, les
 REM erreurs sont journalisees dans %APPDATA%\pitare\pitare-crash.log)
 if exist build\mpv.exe (
