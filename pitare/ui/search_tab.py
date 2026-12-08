@@ -72,6 +72,7 @@ class SearchTab(QWidget):
         self._sort_desc = False
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
+        self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
@@ -96,6 +97,11 @@ class SearchTab(QWidget):
         search_btn = QPushButton(tr("search.button"))
         search_btn.clicked.connect(self._on_search)
         bar.addWidget(search_btn)
+        self.cancel_btn = QPushButton(tr("search.cancel"))
+        self.cancel_btn.setObjectName("secondary")
+        self.cancel_btn.setVisible(False)
+        self.cancel_btn.clicked.connect(self._on_cancel)
+        bar.addWidget(self.cancel_btn)
         self.mode_filter = QComboBox()
         self.mode_filter.addItems([tr("search.mode.tmdb"), tr("search.mode.providers")])
         self.mode_filter.currentIndexChanged.connect(self._on_mode_changed)
@@ -131,7 +137,7 @@ class SearchTab(QWidget):
         self.grid.setIconSize(CARD_SIZE)
         self.grid.setSpacing(16)
         self.grid.setWordWrap(True)
-        self.grid.clicked.connect(self._on_open)
+        self.grid.doubleClicked.connect(self._on_open)  # clic simple = selection, double-clic = ouvrir
         self.results_stack.addWidget(self.grid)
 
         self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
@@ -149,7 +155,7 @@ class SearchTab(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c in (1, 2, 3, 4):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.clicked.connect(self._on_open)
+        self.table.doubleClicked.connect(self._on_open)  # double-clic = lire
         self.results_stack.addWidget(self.table)
 
         # pagination (mode Providers)
@@ -233,6 +239,25 @@ class SearchTab(QWidget):
         self._worker = worker
         worker.start()
 
+    def _on_cancel(self) -> None:
+        """Annule la recherche en cours (worker termine proprement, signaux deconnectes)."""
+        w = self._worker
+        if w is not None and w.isRunning():
+            try:
+                w.done.disconnect(self._on_search_done)
+                w.failed.disconnect(self._on_search_failed)
+                w.progress.disconnect(self._on_progress)
+            except (TypeError, RuntimeError):
+                pass
+            w.terminate()
+            w.wait(2000)
+        self._worker = None
+        self._set_loading(False)
+        self.empty_label.setText(tr("search.cancelled"))
+        self.empty_box.setVisible(True)
+        self.results_stack.setVisible(False)
+        self.count_label.setText("")
+
     def _emit_progress(self, done: int, total: int, waiting: list) -> None:
         w = self._worker
         if w is not None:
@@ -252,6 +277,7 @@ class SearchTab(QWidget):
         self.results_stack.setVisible(not loading and bool(self.results))
         self.count_label.setText(message if loading else tr("search.count").format(n=len(self.results)))
         self.search_input.setEnabled(not loading)
+        self.cancel_btn.setVisible(loading)
         self.progress_bar.setVisible(loading)
         if loading:
             # TMDB : pas d'evenements de progression -> barre indeterminee (busy)

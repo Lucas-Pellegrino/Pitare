@@ -370,3 +370,28 @@ def test_search_tab_raw_mode_sortable_and_paginated(app):
     tab._next_page()
     assert tab.page == 1
     assert tab.table.rowCount() == 2  # 2 resultats restants
+
+
+def test_search_tab_cancel_stops_worker(app):
+    import time as _time
+
+    from pitare.ui.search_tab import SearchTab
+
+    client = ElementumClient(session=FakeSession([("/api/search", {"items": []})]))
+    orig = client.search
+
+    def slow_search(query, media_type=None):
+        _time.sleep(5)
+        return orig(query, media_type)
+
+    client.search = slow_search
+    tab = SearchTab(client)
+    tab.search_input.setText("lent")
+    tab._on_search()
+    assert tab._worker is not None and tab._worker.isRunning()
+    assert tab.cancel_btn.isVisibleTo(tab)
+    tab._on_cancel()
+    assert tab._worker is None
+    assert not tab._loading
+    assert tab.empty_box.isVisibleTo(tab)
+    assert tab.empty_label.text()  # message d'annulation
