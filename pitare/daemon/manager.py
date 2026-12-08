@@ -42,9 +42,12 @@ class DaemonManager:
             args.append(f"-configPath={self.work_dir / 'settings.json'}")
         args.append("-localHost=127.0.0.1")
         args.append(f"-localPort={self.client.port}")
+        # Mode autonome rapide : pas de backup DB ni de synchro librairie au
+        # premier demarrage (sinon le daemon met longtemps a repondre).
+        args += ["-disableBackup", "-disableLibrarySync"]
         return args
 
-    def ensure_running(self, wait_seconds: float = 15.0) -> bool:
+    def ensure_running(self, wait_seconds: float = 30.0) -> bool:
         if self.is_running():
             return True
         if not self.autostart:

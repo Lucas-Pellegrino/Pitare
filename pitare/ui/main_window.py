@@ -68,6 +68,11 @@ class MainWindow(QMainWindow):
         self._status_timer.setInterval(2000)
         self._status_timer.timeout.connect(self._poll_status)
 
+        self._daemon_timer = QTimer(self)
+        self._daemon_timer.setInterval(5000)
+        self._daemon_timer.timeout.connect(self._refresh_daemon_label)
+        self._daemon_timer.start()
+
         self.setWindowTitle(tr("app.title"))
         self.resize(1280, 720)
 

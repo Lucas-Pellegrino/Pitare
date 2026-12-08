@@ -76,12 +76,14 @@ def main() -> int:
     qt_app, window, manager = build_app(settings)
 
     if not manager.ensure_running():
+        log_path = default_config_dir() / "daemon" / "elementum.log"
         QMessageBox.warning(
             window,
             "Daemon Elementum absent",
             "Le daemon Elementum n'est pas joignable sur "
             f"{settings.daemon_host}:{settings.daemon_port} et n'a pas pu etre lance. "
-            "Verifiez son installation ou desactivez le demarrage automatique.",
+            "Pitare reessaie en arriere-plan.\n"
+            f"Journal du daemon : {log_path}",
         )
 
     window.show()

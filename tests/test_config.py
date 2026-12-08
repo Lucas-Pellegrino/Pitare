@@ -23,3 +23,15 @@ def test_unknown_keys_ignored(tmp_path):
     path.write_text(json.dumps({"daemon_port": 1234, "inconnu": True}))
     loaded = load_settings(path)
     assert loaded.daemon_port == 1234
+
+
+def test_load_settings_migrates_old_default_port(tmp_path):
+    import json
+
+    from pitare.config import load_settings
+
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"daemon_port": 7070, "theme": "light"}))
+    s = load_settings(p)
+    assert s.daemon_port == 65220
+    assert s.theme == "light"

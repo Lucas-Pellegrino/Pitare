@@ -56,7 +56,12 @@ def load_settings(path: Path | None = None) -> Settings:
     except (OSError, json.JSONDecodeError):
         return Settings()
     known = {f for f in Settings.__dataclass_fields__}
-    return Settings(**{k: v for k, v in data.items() if k in known})
+    values = {k: v for k, v in data.items() if k in known}
+    # Migration : 7070 etait l'ancien port par defaut de Pitare (jamais un port
+    # du daemon) ; on ramene sur le port natif d'Elementum.
+    if values.get("daemon_port") == 7070:
+        values["daemon_port"] = 65220
+    return Settings(**values)
 
 
 def save_settings(settings: Settings, path: Path | None = None) -> Path:
