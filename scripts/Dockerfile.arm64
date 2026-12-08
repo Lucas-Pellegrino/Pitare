@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /src
 COPY . .
 
-RUN pip install --break-system-packages pyinstaller PySide6 requests \
+RUN pip install --break-system-packages pyinstaller PySide6 requests subliminal \
     && pip install --break-system-packages -e . --no-deps
 
 RUN ./scripts/build_deb.sh

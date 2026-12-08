@@ -53,14 +53,7 @@ class Player:
     def _send(self, command: list) -> dict:
         payload = json.dumps({"command": command}) + "\n"
         if sys.platform.startswith("win"):
-            import win32file  # type: ignore
-            import pywintypes  # type: ignore
-
-            try:
-                win32file.CreateFile(self.ipc_path, win32file.GENERIC_WRITE, 0, None, win32file.OPEN_EXISTING, 0, None)
-            except pywintypes.error as exc:
-                raise PlayerError(f"mpv IPC indisponible: {exc}") from exc
-            raise PlayerError("IPC Windows non gere dans cet environnement")
+            return self._send_win(payload)
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
                 sock.settimeout(3)
@@ -75,6 +68,41 @@ class Player:
             return json.loads(data.split(b"\n")[0]) if data else {}
         except (OSError, json.JSONDecodeError) as exc:
             raise PlayerError(f"commande mpv echouee: {exc}") from exc
+
+    def _send_win(self, payload: str) -> dict:
+        """Envoie une commande JSON sur le named pipe mpv (\\\\.\\pipe\\...) via ctypes."""
+        import ctypes
+        from ctypes import wintypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateFileW.restype = wintypes.HANDLE
+        kernel32.CreateFileW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+            wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+        ]
+        kernel32.WriteFile.restype = wintypes.BOOL
+        kernel32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        kernel32.ReadFile.restype = wintypes.BOOL
+        kernel32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+
+        handle = kernel32.CreateFileW(self.ipc_path, 0x80000000 | 0x40000000, 0, None, 3, 0, None)
+        if handle in (None, 0, ctypes.c_void_p(-1).value):
+            raise PlayerError(f"mpv IPC indisponible (pipe {self.ipc_path})")
+        try:
+            data = payload.encode()
+            written = wintypes.DWORD(0)
+            if not kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None):
+                raise PlayerError("ecriture sur le pipe mpv echouee")
+            buf = ctypes.create_string_buffer(65536)
+            read = wintypes.DWORD(0)
+            if not kernel32.ReadFile(handle, buf, len(buf), ctypes.byref(read), None):
+                raise PlayerError("lecture sur le pipe mpv echouee")
+            raw = buf.raw[: read.value]
+        finally:
+            kernel32.CloseHandle(handle)
+        line = raw.split(b"\n")[0] if raw else b""
+        return json.loads(line) if line else {}
 
     def pause(self, value: bool = True) -> None:
         self._send(["set_property", "pause", value])

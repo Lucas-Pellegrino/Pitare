@@ -12,14 +12,26 @@ from .config import Settings, default_config_dir, load_settings, save_settings
 from .daemon.client import ElementumClient
 from .daemon.manager import DaemonManager
 from .player import Player
+from .resources import bundled_resource
 from .ui.main_window import MainWindow
 
 log = logging.getLogger(__name__)
 
 
+def _bundled_daemon() -> str | None:
+    return bundled_resource("elementum.exe" if sys.platform.startswith("win") else "elementum")
+
+
 def ensure_daemon_binary(settings: Settings) -> None:
-    """Verifie/installe/maj le binaire Elementum automatiquement si demande."""
+    """Verifie/installe/maj le binaire Elementum automatiquement si demande.
+
+    En binaire gele, si la mise a jour echoue (hors ligne, etc.) ou est
+    desactivee, on repli sur le binaire Elementum embarque dans le paquet.
+    """
+    bundled = _bundled_daemon()
     if not settings.auto_update_daemon:
+        if bundled and settings.daemon_path == "elementum":
+            settings.daemon_path = bundled
         return
     try:
         from .updater import ensure_elementum
@@ -28,6 +40,8 @@ def ensure_daemon_binary(settings: Settings) -> None:
         settings.daemon_path = ensure_elementum(install_dir)
     except Exception as exc:
         log.warning("mise a jour auto du daemon echouee, repli sur %r: %s", settings.daemon_path, exc)
+        if bundled:
+            settings.daemon_path = bundled
 
 
 def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManager]:
@@ -45,7 +59,11 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
     manager = DaemonManager(client, settings.daemon_path, settings.autostart_daemon)
     from .player import make_player
 
-    player = make_player(settings.player_choice, settings.player_path)
+    player_path = settings.player_path
+    bundled_mpv = bundled_resource("mpv.exe" if sys.platform.startswith("win") else "mpv")
+    if bundled_mpv and player_path in ("", "mpv"):
+        player_path = bundled_mpv
+    player = make_player(settings.player_choice, player_path)
     window = MainWindow(settings, client, player)
     return qt_app, window, manager
 
