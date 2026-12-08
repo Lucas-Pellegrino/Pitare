@@ -374,3 +374,24 @@ def test_season_returns_episodes():
 
     season = client_with(handler).season(1399, 1)
     assert season["episodes"][0]["name"] == "Winter Is Coming"
+
+
+def test_search_torrents_maps_streams():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/search/torrents")
+        assert params["query"] == "big buck bunny"
+        return make_response([
+            {"uri": "magnet:?xt=urn:btih:" + "c" * 40, "name": "Big.Buck.Bunny.1080p",
+             "resolution": "1080p", "size_bytes": 1_500_000_000, "seeds": 42,
+             "provider": "YTS", "info_hash": "c" * 40},
+        ])
+
+    results = client_with(handler).search_torrents("big buck bunny")
+    assert len(results) == 1
+    r = results[0]
+    assert r.title == "Big.Buck.Bunny.1080p"
+    assert r.uri == "magnet:?xt=urn:btih:" + "c" * 40
+    assert r.quality == "1080p"
+    assert r.seeders == 42
+    assert r.size == 1_500_000_000
+    assert r.source == "YTS"

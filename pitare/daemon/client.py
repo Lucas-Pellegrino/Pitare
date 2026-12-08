@@ -166,6 +166,17 @@ class ElementumClient:
                 items += [i for i in page if isinstance(i, dict)]
         return [self._media_to_result(i) for i in items]
 
+    def search_torrents(self, query: str) -> list[TorrentResult]:
+        """Recherche brute (texte libre) sur les providers de torrents du daemon.
+
+        Endpoint ajoute par le patch Pitare (patches/elementum/) :
+        GET /api/search/torrents?query=... — absent du daemon tant que la CI
+        n'a pas reconstruit l'artefact elementum-windows-x64.
+        """
+        data = self._get("api/search/torrents", params={"query": query}, timeout=180.0)
+        items = data if isinstance(data, list) else data.get("streams", data.get("items", []))
+        return [self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)]
+
     def list(self, media_kind: str, list_name: str, genre: int | None = None, page: int = 1) -> list[TorrentResult]:
         """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}."""
         kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
