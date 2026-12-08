@@ -1,0 +1,37 @@
+# AGENTS.md — Règles de travail de cette session (à respecter impérativement)
+
+Ces règles ont été écrites après un retour utilisateur sévère. Elles priment sur
+toute habitude par défaut.
+
+## Processus
+1. **Plan avant code, toujours.** Annoncer scope + étapes + critère de vérification
+   avant la première édition de fichier. Aucun traitement « à l'arrache ».
+2. **Jamais « réglé » après quelques actions rapides.** Une tâche est terminée
+   quand la vérification le prouve (tests + captures revues), pas à la fin de l'écriture.
+3. **Ne pas deviner le problème de l'utilisateur.** Sa formulation est le spec.
+   Creuser d'abord ce qu'il dit ; en cas d'incompréhension, poser UNE question courte.
+4. **Boucles capture → critique → correction → re-vérification.** Commit par passe
+   significative. Dire honnêtement ce qui n'a pas été vérifié.
+5. **Communiquer sans enfouir** : si blocage, dire exactement quoi et pourquoi.
+
+## Design / UI (Qt/PySide6)
+6. **Skills de référence lus en entier et appliqués**, pas juste cités :
+   - `jakubkrehel/skills` : better-interface (revue evidence-based, états
+     vide/chargement/erreur, sévérité) + better-ui (rayons imbriqués, ombres vs
+     bordures, alignement optique)
+   - `raphaelsalaja/userinterface-wiki` : 152 règles UI (skills.sh)
+   - `pyqt-expert` (LobeHub) : PySide6 desktop, QSS premium, séparation UI/logique
+   - `TheQtCompanyRnD/agent-skills` (officiel Qt) : revue Qt, style Fusion cross-platform
+   - Références archivées dans `docs/DESIGN_SKILLS.md` ; design system dans `docs/DESIGN.md`
+7. **Barre de qualité mesurable** : `tests/test_design_tokens.py` calcule les
+   contrastes WCAG et vérifie la présence des états dans le QSS. Toute évolution
+   UI doit garder ces tests au vert.
+8. **Captures d'écran** : `scripts/capture_screenshots.py` (Qt offscreen, stub API)
+   régénère `docs/screenshots/*.png` ; la CI les régénère automatiquement à chaque
+   modif de `pitare/ui/**` (`.github/workflows/screenshots.yml`).
+
+## Contraintes projet
+9. Communication app ↔ daemon Elementum : **127.0.0.1 uniquement**.
+10. Providers préconfigurés = **uniquement contenu libre de droits** ; ajout de
+    providers tiers avec avertissement de responsabilité.
+11. Licence GPL v3 (cohérence avec Elementum).
