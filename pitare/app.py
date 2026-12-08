@@ -43,7 +43,9 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
         api_prefix=settings.api_prefix,
     )
     manager = DaemonManager(client, settings.daemon_path, settings.autostart_daemon)
-    player = Player(settings.player_path)
+    from .player import make_player
+
+    player = make_player(settings.player_choice, settings.player_path)
     window = MainWindow(settings, client, player)
     return qt_app, window, manager
 

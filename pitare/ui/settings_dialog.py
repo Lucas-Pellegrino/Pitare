@@ -34,7 +34,11 @@ class SettingsDialog(QDialog):
         form.addRow("Cache torrents :", self.cache_path)
 
         self.player_path = QLineEdit(settings.player_path)
-        form.addRow("Lecteur externe :", self.player_path)
+        form.addRow("Chemin du lecteur :", self.player_path)
+        self.player_choice = QComboBox()
+        self.player_choice.addItems(["auto (mpv puis vlc)", "mpv", "vlc"])
+        self.player_choice.setCurrentIndex({"auto": 0, "mpv": 1, "vlc": 2}.get(settings.player_choice, 0))
+        form.addRow("Lecteur :", self.player_choice)
 
         self.sub_lang = QLineEdit(settings.subtitle_language)
         form.addRow("Langue des sous-titres :", self.sub_lang)
@@ -93,6 +97,7 @@ class SettingsDialog(QDialog):
         self.settings.daemon_install_dir = self.install_dir.text().strip()
         self.settings.torrent_cache_path = self.cache_path.text().strip()
         self.settings.player_path = self.player_path.text().strip() or "mpv"
+        self.settings.player_choice = ["auto", "mpv", "vlc"][self.player_choice.currentIndex()]
         self.settings.subtitle_language = self.sub_lang.text().strip() or "fr"
         self.settings.subtitle_fallback_language = self.sub_fallback.text().strip() or "en"
         self.settings.opensubtitles_username = self.os_user.text().strip()

@@ -28,7 +28,7 @@ source de contenu pirate.
 ```
 
 - **Communication** : HTTP/JSON sur `127.0.0.1` uniquement, jamais d'exposition reseau.
-- **Lecture** : `mpv <url-du-flux> --hwdec=auto [--sub-file=...]`.
+- **Lecture** : `mpv` par défaut, **VLC en fallback automatique** s'il est installé (choix forcé possible dans Paramètres → Lecteur : auto / mpv / vlc).
 - **Sous-titres** : `subliminal` telecharge automatiquement le meilleur sous-titre
   (langue preferee configurable, repli VO) ; si aucun sous-titre n'est trouve, la
   lecture continue sans sous-titre.

@@ -109,3 +109,100 @@ class Player:
                 except subprocess.TimeoutExpired:
                     self._process.kill()
         self._process = None
+
+
+class VlcPlayer:
+    """Lecteur VLC pilote via son interface RC (TCP)."""
+
+    def __init__(self, player_path: str = "vlc", rc_port: int = 4212) -> None:
+        self.player_path = player_path
+        self.rc_port = rc_port
+        self._process: subprocess.Popen | None = None
+
+    def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None) -> subprocess.Popen:
+        self.stop()
+        binary = shutil.which(self.player_path) or self.player_path
+        args = [
+            binary,
+            stream_url,
+            "--extraintf", "rc",
+            "--rc-host", "127.0.0.1",
+            "--rc-port", str(self.rc_port),
+            "--one-instance",
+        ]
+        if subtitle_path:
+            args += ["--sub-file", subtitle_path]
+        if start_percent:
+            args += ["--start-time", str(start_percent)]
+        try:
+            self._process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            raise PlayerError(f"impossible de lancer VLC '{self.player_path}': {exc}") from exc
+        return self._process
+
+    def _send(self, command: str) -> None:
+        try:
+            with socket.create_connection(("127.0.0.1", self.rc_port), timeout=3) as sock:
+                sock.sendall((command + "\n").encode())
+                sock.settimeout(1)
+                try:
+                    sock.recv(256)
+                except OSError:
+                    pass
+        except OSError as exc:
+            raise PlayerError(f"commande VLC echouee: {exc}") from exc
+
+    def pause(self, value: bool = True) -> None:
+        self._send("pause")
+
+    def seek(self, percent: float) -> None:
+        self._send(f"seek {percent:.1f}%")
+
+    def set_volume(self, volume: int) -> None:
+        self._send(f"volume {int(max(0, min(100, volume)) * 512 / 100)}")
+
+    def add_subtitle(self, path: str) -> None:
+        self._send(f"sub-file {path}")
+
+    def get_property(self, name: str):
+        return False if name == "pause" else None
+
+    def is_playing(self) -> bool:
+        return self._process is not None and self._process.poll() is None
+
+    def stop(self) -> None:
+        if self._process is not None and self._process.poll() is None:
+            try:
+                self._send("quit")
+            except PlayerError:
+                pass
+            try:
+                self._process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
+        self._process = None
+
+
+def available_players() -> list[str]:
+    found = []
+    for name in ("mpv", "vlc"):
+        if shutil.which(name):
+            found.append(name)
+    return found
+
+
+def make_player(choice: str = "auto", player_path: str = "mpv") -> Player | VlcPlayer:
+    """choice: 'auto' | 'mpv' | 'vlc'. auto = mpv si dispo, sinon vlc."""
+    if choice == "vlc":
+        return VlcPlayer("vlc")
+    if choice == "mpv":
+        return Player(player_path or "mpv")
+    if shutil.which("mpv"):
+        return Player("mpv")
+    if shutil.which("vlc"):
+        return VlcPlayer("vlc")
+    return Player(player_path or "mpv")

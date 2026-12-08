@@ -22,6 +22,7 @@ class Settings:
     daemon_install_dir: str = ""
     torrent_cache_path: str = ""
     player_path: str = "mpv"
+    player_choice: str = "auto"
     subtitle_language: str = "fr"
     subtitle_fallback_language: str = "en"
     theme: str = "dark"
