@@ -104,6 +104,18 @@ def _extract_magnet(html_text: str) -> str:
     return ""
 
 
+def _sort_episode_streams(results: list, season: int, episode: int) -> list:
+    """Tri de pertinence pour un episode : les torrents dont le titre contient
+    SxxEyy (l'episode demande) passent d'abord,trie par seeders ; le reste
+    (packs de saison S01 COMPLETE, etc.) ensuite, aussi par seeders.
+
+    Sans cela, les providers renvoient les memes packs de saison en tete pour
+    chaque episode et la liste ne correspond pas a l'episode ouvert.
+    """
+    pat = re.compile(rf"S{season:02d}E{episode:02d}", re.IGNORECASE)
+    return sorted(results, key=lambda r: (0 if pat.search(r.title or "") else 1, -(r.seeders or 0)))
+
+
 def to_magnet_uri(uri: str, info_hash: str = "", title: str = "") -> str:
     """Normalise une URI de stream en magnet:?xt=urn:btih:... (exige par POST /api/playback).
 
@@ -314,7 +326,10 @@ class ElementumClient:
         items = data if isinstance(data, list) else data.get("streams", data.get("results", []))
         if not isinstance(items, list):
             raise DaemonError(f"format de reponse {path} inattendu")
-        return [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
+        results = [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
+        if kind == "episode" and season is not None and episode is not None:
+            results = _sort_episode_streams(results, int(season), int(episode))
+        return results
 
     def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:
         """URI prete pour POST /api/playback : magnet avec un btih valide exigé.
