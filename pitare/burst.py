@@ -70,12 +70,26 @@ def download_burst(dest_dir: Path, session: requests.Session | None = None, time
 
 
 def read_providers_from(dest_dir: Path) -> list[dict]:
-    """Lit providers.json depuis le zip extrait (jamais stocke dans le repo)."""
+    """Lit providers.json depuis le zip extrait (jamais stocke dans le repo).
+
+    Formats acceptes : liste de providers, {"providers": [...]}, ou dict
+    indexe par id de provider (format actuel de Burst : {"yts": {...}, ...}).
+    """
     candidates = list(dest_dir.rglob("providers.json"))
     if not candidates:
         raise BurstError("providers.json introuvable dans le zip Burst")
     data = json.loads(candidates[0].read_text(encoding="utf-8"))
-    providers = data.get("providers", data) if isinstance(data, dict) else data
+    if isinstance(data, list):
+        providers = data
+    elif isinstance(data, dict):
+        if isinstance(data.get("providers"), (list, dict)):
+            data = data["providers"]
+        if isinstance(data, dict):
+            providers = [{**v, "id": pid} if isinstance(v, dict) else {"id": pid} for pid, v in data.items()]
+        else:
+            providers = data
+    else:
+        raise BurstError("format providers.json inattendu")
     if not isinstance(providers, list):
         raise BurstError("format providers.json inattendu")
     return providers

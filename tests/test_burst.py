@@ -93,3 +93,14 @@ def test_ensure_burst_full_flow(tmp_path):
     assert recap["providers_count"] == 3
     assert len(recap["activation"]["enabled"]) == 3
     assert (tmp_path / "burst" / ".burst_version").read_text() == "v0.0.102"
+
+
+def test_read_providers_dict_keyed_by_id(tmp_path):
+    # Format actuel de Burst : {"yts": {...}, "rarbg": {...}} indexe par id.
+    payload = {"yts": {"name": "YTS"}, "rarbg": {"name": "RARBG"}}
+    d = tmp_path / "burst"
+    (d / "burst" / "providers").mkdir(parents=True)
+    (d / "burst" / "providers" / "providers.json").write_text(json.dumps(payload))
+    providers = read_providers_from(d)
+    ids = sorted(p["id"] for p in providers)
+    assert ids == ["rarbg", "yts"]
