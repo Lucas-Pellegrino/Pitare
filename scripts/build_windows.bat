@@ -15,9 +15,13 @@ if not exist build\bin\elementum.exe (
   echo ECHEC: elementum.exe non telecharge & exit /b 1
 )
 
-REM 2. mpv embarque (build officiel mpv-x86_64, zip contenant mpv.exe + DLLs)
+REM 2. mpv embarque (dernier zip 'full' x86_64 de mpv-player/mpv : mpv.exe + DLLs).
+REM    Le nom d'asset varie selon les releases : on le resout via l'API GitHub.
 if not exist build\mpv.exe (
-  powershell -Command "Invoke-WebRequest -Uri 'https://github.com/mpv-player/mpv/releases/download/latest/mpv-x86_64.zip' -OutFile build\mpv.zip" 2>nul || echo "Telechargement mpv a faire manuellement dans build\mpv.zip"
+  for /f "delims=" %%u in ('python -c "from pitare.player import mpv_portable_url; print(mpv_portable_url())"') do set "MPV_URL=%%u"
+  if defined MPV_URL (
+    powershell -Command "Invoke-WebRequest -Uri '%MPV_URL%' -OutFile build\mpv.zip" 2>nul || echo "Telechargement mpv a faire manuellement dans build\mpv.zip"
+  )
   if exist build\mpv.zip powershell -Command "Expand-Archive -Path build\mpv.zip -DestinationPath build\mpv -Force"
   if exist build\mpv\mpv.exe copy /y build\mpv\mpv.exe build\mpv.exe
 )
@@ -25,12 +29,22 @@ if not exist build\mpv.exe (
 REM 3. Exe onefile avec binaires embarques (--windowed : pas de console, les
 REM erreurs sont journalisees dans %APPDATA%\pitare\pitare-crash.log)
 if exist build\mpv.exe (
-  pyinstaller --onefile --windowed --name pitare ^
-    --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
-    --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
-    --add-binary "build\bin\elementum.exe;." ^
-    --add-binary "build\mpv.exe;." ^
-    main.py
+  REM zip 'full' : on embarque tout le dossier (mpv.exe + DLLs) a la racine du bundle
+  if exist build\mpv\mpv.exe (
+    pyinstaller --onefile --windowed --name pitare ^
+      --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+      --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
+      --add-binary "build\bin\elementum.exe;." ^
+      --add-data "build\mpv;." ^
+      main.py
+  ) else (
+    pyinstaller --onefile --windowed --name pitare ^
+      --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+      --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
+      --add-binary "build\bin\elementum.exe;." ^
+      --add-binary "build\mpv.exe;." ^
+      main.py
+  )
 ) else (
   pyinstaller --onefile --windowed --name pitare ^
     --add-data "pitare\providers\legal_providers.json;pitare\providers" ^

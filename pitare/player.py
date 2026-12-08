@@ -224,7 +224,30 @@ def available_players() -> list[str]:
     return found
 
 
+MPV_RELEASES_API = "https://api.github.com/repos/mpv-player/mpv/releases/latest"
+# Ancien asset "mpv-x86_64.zip" (disparu des releases recentes) : repli si l'API echoue.
 MPV_PORTABLE_URL = "https://github.com/mpv-player/mpv/releases/download/latest/mpv-x86_64.zip"
+
+
+def mpv_portable_url(session=None) -> str:
+    """URL du zip mpv x86_64 'full' (mpv.exe + DLLs) de la derniere release.
+
+    Le nom d'asset varie selon les releases (mpv-vX.Y.Z-x86_64-w64-mingw32-full.zip),
+    on le resout via l'API GitHub ; repli sur l'ancienne URL fixe.
+    """
+    import requests
+
+    sess = session or requests.Session()
+    try:
+        resp = sess.get(MPV_RELEASES_API, timeout=15)
+        if resp.status_code == 200:
+            for asset in resp.json().get("assets", []):
+                name = asset.get("name", "")
+                if name.endswith(".zip") and "x86_64" in name and "full" in name:
+                    return asset["browser_download_url"]
+    except Exception:
+        pass
+    return MPV_PORTABLE_URL
 
 
 def ensure_portable_mpv(install_dir: Path, session=None) -> str | None:
@@ -245,7 +268,7 @@ def ensure_portable_mpv(install_dir: Path, session=None) -> str | None:
 
     sess = session or requests.Session()
     try:
-        resp = sess.get(MPV_PORTABLE_URL, stream=True, timeout=120)
+        resp = sess.get(mpv_portable_url(sess), stream=True, timeout=300)
         if resp.status_code >= 400:
             return None
         import tempfile

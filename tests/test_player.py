@@ -57,9 +57,20 @@ def test_ensure_portable_mpv_extracts_zip(tmp_path, monkeypatch):
         def iter_content(self, chunk_size=1):
             yield buf.getvalue()
 
+    class ApiResp:
+        status_code = 200
+
+        def json(self):
+            return {"assets": [
+                {"name": "mpv-v0.42.0-x86_64-w64-mingw32-full.zip",
+                 "browser_download_url": "https://example.invalid/mpv-full.zip"},
+            ]}
+
     class Sess:
         def get(self, url, stream=False, timeout=0):
-            assert "mpv-x86_64.zip" in url
+            if "api.github.com" in url:
+                return ApiResp()
+            assert url == "https://example.invalid/mpv-full.zip"
             return Resp()
 
     exe = ensure_portable_mpv(tmp_path / "bin", session=Sess())

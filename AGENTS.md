@@ -30,6 +30,14 @@ toute habitude par défaut.
    régénère `docs/screenshots/*.png` ; la CI les régénère automatiquement à chaque
    modif de `pitare/ui/**` (`.github/workflows/screenshots.yml`).
 
+## Mémoire projet (leçons actées)
+- **Aucune hypothèse sans fait concret** : ne pas supposer une cause sans preuve
+  (log, repro, mesure). Toujours étayer par un fait observé.
+- **On reproduit avant de corriger** : un bug se reproduit d'abord (API, log,
+  test), la correction vient ensuite et la re-vérification prouve le fix.
+- **On recherche plutôt que deviner** : docs officielles, code source, web quand
+  nécessaire — pas de supposition sur le comportement d'une API externe.
+
 ## Contraintes projet
 9. Communication app ↔ daemon Elementum : **127.0.0.1 uniquement**.
 10. Providers préconfigurés = **uniquement contenu libre de droits** ; ajout de
