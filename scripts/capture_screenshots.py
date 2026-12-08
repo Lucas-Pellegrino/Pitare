@@ -130,7 +130,7 @@ def main() -> int:
     window.grab().save(str(OUT / "06-theme-light.png"))
     app.setStyleSheet(stylesheet("dark"))
 
-    window.sidebar.setCurrentRow(1)
+    window.sidebar.set_current(1)
     pump(app)
     window.catalogue.category_list.setCurrentRow(2)
     pump(app, 60)
@@ -143,7 +143,7 @@ def main() -> int:
     d.close()
 
     # 09: panneau details (ligne selectionnee)
-    window.sidebar.setCurrentRow(0)
+    window.sidebar.set_current(0)
     pump(app)
     if window.table.rowCount():
         window.table.setCurrentCell(0, 0)
@@ -159,19 +159,19 @@ def main() -> int:
     window.mini.setVisible(False)
 
     # 11: telechargements
-    window.sidebar.setCurrentRow(2)
+    window.sidebar.set_current(2)
     pump(app, 10)
     window.grab().save(str(OUT / "11-downloads.png"))
 
     # 12: historique
     window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42)
-    window.sidebar.setCurrentRow(3)
+    window.sidebar.set_current(3)
     pump(app, 10)
     window.grab().save(str(OUT / "12-history.png"))
 
     # 13: mode TV + accent personnalise
     app.setStyleSheet(stylesheet("dark", "#ff7043", "comfortable", True))
-    window.sidebar.setCurrentRow(0)
+    window.sidebar.set_current(0)
     pump(app, 10)
     window.grab().save(str(OUT / "13-tv-accent.png"))
 

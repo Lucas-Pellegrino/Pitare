@@ -74,19 +74,17 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         top = QHBoxLayout()
-        top.setContentsMargins(12, 10, 12, 10)
-        top.setSpacing(14)
-        self.title_label = QLabel("P")
-        self.title_label.setObjectName("logo")
-        top.addWidget(self.title_label)
-        app_name = QLabel(tr("app.title"))
-        app_name.setObjectName("title")
-        top.addWidget(app_name)
+        top.setContentsMargins(16, 12, 16, 12)
+        top.setSpacing(12)
+        self.page_title = QLabel(tr("nav.search"))
+        self.page_title.setObjectName("pageTitle")
+        top.addWidget(self.page_title)
+        top.addStretch(1)
         self.search_input = QLineEdit()
         self.search_input.setPlaceholderText(tr("search.placeholder"))
         self.search_input.setClearButtonEnabled(True)
         self.search_input.returnPressed.connect(self._on_search)
-        self.search_input.setMinimumWidth(320)
+        self.search_input.setMaximumWidth(480)
         top.addWidget(self.search_input, 1)
         search_btn = QPushButton(tr("search.button"))
         search_btn.clicked.connect(self._on_search)
@@ -100,6 +98,7 @@ class MainWindow(QMainWindow):
         root.addWidget(body, 1)
 
         self.sidebar = NavSidebar(tr)
+        self.sidebar.settings_requested.connect(self.open_settings_dialog)
         body.addWidget(self.sidebar)
 
         self.stack = QStackedWidget()
@@ -193,6 +192,9 @@ class MainWindow(QMainWindow):
 
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
+        titles = [tr("nav.search"), tr("nav.catalog"), tr("nav.downloads"), tr("nav.history")]
+        if 0 <= row < len(titles):
+            self.page_title.setText(titles[row])
         if row == 2:
             self.downloads.start()
         else:
@@ -206,9 +208,9 @@ class MainWindow(QMainWindow):
         self.daemon_label.setText(f"\u25CF {state}")
         self.daemon_label.setToolTip(self.client.base_url)
         self.daemon_label.setStyleSheet(
-            "QLabel#daemonPill { background: %s; color: #ffffff; }"
-            % ("#2e7d4f" if ok else "#8a3a3a")
+            "QLabel#daemonPill { background: %s; }" % ("#30a46c" if ok else "#e5484d")
         )
+        self.sidebar.set_daemon(f"\u25CF {state}", ok)
 
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
