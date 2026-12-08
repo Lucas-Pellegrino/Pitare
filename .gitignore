@@ -12,3 +12,4 @@ out/
 *.deb
 deb/
 pitare-windows-x64.zip
+.superpowers/
