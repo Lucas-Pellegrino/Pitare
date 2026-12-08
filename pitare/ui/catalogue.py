@@ -1,5 +1,5 @@
 """Onglet Catalogue : listes TMDB officielles en grille de cartes (gauche) +
-MediaDetailPanel (droite) pour la navigation fiche -> saisons -> episodes -> streams."""
+page detail plein ecran MediaDetailPage pour la navigation fiche -> saisons -> episodes -> streams."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
-    QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
-from .media_detail_panel import MediaDetailPanel
+from .media_detail_page import MediaDetailPage
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 LISTS = [
@@ -73,8 +73,8 @@ class CatalogueWidget(QWidget):
         bar.addWidget(self.count_label)
         layout.addLayout(bar)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        layout.addWidget(splitter, 1)
+        self.stack = QStackedWidget()
+        layout.addWidget(self.stack, 1)
 
         left = QWidget()
         llayout = QVBoxLayout(left)
@@ -109,14 +109,17 @@ class CatalogueWidget(QWidget):
         self.status_label = QLabel("")
         self.status_label.setObjectName("subtitle")
         llayout.addWidget(self.status_label)
-        splitter.addWidget(left)
+        self.stack.addWidget(left)
 
-        self.panel = MediaDetailPanel(client)
-        self.panel.play_requested.connect(self.play_requested)
-        splitter.addWidget(self.panel)
-        splitter.setStretchFactor(0, 1)
+        self.detail = MediaDetailPage(client)
+        self.detail.back_requested.connect(self.show_results)
+        self.detail.play_requested.connect(self.play_requested)
+        self.stack.addWidget(self.detail)
 
         self.reload()
+
+    def show_results(self) -> None:
+        self.stack.setCurrentIndex(0)
 
     def reload(self) -> None:
         self.page = 0
@@ -174,7 +177,8 @@ class CatalogueWidget(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
-            self.panel.show_media(result)
+            self.detail.show_media(result)
+            self.stack.setCurrentIndex(1)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

@@ -1,8 +1,13 @@
-"""Panneau de droite partage (Recherche & Catalogue) : navigation interne
-fiche média -> saisons -> episodes -> streams, avec bouton Retour.
+"""Page detail plein ecran partagee (Recherche & Catalogue) : remplace l'ancien volet.
+
+Navigation interne : fiche media -> saisons -> episodes -> streams, avec bouton
+Retour (depile la pile interne, ou revient aux resultats via back_requested).
+
+Rendu : banniere backdrop, poster, titre, meta, synopsis, puis la liste
+(seasons / episodes / streams) en pleine largeur dans une zone scrollable.
 
 Les appels longs (streams ~30 s mesures) tournent dans un QThread pour ne
-pas geler l'UI. Etats : empty / loading / error (+ bouton Réessayer) / vues
+pas geler l'UI. Etats : empty / loading / error (+ bouton Reessayer) / vues
 de la pile de navigation.
 """
 
@@ -17,16 +22,20 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from ..media import format_size
+from .thumbnails import CARD_SIZE, ThumbnailLoader, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
 LIST_VIEWS = ("media", "seasons", "episodes", "streams")
+BANNER_HEIGHT = 200
 
 
 class _FetchWorker(QThread):
@@ -46,9 +55,10 @@ class _FetchWorker(QThread):
             self.failed.emit(str(exc))
 
 
-class MediaDetailPanel(QWidget):
-    """Panneau detail avec pile de navigation : media / saisons / episodes / streams."""
+class MediaDetailPage(QWidget):
+    """Page detail pleine largeur avec pile de navigation : media / saisons / episodes / streams."""
 
+    back_requested = Signal()  # retour a la liste des resultats (pile interne a un seul niveau)
     play_requested = Signal(object)  # emet un TorrentResult (stream choisi)
 
     def __init__(self, client: ElementumClient) -> None:
@@ -57,49 +67,95 @@ class MediaDetailPanel(QWidget):
         self._stack: list[tuple[str, object]] = []  # (view_name, payload mis en cache)
         self._view = "empty"
         self._worker: _FetchWorker | None = None
-        self._intent: tuple[str, Callable[[], object]] | None = None  # pour Réessayer
+        self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self.streams: list[TorrentResult] = []
+        self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self.loader.loaded.connect(self._on_thumbnail)
 
-        self.setObjectName("detailsPanel")
-        self.setMinimumWidth(280)
-        self.setMaximumWidth(340)
+        self.setObjectName("detailPage")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(8)
+        layout.setContentsMargins(20, 14, 20, 14)
+        layout.setSpacing(10)
 
         header = QHBoxLayout()
-        self.back_btn = QPushButton(tr("panel.back"))
+        self.back_btn = QPushButton("\u2190 " + tr("detail.back"))
         self.back_btn.setObjectName("secondary")
         self.back_btn.clicked.connect(self.back)
         header.addWidget(self.back_btn)
-        self.title_label = QLabel("")
-        self.title_label.setObjectName("title")
-        self.title_label.setWordWrap(True)
-        header.addWidget(self.title_label, 1)
+        self.breadcrumb = QLabel("")
+        self.breadcrumb.setObjectName("title")
+        header.addWidget(self.breadcrumb, 1)
         layout.addLayout(header)
 
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        content = QWidget()
+        self.content_layout = QVBoxLayout(content)
+        self.content_layout.setContentsMargins(0, 0, 0, 0)
+        self.content_layout.setSpacing(12)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
+
+        # banniere backdrop
+        self.banner = QLabel()
+        self.banner.setFixedHeight(BANNER_HEIGHT)
+        self.banner.setObjectName("banner")
+        self.banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.content_layout.addWidget(self.banner)
+
+        # ligne poster + infos
+        info_row = QHBoxLayout()
+        info_row.setSpacing(16)
+        self.poster_label = QLabel()
+        self.poster_label.setFixedSize(CARD_SIZE)
+        info_row.addWidget(self.poster_label)
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        self.title_label = QLabel("")
+        self.title_label.setObjectName("pageTitle")
+        self.title_label.setWordWrap(True)
+        right.addWidget(self.title_label)
+        self.meta_label = QLabel("")
+        self.meta_label.setObjectName("subtitle")
+        self.meta_label.setWordWrap(True)
+        right.addWidget(self.meta_label)
+        self.overview_label = QLabel("")
+        self.overview_label.setObjectName("body")
+        self.overview_label.setWordWrap(True)
+        right.addWidget(self.overview_label)
+        right.addStretch(1)
+        info_row.addLayout(right, 1)
+        self.content_layout.addLayout(info_row)
+
+        # liste de contenu (seasons / episodes / streams)
         self.list_area = QListWidget()
+        self.list_area.setObjectName("detailList")
         self.list_area.itemClicked.connect(self._on_item_clicked)
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
-        layout.addWidget(self.list_area)
+        self.content_layout.addWidget(self.list_area, 1)
+
+        # etats loading / error
+        self.loading_label = QLabel(tr("panel.loading"))
+        self.loading_label.setObjectName("subtitle")
+        self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.content_layout.addWidget(self.loading_label)
+        self.error_label = QLabel("")
+        self.error_label.setObjectName("subtitle")
+        self.error_label.setWordWrap(True)
+        self.content_layout.addWidget(self.error_label)
+        self.retry_btn = QPushButton(tr("panel.retry"))
+        self.retry_btn.setObjectName("secondary")
+        self.retry_btn.clicked.connect(self._retry)
+        self.content_layout.addWidget(self.retry_btn)
+        self.content_layout.addStretch(1)
 
         self.placeholder = QLabel(tr("panel.empty"))
         self.placeholder.setObjectName("placeholder")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.placeholder.setWordWrap(True)
         layout.addWidget(self.placeholder)
 
-        self.error_label = QLabel("")
-        self.error_label.setObjectName("subtitle")
-        self.error_label.setWordWrap(True)
-        layout.addWidget(self.error_label)
-        self.retry_btn = QPushButton(tr("panel.retry"))
-        self.retry_btn.setObjectName("secondary")
-        self.retry_btn.clicked.connect(self._retry)
-        layout.addWidget(self.retry_btn)
-
-        layout.addStretch(1)
         self._render()
 
     @property
@@ -115,6 +171,10 @@ class MediaDetailPanel(QWidget):
         self._intent = None
         self._set_view("media")
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
+        poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
+        backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
+        self.loader.request(f"poster:{tmdb_id}", poster, result.title)
+        self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
         if result.media_type in SHOW_TYPES:
             self._start_fetch("seasons", lambda: self.client.show(tmdb_id))
         else:
@@ -131,8 +191,9 @@ class MediaDetailPanel(QWidget):
         self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "episode", int(season), int(episode)))
 
     def back(self) -> None:
-        """Depile et re-affiche la vue précédente depuis son payload en cache."""
+        """Depile la vue précédente, ou revient aux resultats si on est a la racine."""
         if len(self._stack) <= 1:
+            self.back_requested.emit()
             return
         self._stop_worker()
         self._stack.pop()
@@ -178,10 +239,21 @@ class MediaDetailPanel(QWidget):
         self._set_view("error")
 
     def _retry(self) -> None:
-        """Réessayer relance le fetch de la vue courante."""
+        """Reessayer relance le fetch de la vue courante."""
         if self._intent is not None:
             view_name, fn = self._intent
             self._start_fetch(view_name, fn)
+
+    def _on_thumbnail(self, key: str, pix) -> None:
+        if pix is None or self._view == "empty" or not self._stack:
+            return
+        if key.startswith("poster:"):
+            self.poster_label.setPixmap(pix)
+        elif key.startswith("banner:"):
+            banner = pix.scaled(self.banner.width() or 800, BANNER_HEIGHT,
+                                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                Qt.TransformationMode.SmoothTransformation)
+            self.banner.setPixmap(banner)
 
     # --- rendu ---------------------------------------------------------------
 
@@ -195,58 +267,80 @@ class MediaDetailPanel(QWidget):
         self._view = view
         self._render()
 
+    def _breadcrumb(self) -> str:
+        names = {"media": "", "seasons": tr("detail.seasons"), "episodes": tr("detail.episodes"), "streams": tr("panel.streams")}
+        parts = []
+        for name, payload in self._stack:
+            if name == "media" and isinstance(payload, TorrentResult):
+                parts.append(payload.title)
+            elif name == "episodes" and isinstance(payload, dict):
+                parts.append(str(payload.get("name") or f"Saison {payload.get('season_number')}"))
+            elif name in ("seasons", "streams"):
+                parts.append(names.get(name, name))
+        return " \u203A ".join(p for p in parts if p)
+
     def _render(self) -> None:
-        self.back_btn.setVisible(len(self._stack) > 1)
+        has_content = bool(self._stack)
         self.placeholder.setVisible(self._view == "empty")
+        self.banner.setVisible(has_content and self._view != "loading")
+        self.poster_label.setVisible(has_content and self._view not in ("loading", "error"))
+        self.title_label.setVisible(has_content and self._view not in ("loading", "error"))
+        self.meta_label.setVisible(has_content and self._view not in ("loading", "error"))
+        self.overview_label.setVisible(has_content and self._view not in ("loading", "error"))
+        self.list_area.setVisible(self._view in LIST_VIEWS)
+        self.loading_label.setVisible(self._view == "loading")
         self.error_label.setVisible(self._view == "error")
         self.retry_btn.setVisible(self._view == "error")
-        self.list_area.setVisible(self._view in LIST_VIEWS)
         self.list_area.clear()
         self.streams = []
+        self.breadcrumb.setText(self._breadcrumb() if has_content else "")
 
-        if self._view == "loading":
-            self.title_label.setText(tr("panel.loading"))
-            return
         if self._view == "error":
-            self.title_label.setText(tr("panel.error"))
             return
         if not self._stack:
-            self.title_label.setText("")
             return
 
         name, payload = self._stack[-1]
         if name == "media":
             result = payload
             self.title_label.setText(result.title)
-            meta = f"{result.media_type or '?'}"
-            year = result.extra.get("year") if isinstance(result.extra, dict) else None
-            if year:
-                meta = f"{year} · {meta}"
-            item = QListWidgetItem(meta)
-            item.setFlags(Qt.ItemFlag.NoItemFlags)
-            self.list_area.addItem(item)
+            extra = result.extra if isinstance(result.extra, dict) else {}
+            meta_parts = [str(extra.get("year") or ""), str(result.media_type or "")]
+            rating = extra.get("rating")
+            if isinstance(rating, (int, float)):
+                meta_parts.append(f"\u2605 {rating:.1f}")
+            self.meta_label.setText(" \u00B7 ".join(p for p in meta_parts if p))
+            overview = extra.get("overview")
+            self.overview_label.setText(str(overview) if overview else "")
+            self.poster_label.setPixmap(placeholder_pixmap(result.title, CARD_SIZE))
         elif name == "seasons":
             show = payload if isinstance(payload, dict) else {}
             self.title_label.setText(str(show.get("title") or ""))
+            self.meta_label.setText("")
+            self.overview_label.setText("")
             for season in show.get("seasons", []):
-                label = f"Saison {season.get('season_number')} — {season.get('name') or ''} ({season.get('episode_count', '?')} ép.)"
+                label = f"Saison {season.get('season_number')} \u2014 {season.get('name') or ''} ({season.get('episode_count', '?')} \u00E9p.)"
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, season)
                 self.list_area.addItem(item)
         elif name == "episodes":
             season = payload if isinstance(payload, dict) else {}
             self.title_label.setText(str(season.get("name") or f"Saison {season.get('season_number')}"))
+            self.meta_label.setText("")
+            self.overview_label.setText("")
             for ep in season.get("episodes", []):
-                label = f"E{int(ep.get('episode_number') or 0):02d} — {ep.get('name') or ''}"
+                label = f"E{int(ep.get('episode_number') or 0):02d} \u2014 {ep.get('name') or ''}"
                 item = QListWidgetItem(label)
                 item.setData(Qt.ItemDataRole.UserRole, ep)
                 self.list_area.addItem(item)
         elif name == "streams":
             self.streams = list(payload or [])
             self.title_label.setText(tr("panel.streams"))
+            self.meta_label.setText("")
+            self.overview_label.setText("")
             for stream in self.streams:
                 size = format_size(stream.size) if stream.size else "-"
-                item = QListWidgetItem(f"{stream.title} [{stream.quality or '?'}] {size} · {stream.seeders} seeders")
+                item = QListWidgetItem(f"{stream.title} [{stream.quality or '?'}] {size} \u00B7 {stream.seeders} seeders")
                 item.setData(Qt.ItemDataRole.UserRole, stream)
                 self.list_area.addItem(item)
 

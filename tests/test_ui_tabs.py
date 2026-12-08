@@ -1,4 +1,4 @@
-"""Tests offscreen du panneau de detail partage MediaDetailPanel (navigation interne)."""
+"""Tests offscreen de la page detail plein ecran MediaDetailPage et des onglets Recherche/Catalogue."""
 
 import os
 import time
@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from pitare.daemon.client import ElementumClient, TorrentResult
-from pitare.ui.media_detail_panel import MediaDetailPanel
+from pitare.ui.media_detail_page import MediaDetailPage
 
 
 @pytest.fixture(scope="module")
@@ -47,12 +47,12 @@ class FakeSession:
         return Resp()
 
 
-def wait_view(panel, expected, timeout=5.0):
+def wait_view(page, expected, timeout=5.0):
     """Pompe la boucle d'evenements jusqu'a la vue attendue (deadline ~5 s)."""
     deadline = time.monotonic() + timeout
-    while panel.view != expected and time.monotonic() < deadline:
+    while page.view != expected and time.monotonic() < deadline:
         QTest.qWait(50)
-    return panel.view == expected
+    return page.view == expected
 
 
 def matrix_streams_route():
@@ -67,17 +67,17 @@ def matrix_streams_route():
     }])
 
 
-def test_panel_navigates_movie_to_streams(app):
+def test_page_navigates_movie_to_streams(app):
     client = ElementumClient(session=FakeSession([matrix_streams_route()]))
-    panel = MediaDetailPanel(client)
+    page = MediaDetailPage(client)
     media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
-    panel.show_media(media)
-    assert wait_view(panel, "streams")
-    assert len(panel.streams) == 1
-    assert panel.streams[0].title.startswith("The.Matrix")
+    page.show_media(media)
+    assert wait_view(page, "streams")
+    assert len(page.streams) == 1
+    assert page.streams[0].title.startswith("The.Matrix")
 
 
-def test_panel_navigates_show_seasons_episodes_streams(app):
+def test_page_navigates_show_seasons_episodes_streams(app):
     routes = [
         ("/api/shows/1399", {
             "type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
@@ -95,48 +95,83 @@ def test_panel_navigates_show_seasons_episodes_streams(app):
             "info_hash": "b" * 40,
         }]),
     ]
+
     client = ElementumClient(session=FakeSession(routes))
-    panel = MediaDetailPanel(client)
+    page = MediaDetailPage(client)
     media = TorrentResult(title="Game of Thrones", uri="", media_type="show", extra={"tmdb_id": 1399})
-    panel.show_media(media)
-    assert wait_view(panel, "seasons")
-    panel.open_season(1)
-    assert wait_view(panel, "episodes")
-    panel.open_episode(1, 1)
-    assert wait_view(panel, "streams")
-    assert len(panel.streams) == 1
-    assert panel.streams[0].title.startswith("GoT.S01E01")
+    page.show_media(media)
+    assert wait_view(page, "seasons")
+    page.open_season(1)
+    assert wait_view(page, "episodes")
+    page.open_episode(1, 1)
+    assert wait_view(page, "streams")
+    assert len(page.streams) == 1
+    assert page.streams[0].title.startswith("GoT.S01E01")
 
 
-def test_panel_back_button_returns_to_media(app):
+def test_page_back_at_root_emits_back_requested(app):
     client = ElementumClient(session=FakeSession([matrix_streams_route()]))
-    panel = MediaDetailPanel(client)
+    page = MediaDetailPage(client)
     media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
-    panel.show_media(media)
-    assert wait_view(panel, "streams")
-    panel.back()
-    assert panel.view == "media"
+    page.show_media(media)
+    assert wait_view(page, "streams")
+    fired = []
+    page.back_requested.connect(lambda: fired.append(True))
+    page.back()  # pile interne : streams -> media
+    assert page.view == "media"
+    page.back()  # racine -> signal vers la liste
+    assert fired == [True]
 
 
-def test_search_tab_search_then_media_opens_panel(app):
+def test_page_back_button_depiles_internal_stack(app):
+    routes = [
+        ("/api/shows/1399", {
+            "type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
+            "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 10}],
+        }),
+        ("/api/shows/1399/seasons/1", {
+            "season_number": 1, "name": "Season 1",
+            "episodes": [{"tmdb_id": 62085, "season_number": 1, "episode_number": 1, "name": "Winter Is Coming"}],
+        }),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    page = MediaDetailPage(client)
+    media = TorrentResult(title="Game of Thrones", uri="", media_type="show", extra={"tmdb_id": 1399})
+    page.show_media(media)
+    assert wait_view(page, "seasons")
+    page.open_season(1)
+    assert wait_view(page, "episodes")
+    page.back()
+    assert page.view == "seasons"
+
+
+def test_search_tab_search_then_card_opens_detail_page(app):
     from pitare.ui.search_tab import SearchTab
 
     routes = [
         ("/api/search", {"items": [
-            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7,
+             "poster": "https://image.tmdb.org/t/p/w342/abc.jpg"},
         ]}),
         matrix_streams_route(),
     ]
+
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
     tab.type_filter.setCurrentText("film")
     tab.search_input.setText("matrix")
     tab._on_search()
     assert len(tab.results) == 1
-    assert tab.table.rowCount() == 1
-    tab._on_cell_changed(0)
-    assert wait_view(tab.panel, "streams")
-    assert len(tab.panel.streams) == 1
+    assert tab.grid.count() == 1  # grille de cartes, plus de table
+    assert tab.stack.currentIndex() == 0
+    tab.grid.setCurrentRow(0)
+    tab._on_open()
+    assert tab.stack.currentIndex() == 1  # page detail plein ecran
+    assert wait_view(tab.detail, "streams")
+    assert len(tab.detail.streams) == 1
+    tab.detail.back()
+    tab.detail.back()
+    assert tab.stack.currentIndex() == 0  # retour aux resultats
 
 
 def test_catalogue_lists_grid_and_drill_down(app):
@@ -160,14 +195,18 @@ def test_catalogue_lists_grid_and_drill_down(app):
             "resolution": "1080p", "info_hash": "b" * 40,
         }]),
     ]
+
     client = ElementumClient(session=FakeSession(routes))
     tab = CatalogueWidget(client)
     assert len(tab.all_results) == 1
     assert tab.grid.count() == 1
-    tab._on_open() if tab.grid.currentItem() else None
     tab.grid.setCurrentRow(0)
     tab._on_open()
-    assert wait_view(tab.panel, "streams")  # film -> streams directement
+    assert tab.stack.currentIndex() == 1
+    assert wait_view(tab.detail, "streams")  # film -> streams directement
+    tab.detail.back()
+    tab.detail.back()
+    assert tab.stack.currentIndex() == 0
     # maintenant une serie : on recharge la liste shows
     routes.insert(0, ("/api/shows/lists/popular", {"items": [
         {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011},
@@ -176,12 +215,12 @@ def test_catalogue_lists_grid_and_drill_down(app):
     assert tab.grid.count() == 1
     tab.grid.setCurrentRow(0)
     tab._on_open()
-    assert wait_view(tab.panel, "seasons")
-    tab.panel.open_season(1)
-    assert wait_view(tab.panel, "episodes")
-    tab.panel.open_episode(1, 1)
-    assert wait_view(tab.panel, "streams")
-    assert len(tab.panel.streams) == 1
+    assert wait_view(tab.detail, "seasons")
+    tab.detail.open_season(1)
+    assert wait_view(tab.detail, "episodes")
+    tab.detail.open_episode(1, 1)
+    assert wait_view(tab.detail, "streams")
+    assert len(tab.detail.streams) == 1
 
 
 def test_main_window_builds_with_tabs(app):

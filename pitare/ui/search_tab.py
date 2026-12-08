@@ -1,48 +1,57 @@
-"""Onglet Recherche : recherche TMDB -> table de medias (gauche) + MediaDetailPanel (droite).
+"""Onglet Recherche : recherche TMDB -> grille de cartes (posters) -> page detail plein ecran.
 
-Au clic sur un media, le panneau de droite navigue : film -> streams,
-serie -> saisons -> episodes -> streams. La lecture part du panneau
-(signal play_requested) et est geree par la fenetre principale.
+Un QStackedWidget bascule entre la page resultats (grille de cartes avec
+vignettes TMDB chargees en async) et la page detail MediaDetailPage :
+film -> streams, serie -> saisons -> episodes -> streams. La lecture part
+de la page detail (signal play_requested) et est geree par la fenetre
+principale.
 """
 
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QPushButton,
-    QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
-from ..media import format_size
-from .media_detail_panel import MediaDetailPanel
-from .thumbnails import placeholder_pixmap
-
-HEADERS = ["", "Titre", "Type", "Année", "Note"]
+from .media_detail_page import MediaDetailPage
+from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 
 class SearchTab(QWidget):
-    play_requested = Signal(object)  # TorrentResult (stream) emis par le panneau
+    play_requested = Signal(object)  # TorrentResult (stream) emis par la page detail
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
         self.client = client
         self.results: list[TorrentResult] = []
+        self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self.loader.loaded.connect(self._on_thumbnail)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(8)
+
+        self.stack = QStackedWidget()
+        layout.addWidget(self.stack, 1)
+
+        # --- page resultats -------------------------------------------------
+        results_page = QWidget()
+        rlayout = QVBoxLayout(results_page)
+        rlayout.setContentsMargins(0, 0, 0, 0)
+        rlayout.setSpacing(8)
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
@@ -61,35 +70,17 @@ class SearchTab(QWidget):
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
-        layout.addLayout(bar)
+        rlayout.addLayout(bar)
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        layout.addWidget(splitter, 1)
-
-        left = QWidget()
-        llayout = QVBoxLayout(left)
-        llayout.setContentsMargins(0, 0, 0, 0)
-        llayout.setSpacing(8)
-        self.table = QTableWidget(0, len(HEADERS))
-        self.table.setHorizontalHeaderLabels(HEADERS)
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.setAlternatingRowColors(True)
-        self.table.verticalHeader().setVisible(False)
-        self.table.verticalHeader().setDefaultSectionSize(44)
-        header = self.table.horizontalHeader()
-        header.setStretchLastSection(False)
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.table.setColumnWidth(0, 56)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Interactive)
-        self.table.setColumnWidth(1, 320)
-        for c in (2, 3, 4):
-            header.setSectionResizeMode(c, QHeaderView.ResizeMode.Fixed)
-            self.table.setColumnWidth(c, 80)
-        self.table.currentCellChanged.connect(self._on_cell_changed)
-        self.table.doubleClicked.connect(self._on_cell_changed)
-        llayout.addWidget(self.table, 1)
+        self.grid = QListWidget()
+        self.grid.setObjectName("cardGrid")
+        self.grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.grid.setIconSize(CARD_SIZE)
+        self.grid.setSpacing(16)
+        self.grid.setWordWrap(True)
+        self.grid.clicked.connect(self._on_open)
+        rlayout.addWidget(self.grid, 1)
 
         empty_box = QWidget()
         empty_box.setObjectName("emptyBox")
@@ -108,18 +99,23 @@ class SearchTab(QWidget):
         hint.setObjectName("emptyHint")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         elayout.addWidget(hint)
-        llayout.addWidget(empty_box, 1)
+        rlayout.addWidget(empty_box, 1)
         self.empty_box = empty_box
-        self.table.setVisible(False)
-        splitter.addWidget(left)
+        self.grid.setVisible(False)
 
-        self.panel = MediaDetailPanel(client)
-        self.panel.play_requested.connect(self.play_requested)
-        splitter.addWidget(self.panel)
-        splitter.setStretchFactor(0, 1)
+        self.stack.addWidget(results_page)
+
+        # --- page detail ------------------------------------------------------
+        self.detail = MediaDetailPage(client)
+        self.detail.back_requested.connect(self.show_results)
+        self.detail.play_requested.connect(self.play_requested)
+        self.stack.addWidget(self.detail)
 
     def focus_search(self) -> None:
         self.search_input.setFocus()
+
+    def show_results(self) -> None:
+        self.stack.setCurrentIndex(0)
 
     def _on_search(self) -> None:
         query = self.search_input.text().strip()
@@ -129,7 +125,7 @@ class SearchTab(QWidget):
         self.status_text = tr("search.running")
         self.empty_label.setText(self.status_text)
         self.empty_box.setVisible(True)
-        self.table.setVisible(False)
+        self.grid.setVisible(False)
         try:
             self.results = self.client.search(
                 query, None if media_type == "Tous les types" else media_type
@@ -142,26 +138,41 @@ class SearchTab(QWidget):
         self._render()
 
     def _render(self) -> None:
-        self.table.setRowCount(0)
+        self.grid.clear()
         for r in self.results:
-            row = self.table.rowCount()
-            self.table.insertRow(row)
-            thumb = QTableWidgetItem()
-            thumb.setIcon(QIcon(placeholder_pixmap(r.title, QSize(56, 32))))
-            self.table.setItem(row, 0, thumb)
-            self.table.setItem(row, 1, QTableWidgetItem(r.title))
-            self.table.setItem(row, 2, QTableWidgetItem(r.media_type or "-"))
+            item = QListWidgetItem()
+            item.setSizeHint(CARD_SIZE + QSize(4, 4))
+            item.setData(Qt.ItemDataRole.UserRole, r)
+            item.setToolTip(r.title)
+            self.grid.addItem(item)
             year = r.extra.get("year") if isinstance(r.extra, dict) else None
-            self.table.setItem(row, 3, QTableWidgetItem(str(year) if year else "-"))
-            rating = r.extra.get("rating") if isinstance(r.extra, dict) else None
-            self.table.setItem(row, 4, QTableWidgetItem(f"{rating:.1f}" if isinstance(rating, (int, float)) else "-"))
+            chip = str(year) if year else (r.media_type or "")
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip))
+            url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
+            self.loader.request(r.title, url, r.title)
         has = bool(self.results)
-        self.table.setVisible(has)
+        self.grid.setVisible(has)
         self.empty_box.setVisible(not has)
         if not has:
             self.empty_label.setText(tr("search.empty_results"))
         self.count_label.setText(tr("search.count").format(n=len(self.results)))
 
-    def _on_cell_changed(self, row: int, *_args) -> None:
-        if 0 <= row < len(self.results):
-            self.panel.show_media(self.results[row])
+    def _on_thumbnail(self, key: str, pix) -> None:
+        if pix is None:
+            return
+        for i in range(self.grid.count()):
+            item = self.grid.item(i)
+            result = item.data(Qt.ItemDataRole.UserRole)
+            if isinstance(result, TorrentResult) and result.title == key:
+                year = result.extra.get("year") if isinstance(result.extra, dict) else None
+                chip = str(year) if year else (result.media_type or "")
+                item.setIcon(compose_card(pix, result.title, chip))
+
+    def _on_open(self) -> None:
+        item = self.grid.currentItem()
+        if item is None:
+            return
+        result = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(result, TorrentResult):
+            self.detail.show_media(result)
+            self.stack.setCurrentIndex(1)
