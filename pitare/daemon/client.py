@@ -399,11 +399,15 @@ class ElementumClient:
         file_index: int | None = None,
         wait_seconds: float = 180.0,
         info_hash: str = "",
+        progress_cb=None,
     ) -> dict:
         """POST /api/playback puis poll GET /api/playback/{id} jusqu'a ready (stream_url dispo).
 
         Retourne la session. Si state == 'choosing_file' et aucun file_index fourni,
         la session est retournee telle quelle (files dedans) pour choix par le client.
+
+        `progress_cb(session_dict)` est appele a chaque poll avec l'etat courant
+        (buffer_progress, download_rate, peers, seeds) pour alimenter un indicateur.
 
         Sans tmdb_id (torrent brut, recherche providers), un id bidon xxhash64(uri)
         est envoye : /api/playback exige tmdb_id >= 1 (sert de cle de cache, comme
@@ -429,9 +433,19 @@ class ElementumClient:
         sid = session.get("id")
         if session.get("state") == "ready" and session.get("stream_url"):
             return session
+        if progress_cb is not None:
+            try:
+                progress_cb(session)
+            except Exception:
+                pass
         deadline = time.monotonic() + wait_seconds
         while time.monotonic() < deadline:
             session = self._get(f"api/playback/{sid}")
+            if progress_cb is not None:
+                try:
+                    progress_cb(session)
+                except Exception:
+                    pass
             state = session.get("state")
             if state == "choosing_file" and file_index is None:
                 return session

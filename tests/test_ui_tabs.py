@@ -586,3 +586,40 @@ def test_play_failure_falls_back_to_next_stream(app):
     QTest.qWait(50)
     assert window.current is s2  # le stream suivant a été lu
     window._on_stop()
+
+
+def test_play_overlay_shows_live_stats(app):
+    """L'overlay de lancement affiche buffer %, vitesse, peers, seeds en live."""
+    from pitare.config import load_settings
+    from pitare.player import Player
+    from pitare.ui.main_window import MainWindow
+
+    client = ElementumClient(session=FakeSession([
+        ("/api/system/info", {"version": "stub"}),
+        ("/api/search", {"items": []}),
+        ("/api/movies/lists/popular", {"items": []}),
+    ]))
+
+    def fake_play(uri, *a, **k):
+        cb = k.get("progress_cb")
+        if cb:
+            cb({"state": "buffering", "buffer_progress": 42.0, "download_rate": 3_145_728,
+                "peers": 12, "seeds": 54})
+        return {"id": "s1", "state": "ready", "stream_url": "http://127.0.0.1:65220/api/stream/s1/0"}
+
+    client.play = fake_play
+    window = MainWindow(load_settings(), client, Player("mpv"))
+    window.player.play = lambda *a, **k: None
+    s = TorrentResult(title="Mon Film", uri="magnet:?xt=urn:btih:" + "b" * 40, extra={"tmdb_id": 1})
+    window._play(s)
+    assert window.busy_overlay.isVisibleTo(window)
+    deadline = time.monotonic() + 5
+    while window._play_worker is not None and time.monotonic() < deadline:
+        w = window._play_worker
+        if w.isRunning():
+            w.wait(100)
+        QTest.qWait(20)
+    QTest.qWait(50)
+    txt = window.busy_overlay.text()
+    assert "42%" in txt and "Mo/s" in txt and "12 peers" in txt and "54 seeds" in txt, txt
+    window._on_stop()

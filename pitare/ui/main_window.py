@@ -23,7 +23,7 @@ from ..config import Settings, default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import set_language, tr
 from ..library import Library
-from ..media import video_files
+from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle
 from .catalogue import CatalogueWidget
@@ -41,14 +41,15 @@ class _PlayWorker(QThread):
 
     done = Signal(dict, str)  # session, sub_path
     failed = Signal(str)
+    progress = Signal(dict)  # etat intermediaire de la session (buffer_progress, download_rate...)
 
     def __init__(self, fn) -> None:
         super().__init__()
-        self._fn = fn
+        self._fn = fn  # fn(progress_cb) -> (session, sub_path)
 
     def run(self) -> None:
         try:
-            session, sub_path = self._fn()
+            session, sub_path = self._fn(progress_cb=lambda s: self.progress.emit(s))
             self.done.emit(session, sub_path)
         except DaemonError as exc:
             self.failed.emit(str(exc))
@@ -290,9 +291,10 @@ class MainWindow(QMainWindow):
         episode = result.extra.get("episode")
         info_hash = str(result.extra.get("info_hash") or "")
 
-        def fn():
+        def fn(progress_cb=lambda s: None):
             session = self.client.play(result.uri, tmdb_id, kind, season, episode,
-                                       file_index=file_index, info_hash=info_hash)
+                                       file_index=file_index, info_hash=info_hash,
+                                       progress_cb=progress_cb)
             sub_path = None
             try:
                 sub_path = download_subtitle(
@@ -309,8 +311,21 @@ class MainWindow(QMainWindow):
         worker = _PlayWorker(fn)
         worker.done.connect(lambda s, sub: self._on_play_done(result, s, sub, start_percent, file_index))
         worker.failed.connect(self._on_play_failed)
+        worker.progress.connect(lambda s: self._on_play_progress(result, s))
         self._play_worker = worker
         worker.start()
+
+    def _on_play_progress(self, result: TorrentResult, session: dict) -> None:
+        """Met a jour l'overlay de chargement avec les stats live du buffering."""
+        if self._play_worker is None:
+            return  # handshake termine, on ignore les evenements tardifs
+        percent = float(session.get("buffer_progress") or 0)
+        rate = int(session.get("download_rate") or 0)
+        peers = int(session.get("peers") or 0)
+        seeds = int(session.get("seeds") or 0)
+        rate_txt = f"{format_size(rate)}/s" if rate else "-"
+        self._show_busy(tr("play.loading.stats").format(
+            title=result.title, percent=percent, rate=rate_txt, peers=peers, seeds=seeds))
 
     def _on_play_done(self, result: TorrentResult, session: dict, sub_path, start_percent: float | None, file_index: int | None) -> None:
         self._play_worker = None
