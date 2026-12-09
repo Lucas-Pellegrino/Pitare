@@ -20,6 +20,7 @@ VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml',
 pip install pyinstaller PySide6 requests subliminal
 pyinstaller --onefile --name pitare \
     --add-data "pitare/providers/legal_providers.json:pitare/providers" \
+    --add-data "pitare/providers/blocked_providers.json:pitare/providers" \
     --add-data "pitare/daemon/elementum_default_settings.json:pitare/daemon" \
     --hidden-import PySide6.QtCore --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtGui \
     main.py

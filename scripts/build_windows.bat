@@ -39,6 +39,7 @@ if exist build\mpv.exe (
   if exist build\mpv\mpv.exe (
     pyinstaller --onefile --windowed --name pitare ^
       --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+      --add-data "pitare\providers\blocked_providers.json;pitare\providers" ^
       --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
       --add-binary "build\bin\elementum.exe;." ^
       --add-data "build\mpv;." ^
@@ -46,6 +47,7 @@ if exist build\mpv.exe (
   ) else (
     pyinstaller --onefile --windowed --name pitare ^
       --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+      --add-data "pitare\providers\blocked_providers.json;pitare\providers" ^
       --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
       --add-binary "build\bin\elementum.exe;." ^
       --add-binary "build\mpv.exe;." ^
@@ -54,6 +56,7 @@ if exist build\mpv.exe (
 ) else (
   pyinstaller --onefile --windowed --name pitare ^
     --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
+    --add-data "pitare\providers\blocked_providers.json;pitare\providers" ^
     --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
     --add-binary "build\bin\elementum.exe;." ^
     main.py
