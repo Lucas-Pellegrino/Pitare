@@ -37,18 +37,34 @@ def test_text_contrast_aa_dark():
     t = DARK_TOKENS
     assert contrast(t["text"], t["bg"]) >= 7.0
     assert contrast(t["muted"], t["bg"]) >= 4.5
-    assert contrast(t["faint"], t["bg"]) >= 3.0
+    assert contrast(t["faint"], t["bg"]) >= 4.5  # AA renforcé (était 3.0)
     assert contrast(t["text"], t["surface"]) >= 7.0
     assert contrast(t["muted"], t["surface"]) >= 4.5
-    assert contrast("#ffffff", t["accent"]) >= 3.0
+    assert contrast("#ffffff", t["accent"]) >= 4.5  # bouton primaire AA
+    assert contrast(t["accent_text"], t["bg"]) >= 4.5  # texte accent sur fond sombre
     assert contrast(t["text"], t["accent_soft"]) >= 4.5
+    assert contrast(t["ok"], t["bg"]) >= 3.0  # indicateurs non-texte : 3:1 suffit
+    assert contrast(t["danger"], t["bg"]) >= 3.0
 
 
 def test_text_contrast_aa_light():
     t = LIGHT_TOKENS
     assert contrast(t["text"], t["bg"]) >= 7.0
     assert contrast(t["muted"], t["bg"]) >= 4.5
-    assert contrast("#ffffff", t["accent"]) >= 3.0
+    assert contrast(t["faint"], t["bg"]) >= 4.5
+    assert contrast(t["text"], t["surface"]) >= 7.0
+    assert contrast("#ffffff", t["accent"]) >= 4.5
+    assert contrast(t["accent_text"], t["bg"]) >= 4.5
+    assert contrast(t["danger"], t["surface"]) >= 4.5
+    assert contrast(t["ok"], t["surface"]) >= 3.0
+
+
+def test_tokens_custom_accent_derives_soft_hover_text():
+    t = tokens("dark", "#FF8800")
+    assert t["accent"] == "#FF8800"
+    assert t["accent_soft"].startswith("rgba(")
+    assert t["accent_hover"] != t["accent"]
+    assert t["accent_text"] != t["accent"]  # éclairci en dark pour rester lisible
 
 
 def test_qss_defines_all_states():
@@ -69,7 +85,7 @@ def test_list_items_are_readable():
     assert "QListWidget::item" in qss
     block = qss.split("QListWidget::item {")[1].split("}")[0]
     assert "padding: 12px 12px" in block
-    assert "color: #f2f4f8" in block
+    assert f"color: {tokens('dark')['text']}" in block
 
 
 def test_table_rows_tall_enough():
