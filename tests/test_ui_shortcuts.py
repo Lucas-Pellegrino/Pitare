@@ -1,0 +1,108 @@
+"""Tests offscreen des raccourcis clavier globaux de MainWindow (Ctrl+F, Echap, Espace)."""
+
+import os
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from pitare.config import Settings
+from pitare.ui.main_window import MainWindow
+
+
+@pytest.fixture(scope="module")
+def app():
+    """Une seule QApplication pour tout le module (Qt offscreen)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+class FakeClient:
+    base_url = "http://127.0.0.1:65220"
+
+    def ping(self):
+        return False
+
+    def list(self, kind, list_name):
+        return []
+
+
+class FakePlayer:
+    def __init__(self):
+        self.paused = False
+        self.stopped = False
+        self.pause_calls = 0
+
+    def play(self, *a, **k):
+        pass
+
+    def stop(self):
+        self.stopped = True
+
+    def pause(self, p):
+        self.paused = p
+        self.pause_calls += 1
+
+    def get_property(self, name):
+        if name == "pause":
+            return self.paused
+        return 0
+
+    def set_volume(self, v):
+        pass
+
+    def seek(self, p):
+        pass
+
+
+@pytest.fixture
+def window(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.main_window.default_config_dir", lambda: tmp_path)
+    w = MainWindow(Settings(), FakeClient(), FakePlayer())
+    w.show()
+    w.activateWindow()
+    QTest.qWait(50)
+    yield w
+    w._status_timer.stop()
+    w._daemon_timer.stop()
+    w.close()
+    w.deleteLater()
+
+
+def test_ctrl_f_focus_search(app, window):
+    QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
+    QTest.qWait(50)
+    assert QApplication.focusWidget() is window.search_tab.search_input
+
+
+def test_space_toggles_pause_when_mini_visible(app, window):
+    window.mini.show_track("t")
+    assert window.mini.isVisible()
+    window.setFocus()  # focus hors champ de saisie
+    window._on_space()
+    assert window.player.pause_calls == 1
+
+
+def test_space_ignored_while_typing_in_search(app, window):
+    window.global_search.setFocus()
+    window._on_space()
+    assert window.player.pause_calls == 0
+
+
+def test_escape_cancels_busy_overlay_without_stopping(app, window):
+    window._play_worker = object()  # sentinelle : handshake en cours
+    window._show_busy("chargement")
+    assert window.busy_overlay.isVisible()
+    window._on_escape()
+    assert not window.busy_overlay.isVisible()
+    assert window._play_worker is None
+    assert not window.player.stopped
+
+
+def test_escape_stops_playback_when_idle(app, window):
+    window._on_escape()
+    assert window.player.stopped

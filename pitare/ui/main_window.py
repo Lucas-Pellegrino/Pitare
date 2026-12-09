@@ -8,13 +8,18 @@ from PySide6.QtCore import Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMainWindow,
     QMessageBox,
+    QPlainTextEdit,
+    QSpinBox,
     QSplitter,
     QStackedWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -177,7 +182,29 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
         QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(2))
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(3))
-        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_stop)
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_escape)
+        QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
+
+    def _on_escape(self) -> None:
+        """Echap : annule le chargement en cours, sinon arrete la lecture.
+
+        Les dialogues modaux gerent Echap nativement (reject) : on ne s'en mele pas.
+        """
+        if QApplication.activeModalWidget() is not None:
+            return
+        if self.busy_overlay.isVisible() and self._play_worker is not None:
+            self._play_worker = None  # les evenements tardifs du worker seront ignores
+            self._hide_busy()
+            return
+        self._on_stop()
+
+    def _on_space(self) -> None:
+        """Espace : play/pause quand le mini-lecteur est visible (hors saisie texte)."""
+        focus = QApplication.focusWidget()
+        if isinstance(focus, (QLineEdit, QComboBox, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox)):
+            return
+        if self.mini.isVisible():
+            self._toggle_pause()
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
