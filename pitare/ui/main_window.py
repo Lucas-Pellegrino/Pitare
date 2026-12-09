@@ -180,6 +180,11 @@ class MainWindow(QMainWindow):
         self.busy_overlay.setVisible(False)
         self._layout_busy()
 
+        # pile de toasts (notifications non modales) en haut a droite
+        from .toasts import ToastStack
+
+        self.toasts = ToastStack(central)
+
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_tab.focus_search)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
         QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(2))
@@ -211,6 +216,10 @@ class MainWindow(QMainWindow):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._layout_busy()
+        self.toasts.resize_to_parent()
+
+    def notify(self, message: str, kind: str = "info") -> None:
+        self.toasts.push(message, kind)
 
     def _layout_busy(self) -> None:
         central = self.centralWidget()
@@ -291,9 +300,11 @@ class MainWindow(QMainWindow):
             # le torrent est mort (pas de buffering) : on essaie le stream suivant
             nxt = self._fallbacks.pop(0)
             self.statusBar().showMessage(f"Flux indisponible, essai du suivant : {nxt.title}")
+            self.notify(tr("toast.fallback"), "info")
             self._play(nxt, fallbacks=self._fallbacks, ask_sub=False)  # pas de dialogue a chaque repli
             return
         self._hide_busy()
+        self.notify(tr("toast.play_failed").format(message=message), "error")
         QMessageBox.warning(self, "Flux indisponible", message)
 
     def _enqueue(self, result: TorrentResult) -> None:
@@ -419,6 +430,7 @@ class MainWindow(QMainWindow):
         self.mini.show_track(result.title)
         self.mini.set_playing(True)
         self.statusBar().showMessage(f"Lecture : {result.title}")
+        self.notify(tr("toast.play_started").format(title=result.title), "success")
         self._status_timer.start()
 
     def _poll_status(self) -> None:
