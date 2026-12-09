@@ -319,15 +319,18 @@ class ElementumClient:
                 items += [i for i in page if isinstance(i, dict)]
         return [self._media_to_result(i) for i in items]
 
-    def search_torrents(self, query: str, progress_cb=None) -> list[TorrentResult]:
+    def search_torrents(self, query: str, progress_cb=None, streams_cb=None) -> list[TorrentResult]:
         """Recherche brute (texte libre) sur les providers de torrents du daemon.
 
         Endpoint ajoute par le patch Pitare (patches/elementum/) :
         GET /api/search/torrents?query=...
 
-        Daemon patche : reponse NDJSON streamee — lignes {"type":"progress",
-        "done", "total", "waiting"} suivies de {"type":"results","streams":[...]} ;
-        progress_cb(done, total, waiting) est appele a chaque etape.
+        Daemon patche : reponse NDJSON streamee — events {"type":"progress",
+        "done", "total", "waiting"}, puis un event {"type":"streams","streams":[...]}
+        PARTIEL par provider des qu'il repond, puis l'event final
+        {"type":"results","streams":[...]} avec tous les streams.
+        progress_cb(done, total, waiting) et streams_cb(streams_partiels) sont
+        appeles a chaque event (streams_cb recoit des TorrentResult).
         Daemon non patche (reponse JSON classique) : repli sans progression.
         """
         try:
@@ -353,6 +356,9 @@ class ElementumClient:
                     continue
                 if evt.get("type") == "progress" and progress_cb is not None:
                     progress_cb(int(evt.get("done") or 0), int(evt.get("total") or 1), list(evt.get("waiting") or []))
+                elif evt.get("type") == "streams" and streams_cb is not None:
+                    partial = [self._stream_to_result(s, 0, "torrent") for s in evt.get("streams") or [] if isinstance(s, dict)]
+                    streams_cb(partial)
                 elif evt.get("type") == "results":
                     items = evt.get("streams") or []
             return _dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
@@ -414,6 +420,49 @@ class ElementumClient:
         elif kind == "movie" and title:
             results = _sort_movie_streams(results, title)
         return results
+
+    def streams_progressive(
+        self,
+        tmdb_id: int,
+        media_type: str = "movie",
+        season: int | None = None,
+        episode: int | None = None,
+        title: str = "",
+        progress_cb=None,
+        streams_cb=None,
+    ) -> list[TorrentResult]:
+        """Streams d'un media via la recherche brute NDJSON (patch daemon) : les
+        resultats arrivent provider par provider, dedupliques et tries a chaque
+        event, et sont pousses via streams_cb(liste_courante). Retourne la liste
+        finale. Query construite depuis le titre : film -> titre, episode ->
+        'titre SxxEyy'."""
+        if media_type in ("show", "serie", "tv", "episode") or (season is not None and episode is not None):
+            if season is None or episode is None:
+                raise DaemonError("saison et episode requis pour les series")
+            query = f"{title} S{int(season):02d}E{int(episode):02d}".strip()
+            kind = "episode"
+        else:
+            query = title
+            kind = "movie"
+        if not query:
+            return []
+        seen: list = []
+
+        def _sort(current: list) -> list:
+            current = _dedup_streams(current)
+            if kind == "episode":
+                return _sort_episode_streams(current, int(season), int(episode), title)
+            if title:
+                return _sort_movie_streams(current, title)
+            return current
+
+        def on_partial(partial: list) -> None:
+            seen.extend(partial)
+            if streams_cb is not None:
+                streams_cb(_sort(list(seen)))
+
+        results = self.search_torrents(query, progress_cb=progress_cb, streams_cb=on_partial if streams_cb else None)
+        return _sort(results)
 
     def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:
         """URI prete pour POST /api/playback : magnet avec un btih valide exigé.

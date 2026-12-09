@@ -24,6 +24,23 @@ fonctionne sans Kodi). Cache sous `xxhash(query)`, partagé avec la route Kodi `
 (`if xbmcHost == nil { return }` dans `api/search.go`), inutilisable headless.
 La mécanique interne (`providers.Search` → Burst) marche sans Kodi.
 
+**Évolution 2026-12-09 :** le handler streame aussi les **résultats partiels** —
+un event NDJSON `{"type":"streams","streams":[...]}` par provider dès qu'il répond,
+avant l'event final `{"type":"results",...}`. Le client affiche ainsi les streams
+au fur et à mesure au lieu d'attendre tous les providers.
+
+## 0002-burst-partial-results.patch
+
+**Quoi :** ajoute un 4e paramètre `onResults func(new []Result)` à
+`burst.Search` (`providers/burst/search.go`), appelé avec les résultats frais de
+chaque provider dès qu'il répond (hors mutex, `results` est local au goroutine).
+Le seul autre appel upstream, `providers/builtin.go`, passe `nil` (comportement
+inchangé). Utilisé par le handler `SearchTorrents` du patch 0001.
+
+**Fichiers touchés :**
+- `providers/burst/search.go` : signature + appel `onResults` dans la goroutine provider
+- `providers/builtin.go` : appel existant complété avec `nil`
+
 ## Suivre les mises à jour upstream (procédure)
 
 ```bash

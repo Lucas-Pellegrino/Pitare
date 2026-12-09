@@ -1,9 +1,9 @@
 diff --git a/api/json/search_torrents.go b/api/json/search_torrents.go
 new file mode 100644
-index 0000000..5cc9d22
+index 0000000..15265d4
 --- /dev/null
 +++ b/api/json/search_torrents.go
-@@ -0,0 +1,83 @@
+@@ -0,0 +1,95 @@
 +package jsonapi
 +
 +import (
@@ -27,7 +27,8 @@ index 0000000..5cc9d22
 +// et streame la progression en NDJSON :
 +//
 +//	{"type":"progress","done":2,"total":8,"waiting":["YTS","1337x"]}
-+//	{"type":"results","streams":[...]}
++//	{"type":"streams","streams":[...]}   (partiel, un par provider repondu)
++	{"type":"results","streams":[...]}   (final, tous providers)
 +//
 +// Le client peut aussi parler a un daemon non patche : reponse JSON classique (liste).
 +// Mise en cache sous la cle xxhash(query), comme la route Kodi /search.
@@ -70,6 +71,17 @@ index 0000000..5cc9d22
 +	defer cancel()
 +	results := burst.Search(ctx, providers.ProvidersDir(), q, func(done, total int, waiting []string) {
 +		writeLine(map[string]any{"type": "progress", "done": done, "total": total, "waiting": waiting})
++	}, func(new []burst.Result) {
++		// Pitare patch: resultats partiels au fur et a mesure (un event "streams" par provider)
++		tf := make([]*bittorrent.TorrentFile, 0)
++		if b, err := json.Marshal(new); err == nil {
++			if err := json.Unmarshal(b, &tf); err == nil {
++				for _, t := range tf {
++					t.Icon = config.KodiPath(t.Icon)
++				}
++				writeLine(map[string]any{"type": "streams", "streams": toStreams(tf)})
++			}
++		}
 +	})
 +
 +	// Conversion identique a builtinSearcher.search : JSON Burst -> TorrentFile.

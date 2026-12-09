@@ -453,6 +453,64 @@ def test_search_torrents_ndjson_streams_progress():
     assert results[0].uri.startswith("magnet:?xt=urn:btih:cccc")
 
 
+def test_search_torrents_ndjson_partial_streams_events():
+    """Patch 0002 : un event {"type":"streams"} par provider -> streams_cb au fur et a mesure."""
+    lines = [
+        '{"type":"progress","done":1,"total":2,"waiting":["1337x"]}',
+        '{"type":"streams","streams":[{"uri":"magnet:?xt=urn:btih:' + 'a'*40 + '","name":"Sintel.1080p.YTS","seeds":10,"info_hash":"' + 'a'*40 + '"}]}',
+        '{"type":"streams","streams":[{"uri":"magnet:?xt=urn:btih:' + 'b'*40 + '","name":"Sintel.720p.1337x","seeds":99,"info_hash":"' + 'b'*40 + '"}]}',
+        '{"type":"results","streams":[{"uri":"magnet:?xt=urn:btih:' + 'a'*40 + '","name":"Sintel.1080p.YTS","seeds":10,"info_hash":"' + 'a'*40 + '"},{"uri":"magnet:?xt=urn:btih:' + 'b'*40 + '","name":"Sintel.720p.1337x","seeds":99,"info_hash":"' + 'b'*40 + '"}]}',
+    ]
+
+    class StreamResp:
+        status_code = 200
+        headers = {"Content-Type": "application/x-ndjson"}
+
+        def iter_lines(self, decode_unicode=False):
+            return iter(lines)
+
+    class StreamSession:
+        def request(self, method, url, params=None, json=None, timeout=None, stream=False):
+            return StreamResp()
+
+    partials = []
+    client = ElementumClient(session=StreamSession())
+    results = client.search_torrents("sintel", streams_cb=lambda s: partials.append([r.title for r in s]))
+    # streams_cb recoit chaque event partiel (le cumul est fait par streams_progressive)
+    assert partials == [["Sintel.1080p.YTS"], ["Sintel.720p.1337x"]]
+    assert len(results) == 2  # event final, dedup (hash differents ici)
+
+
+def test_streams_progressive_builds_episode_query_and_sorts():
+    """streams_progressive: query 'titre SxxEyy', partiels dedup+tries pousses a chaque event."""
+    captured = {}
+
+    class StreamResp:
+        status_code = 200
+        headers = {"Content-Type": "application/x-ndjson"}
+
+        def iter_lines(self, decode_unicode=False):
+            return iter([
+                '{"type":"streams","streams":[{"uri":"magnet:?xt=urn:btih:' + 'a'*40 + '","name":"GoT.S01.COMPLETE.1080p","seeds":50,"info_hash":"' + 'a'*40 + '"}]}',
+                '{"type":"streams","streams":[{"uri":"magnet:?xt=urn:btih:' + 'b'*40 + '","name":"GoT.S01E02.1080p","seeds":5,"info_hash":"' + 'b'*40 + '"}]}',
+                '{"type":"results","streams":[{"uri":"magnet:?xt=urn:btih:' + 'a'*40 + '","name":"GoT.S01.COMPLETE.1080p","seeds":50,"info_hash":"' + 'a'*40 + '"},{"uri":"magnet:?xt=urn:btih:' + 'b'*40 + '","name":"GoT.S01E02.1080p","seeds":5,"info_hash":"' + 'b'*40 + '"}]}',
+            ])
+
+    class StreamSession:
+        def request(self, method, url, params=None, json=None, timeout=None, stream=False):
+            captured["query"] = params["query"]
+            return StreamResp()
+
+    partials = []
+    client = ElementumClient(session=StreamSession())
+    results = client.streams_progressive(1399, "episode", season=1, episode=2, title="Game of Thrones",
+                                         streams_cb=lambda s: partials.append([r.title for r in s]))
+    assert captured["query"] == "Game of Thrones S01E02"
+    # a chaque event partiel, le SxxEyy passe devant le pack
+    assert partials[-1][0] == "GoT.S01E02.1080p"
+    assert results[0].title == "GoT.S01E02.1080p"
+
+
 def test_streams_episode_matching_torrents_first():
     """Pour un episode, les torrents SxxEyy correspondant passent avant les packs de saison."""
     def handler(method, url, params=None, payload=None):

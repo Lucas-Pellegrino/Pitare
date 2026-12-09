@@ -1,0 +1,38 @@
+diff --git a/providers/builtin.go b/providers/builtin.go
+index 96c8cc6..340630a 100644
+--- a/providers/builtin.go
++++ b/providers/builtin.go
+@@ -125,7 +125,7 @@ func (b builtinSearcher) search(q burst.Query, silent bool) []*bittorrent.Torren
+ 	q.Language = strings.ToLower(strings.SplitN(config.Get().Language, "-", 2)[0])
+ 	// Through JSON, as add-on results come: decoding fills resolution, codecs and size of a TorrentFile.
+ 	torrents := make([]*bittorrent.TorrentFile, 0)
+-	if b, err := json.Marshal(burst.Search(ctx, ProvidersDir(), q, progress)); err != nil {
++	if b, err := json.Marshal(burst.Search(ctx, ProvidersDir(), q, progress, nil)); err != nil {
+ 		log.Errorf("Failed to encode built-in results: %s", err)
+ 	} else if err := json.Unmarshal(b, &torrents); err != nil {
+ 		log.Errorf("Failed to decode built-in results: %s", err)
+diff --git a/providers/burst/search.go b/providers/burst/search.go
+index cff7828..bb96560 100644
+--- a/providers/burst/search.go
++++ b/providers/burst/search.go
+@@ -45,7 +45,9 @@ var Client = func() *http.Client { return http.DefaultClient }
+ // Search asks every enabled provider of dir (see Load and LoadSettings) and returns their results, best
+ // seeded first. Providers still running at the deadline of ctx are left out. progress, when not nil, is
+ // told how many providers have answered, and the names of those still searching.
+-func Search(ctx context.Context, dir string, q Query, progress func(done, total int, waiting []string)) []Result {
++// onResults, when not nil, receives the fresh results of each provider as soon as it answers
++// (Pitare patch: lets the UI display streams progressively instead of waiting for all providers).
++func Search(ctx context.Context, dir string, q Query, progress func(done, total int, waiting []string), onResults func(new []Result)) []Result {
+ 	defs, settings, opts := Load(dir), LoadSettings(dir), LoadGeneral(dir)
+ 	// Before the providers are picked: synced cookies are the login of some private ones.
+ 	jar.open(dir)
+@@ -99,6 +101,9 @@ func Search(ctx context.Context, dir string, q Query, progress func(done, total
+ 			delete(waiting, id)
+ 			report()
+ 			mu.Unlock()
++			if onResults != nil && len(results) > 0 {
++				onResults(results) // results est local au goroutine : safe hors mutex
++			}
+ 		})
+ 	}
+ 	go func() { wg.Wait(); close(done) }()
