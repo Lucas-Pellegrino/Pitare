@@ -149,6 +149,17 @@ def main() -> int:
 
     settings = Settings(daemon_port=7070)
     client = ElementumClient(port=7070)
+    # AniList stubbe : pas d'appel reseau pendant les captures
+    import pitare.ui.anime_tab as anime_tab_mod
+    from pitare.anime import AnimeEntry
+
+    _fake_anime = [
+        AnimeEntry(anilist_id=i, title=f"Anime demo {i}", year=2024, episodes=12,
+                   score=8.0 + i / 10, genres=["Action"], cover="")
+        for i in range(1, 13)
+    ]
+    anime_tab_mod.list_anime = lambda *a, **k: list(_fake_anime)
+    anime_tab_mod.search_anime = lambda *a, **k: list(_fake_anime[:5])
     window = MainWindow(settings, client, Player("mpv"))
     window.resize(1360, 900)
     window.show()
@@ -203,6 +214,12 @@ def main() -> int:
     window._on_detail_back()
     pump(app)
 
+    # 07c: onglet anime (AniList stubbe)
+    window.sidebar.set_current(2)
+    wait_worker(window.anime_tab._worker, 8000)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07c-anime.png"))
+
     d = EpisodeDialog("Ma serie S01", video_files(FILES))
     d.show()
     pump(app, 10)
@@ -223,13 +240,13 @@ def main() -> int:
     window.mini.setVisible(False)
 
     # 11: telechargements
-    window.sidebar.set_current(2)
+    window.sidebar.set_current(3)
     pump(app, 10)
     window.grab().save(str(OUT / "11-downloads.png"))
 
     # 12: historique
     window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42)
-    window.sidebar.set_current(3)
+    window.sidebar.set_current(4)
     pump(app, 10)
     window.grab().save(str(OUT / "12-history.png"))
 
