@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QProgressBar,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
@@ -151,12 +152,14 @@ class MediaDetailPage(QWidget):
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
         self.content_layout.addWidget(self.list_area, 1)
 
-        # streams : table triable (titre, qualite, taille, seeders, source)
-        self.streams_table = QTableWidget(0, 5)
+        # streams : table triable (titre, qualite, taille, seeders, source) + colonne rang cachee
+        # (colonne 5 = ordre de pertinence renvoye par le client, tri initial)
+        self.streams_table = QTableWidget(0, 6)
         self.streams_table.setObjectName("streamsTable")
         self.streams_table.setHorizontalHeaderLabels(
-            [tr("raw.col.title"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source")]
+            [tr("raw.col.title"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), ""]
         )
+        self.streams_table.setColumnHidden(5, True)
         self.streams_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.streams_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.streams_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -170,11 +173,21 @@ class MediaDetailPage(QWidget):
         self.streams_table.setVisible(False)
         self.content_layout.addWidget(self.streams_table, 1)
 
-        # etats loading / error
+        # etats loading / error — progressbar indeterminee dans la zone liste
         self.loading_label = QLabel(tr("panel.loading"))
         self.loading_label.setObjectName("subtitle")
         self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.content_layout.addWidget(self.loading_label)
+        self.list_progress = QProgressBar()
+        self.list_progress.setObjectName("searchProgress")
+        self.list_progress.setRange(0, 0)  # indeterminee : le daemon ne renvoie pas de progression
+        self.list_progress.setFixedWidth(320)
+        self.list_progress.setVisible(False)
+        progress_row = QHBoxLayout()
+        progress_row.addStretch(1)
+        progress_row.addWidget(self.list_progress)
+        progress_row.addStretch(1)
+        self.content_layout.addLayout(progress_row)
         self.error_label = QLabel("")
         self.error_label.setObjectName("subtitle")
         self.error_label.setWordWrap(True)
@@ -374,6 +387,7 @@ class MediaDetailPage(QWidget):
         self.list_area.setVisible(self._view in ("seasons", "episodes") and self._list_state != "loading")
         self.streams_table.setVisible(self._view == "streams" and self._list_state != "loading")
         self.loading_label.setVisible(has_content and self._list_state == "loading")
+        self.list_progress.setVisible(has_content and self._list_state == "loading")
         self.error_label.setVisible(has_content and self._list_state == "error")
         self.retry_btn.setVisible(has_content and self._list_state == "error")
         self.list_area.clear()
@@ -435,9 +449,9 @@ class MediaDetailPage(QWidget):
                 ))
         elif name == "streams":
             self.streams = list(payload or [])
-            self.streams_table.setSortingEnabled(False)  # remplissage non trie
+            self.streams_table.setSortingEnabled(False)  # remplissage dans l'ordre de pertinence
             self.streams_table.setRowCount(0)
-            for stream in self.streams:
+            for rank, stream in enumerate(self.streams):
                 row = self.streams_table.rowCount()
                 self.streams_table.insertRow(row)
                 title = QTableWidgetItem(stream.title)
@@ -451,7 +465,12 @@ class MediaDetailPage(QWidget):
                 seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
                 self.streams_table.setItem(row, 3, seeds_item)
                 self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
+                rank_item = QTableWidgetItem(str(rank))
+                rank_item.setData(Qt.ItemDataRole.UserRole, rank)
+                self.streams_table.setItem(row, 5, rank_item)
             self.streams_table.setSortingEnabled(True)
+            # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
+            self.streams_table.sortByColumn(5, Qt.SortOrder.AscendingOrder)
 
     def _on_item_clicked(self, item: QListWidgetItem) -> None:
         if self._view == "seasons":

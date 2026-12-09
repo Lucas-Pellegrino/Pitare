@@ -494,3 +494,36 @@ def test_detail_header_enriched_with_show_details(app):
     assert "\u2605 8.5" in chips
     assert "Emilia Clarke" in page.cast_label.text()
     assert page.overview_label.text() == "Winter is coming."
+
+
+def test_detail_streams_table_keeps_relevance_order_and_loading_progress(app):
+    """La table streams garde l'ordre de pertinence du client (colonne rang cachee)
+    et affiche une progressbar pendant le chargement."""
+    import time as _time
+
+    client = ElementumClient(session=FakeSession([
+        ("/api/movies/603/streams", [
+            {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "ZZZ no match", "resolution": "1080p",
+             "seeds": 999, "info_hash": "a" * 40},
+            {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Matrix.1999.1080p", "resolution": "1080p",
+             "seeds": 1, "info_hash": "b" * 40},
+        ]),
+    ]))
+    orig = client.streams
+
+    def slow(*a, **k):
+        _time.sleep(1)
+        return orig(*a, **k)
+
+    client.streams = slow
+    page = MediaDetailPage(client)
+    page.show_media(TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603}))
+    # pendant le chargement : progressbar visible
+    assert page._list_state == "loading"
+    assert page.list_progress.isVisibleTo(page)
+    assert wait_view(page, "streams")
+    assert not page.list_progress.isVisibleTo(page)
+    # ordre de pertinence conservé : Matrix d'abord malgré 1 seed, junk 999 seeds en dernier
+    assert page.streams_table.item(0, 0).text().startswith("Matrix")
+    assert page.streams_table.item(1, 0).text().startswith("ZZZ")
+    assert page.streams_table.isColumnHidden(5)  # colonne rang cachee
