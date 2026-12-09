@@ -1,4 +1,5 @@
-"""Vue Historique : lectures recentes, reprise, favoris, vus."""
+"""Vue Historique : trois onglets — Reprendre, Favoris, Vus."""
+
 
 from __future__ import annotations
 
@@ -9,12 +10,16 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from ..i18n import tr
 from ..library import Library
+from ..media import format_duration
+
+_TAB_KEYS = ("resume", "favorites", "watched")
 
 
 class HistoryView(QWidget):
@@ -25,61 +30,101 @@ class HistoryView(QWidget):
         self.library = library
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
+
         self.title = QLabel(tr("nav.history"))
         self.title.setObjectName("title")
         layout.addWidget(self.title)
+
+        self.tabs = QTabWidget()
+        self.lists: dict[str, QListWidget] = {}
+        for key in _TAB_KEYS:
+            lst = QListWidget()
+            lst.doubleClicked.connect(self._on_play)
+            self.lists[key] = lst
+            self.tabs.addTab(lst, tr(f"history.tab.{key}"))
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        layout.addWidget(self.tabs, 1)
+
         self.empty_label = QLabel(tr("history.empty"))
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.empty_label)
-        self.list = QListWidget()
-        self.list.doubleClicked.connect(self._on_play)
-        layout.addWidget(self.list, 1)
+
         btn_row = QHBoxLayout()
         self.refresh_btn = QPushButton(tr("history.refresh"))
-        self.resume_btn = QPushButton(tr("resume"))
-        self.watched_btn = QPushButton(tr("watched.mark"))
-        for b in (self.refresh_btn, self.resume_btn, self.watched_btn):
+        self.play_btn = QPushButton(tr("resume"))
+        self.action_btn = QPushButton("")
+        for b in (self.refresh_btn, self.play_btn, self.action_btn):
             b.setObjectName("secondary")
             btn_row.addWidget(b)
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
         self.refresh_btn.clicked.connect(self.refresh)
-        self.resume_btn.clicked.connect(self._on_play)
-        self.watched_btn.clicked.connect(self._on_watched)
+        self.play_btn.clicked.connect(self._on_play)
+        self.action_btn.clicked.connect(self._on_action)
+
+        self.refresh()
+
+    # --- contenu -------------------------------------------------------------
+
+    def _entries(self) -> dict[str, list[dict]]:
+        hist = self.library.history()
+        return {
+            "resume": [e for e in hist if not self.library.is_watched(e["uri"])],
+            "favorites": self.library.favorites(),
+            "watched": [e for e in hist if self.library.is_watched(e["uri"])],
+        }
 
     def refresh(self) -> None:
-        self.list.clear()
-        entries = self.library.history()
-        self.list.setVisible(bool(entries))
-        self.empty_label.setVisible(not entries)
         from .rows import RowWidget
         from .thumbnails import placeholder_pixmap
 
-        from ..media import format_duration
+        entries = self._entries()
+        for key, lst in self.lists.items():
+            lst.clear()
+            for entry in entries[key]:
+                item = QListWidgetItem()
+                item.setSizeHint(QSize(0, 56))
+                item.setData(Qt.ItemDataRole.UserRole, entry)
+                lst.addItem(item)
+                lst.setItemWidget(item, self._make_row(key, entry, RowWidget, placeholder_pixmap))
+        has = any(entries.values())
+        self.empty_label.setVisible(not has)
+        self.tabs.setVisible(has)
+        self._on_tab_changed()
 
-        for entry in entries:
-            prog = float(entry.get("progress", 0))
-            dur = float(entry.get("duration") or 0)
+    def _make_row(self, key: str, entry: dict, RowWidget, placeholder_pixmap):
+        prog = float(entry.get("progress", 0))
+        dur = float(entry.get("duration") or 0)
+        subtitle = ""
+        if key == "resume":
             if dur > 0 and 0 < prog < 1:
                 meta = f"{tr('history.resume_at')} {format_duration(prog * dur)} / {format_duration(dur)}"
             else:
                 meta = f"{prog * 100:.0f}%"
-            flags = ("vu " if self.library.is_watched(entry["uri"]) else "") + ("favori" if self.library.is_favorite(entry["uri"]) else "")
-            item = QListWidgetItem()
-            item.setSizeHint(QSize(0, 56))
-            item.setData(Qt.ItemDataRole.UserRole, entry)
-            row = RowWidget(
-                title=entry.get("title", entry["uri"]),
-                subtitle=flags.strip() or tr("history.previous"),
-                meta=meta,
-                icon=placeholder_pixmap(entry.get("title", "?"), QSize(44, 44)),
-            )
-            self.list.addItem(item)
-            self.list.setItemWidget(item, row)
+        else:
+            meta = ""
+        flags = []
+        if self.library.is_watched(entry["uri"]):
+            flags.append(tr("history.flag.watched"))
+        if self.library.is_favorite(entry["uri"]):
+            flags.append(tr("history.flag.favorite"))
+        if flags:
+            subtitle = " · ".join(flags)
+        return RowWidget(
+            title=entry.get("title", entry["uri"]),
+            subtitle=subtitle,
+            meta=meta,
+            icon=placeholder_pixmap(entry.get("title", "?"), QSize(44, 44)),
+        )
+
+    # --- actions ---------------------------------------------------------------
+
+    def _current_key(self) -> str:
+        return _TAB_KEYS[self.tabs.currentIndex()]
 
     def _current(self) -> dict | None:
-        item = self.list.currentItem()
+        item = self.lists[self._current_key()].currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _on_play(self) -> None:
@@ -87,11 +132,24 @@ class HistoryView(QWidget):
         if entry:
             self.play_requested.emit(entry)
 
-    def _on_watched(self) -> None:
+    def _on_tab_changed(self) -> None:
+        key = self._current_key()
+        if key == "favorites":
+            self.action_btn.setText(tr("history.action.remove_fav"))
+        elif key == "watched":
+            self.action_btn.setText(tr("history.action.mark_unwatched"))
+        else:
+            self.action_btn.setText(tr("watched.mark"))
+
+    def _on_action(self) -> None:
         entry = self._current()
-        if entry:
-            if self.library.is_watched(entry["uri"]):
-                self.library.mark_unwatched(entry["uri"])
-            else:
-                self.library.mark_watched(entry["uri"])
-            self.refresh()
+        if not entry:
+            return
+        key = self._current_key()
+        if key == "favorites":
+            self.library.remove_favorite(entry["uri"])
+        elif key == "watched":
+            self.library.mark_unwatched(entry["uri"])
+        else:
+            self.library.mark_watched(entry["uri"])
+        self.refresh()

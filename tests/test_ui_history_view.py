@@ -1,4 +1,4 @@
-"""Tests offscreen de la vue Historique : libelle 'Reprendre a MM:SS' avec duree connue."""
+"""Tests offscreen de la vue Historique (onglets Reprendre / Favoris / Vus)."""
 
 import os
 
@@ -19,19 +19,19 @@ def app():
     application.quit()
 
 
-def _row_meta(view, row=0):
-    item = view.list.item(row)
-    widget = view.list.itemWidget(item)
+def _row_meta(lst, row=0):
+    item = lst.item(row)
+    widget = lst.itemWidget(item)
     return widget.meta_label.text()
 
 
-def test_resume_label_with_duration(app, tmp_path):
+def test_resume_tab_label_with_duration(app, tmp_path):
     lib = Library(tmp_path / "lib.json")
     lib.record_play("magnet:?x=1", "Film A", 0.25, extra={"duration": 3600.0})
     view = HistoryView(lib)
     view.show()
-    view.refresh()
-    meta = _row_meta(view)
+    assert view.tabs.count() == 3
+    meta = _row_meta(view.lists["resume"])
     assert "15:00" in meta
     assert "1:00:00" in meta
     view.close()
@@ -43,7 +43,27 @@ def test_percent_fallback_without_duration(app, tmp_path):
     lib.record_play("magnet:?x=2", "Film B", 0.42)
     view = HistoryView(lib)
     view.show()
-    view.refresh()
-    assert _row_meta(view) == "42%"
+    assert _row_meta(view.lists["resume"]) == "42%"
+    view.close()
+    view.deleteLater()
+
+
+def test_favorites_and_watched_tabs(app, tmp_path):
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("magnet:?fav", "Film Fav", 0.1)
+    lib.add_favorite("magnet:?fav", "Film Fav")
+    lib.record_play("magnet:?vu", "Film Vu", 1.0)
+    lib.mark_watched("magnet:?vu")
+    view = HistoryView(lib)
+    view.show()
+    assert view.lists["resume"].count() == 1  # seul le non-vu
+    assert view.lists["favorites"].count() == 1
+    assert view.lists["watched"].count() == 1
+    # action contextuelle de l'onglet favoris = retirer des favoris
+    view.tabs.setCurrentIndex(1)
+    view.lists["favorites"].setCurrentRow(0)
+    view._on_action()
+    assert not lib.is_favorite("magnet:?fav")
+    assert view.lists["favorites"].count() == 0
     view.close()
     view.deleteLater()
