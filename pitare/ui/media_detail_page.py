@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QProgressBar,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -196,7 +197,12 @@ class MediaDetailPage(QWidget):
         self.retry_btn.setObjectName("secondary")
         self.retry_btn.clicked.connect(self._retry)
         self.content_layout.addWidget(self.retry_btn)
-        self.content_layout.addStretch(1)
+        # PAS de stretch final ici : il absorberait la hauteur et la table/liste
+        # resteraient tassées en bas (2 lignes visibles). Les widgets liste/table
+        # ont stretch 1 et une hauteur minimale.
+        self.list_area.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.streams_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        self.streams_table.setMinimumHeight(320)
 
         self.placeholder = QLabel(tr("panel.empty"))
         self.placeholder.setObjectName("placeholder")

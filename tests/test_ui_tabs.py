@@ -527,3 +527,24 @@ def test_detail_streams_table_keeps_relevance_order_and_loading_progress(app):
     assert page.streams_table.item(0, 0).text().startswith("Matrix")
     assert page.streams_table.item(1, 0).text().startswith("ZZZ")
     assert page.streams_table.isColumnHidden(5)  # colonne rang cachee
+
+
+def test_detail_streams_table_gets_vertical_space(app):
+    """La table streams occupe la hauteur disponible (pas tassée à 2 lignes)."""
+    client = ElementumClient(session=FakeSession([
+        ("/api/movies/603/streams", [
+            {"uri": "magnet:?xt=urn:btih:" + chr(97 + i) * 40, "name": f"Matrix.1999.1080p.part{i}",
+             "resolution": "1080p", "seeds": i, "info_hash": chr(97 + i) * 40} for i in range(20)
+        ]),
+    ]))
+    page = MediaDetailPage(client)
+    page.resize(1360, 900)
+    page.show()
+    QTest.qWait(50)
+    page.show_media(TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603}))
+    assert wait_view(page, "streams")
+    QTest.qWait(50)
+    assert page.streams_table.rowCount() == 20
+    assert page.streams_table.minimumHeight() >= 320
+    assert page.streams_table.height() > 300  # la table a grandi, pas 2 lignes
+    page.close()
