@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QSpinBox,
@@ -163,6 +164,7 @@ class MainWindow(QMainWindow):
         self.mini.volume_changed.connect(self._on_volume)
         self.mini.speed_changed.connect(self._on_speed)
         self.mini.fullscreen_clicked.connect(self._on_fullscreen)
+        self.mini.queue_clicked.connect(self._show_queue_menu)
         root.addWidget(self.mini)
 
         self.setCentralWidget(central)
@@ -318,6 +320,34 @@ class MainWindow(QMainWindow):
     def _play_next(self) -> None:
         if self.queue:
             self._play(self.queue.pop(0))
+        self.mini.set_queue_count(len(self.queue))
+
+    def _queue_menu_entries(self) -> list[tuple[str, int]]:
+        """(titre, index) de la file — testable sans ouvrir le menu modal."""
+        return [(item.title, i) for i, item in enumerate(self.queue)]
+
+    def _play_queued(self, i: int) -> None:
+        if 0 <= i < len(self.queue):
+            self._play(self.queue.pop(i))
+        self.mini.set_queue_count(len(self.queue))
+
+    def _clear_queue(self) -> None:
+        self.queue.clear()
+        self.mini.set_queue_count(0)
+
+    def _show_queue_menu(self) -> None:
+        menu = QMenu(self)
+        entries = self._queue_menu_entries()
+        if not entries:
+            menu.addAction(tr("queue.empty")).setEnabled(False)
+        for title, i in entries:
+            act = menu.addAction(f"▶ {title}")
+            act.triggered.connect(lambda _=False, i=i: self._play_queued(i))
+        if entries:
+            menu.addSeparator()
+            clear = menu.addAction(tr("queue.clear"))
+            clear.triggered.connect(self._clear_queue)
+        menu.exec(self.mini.queue_btn.mapToGlobal(self.mini.queue_btn.rect().bottomLeft()))
 
     def _play_prev(self) -> None:
         """Bouton precedent : rejoue la lecture precedente de l'historique."""

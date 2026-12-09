@@ -107,3 +107,15 @@ def test_escape_cancels_busy_overlay_without_stopping(app, window):
 def test_escape_stops_playback_when_idle(app, window):
     window._on_escape()
     assert window.player.stopped
+
+
+def test_enqueue_updates_queue_button_and_entries(app, window):
+    from pitare.daemon.client import TorrentResult
+
+    window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
+    window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
+    assert window.mini.queue_btn.text() == "☰ 2"
+    assert window._queue_menu_entries() == [("A", 0), ("B", 1)]
+    window._clear_queue()
+    assert window.queue == []
+    assert window.mini.queue_btn.text() == "☰ 0"
