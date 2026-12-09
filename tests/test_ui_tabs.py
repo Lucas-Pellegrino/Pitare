@@ -296,6 +296,7 @@ def test_main_window_builds_with_tabs(app):
         matrix_streams_route(),
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))
+    window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
     assert window.stack.count() == 5  # 4 vues + page detail partagee (index 4)
     assert window.stack.widget(0) is window.search_tab
     assert window.stack.widget(4) is window.detail_page
@@ -571,6 +572,7 @@ def test_play_failure_falls_back_to_next_stream(app):
 
     client.play = fake_play
     window = MainWindow(load_settings(), client, Player("mpv"))
+    window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
     window.player.play = lambda *a, **k: None  # pas de vrai mpv en test
     s1 = TorrentResult(title="Stream mort", uri="magnet:?xt=urn:btih:" + "deadbeef" * 5, extra={"tmdb_id": 1})
     s2 = TorrentResult(title="Stream ok", uri="magnet:?xt=urn:btih:" + "b" * 40, extra={"tmdb_id": 1})
@@ -610,6 +612,7 @@ def test_play_overlay_shows_live_stats(app):
 
     client.play = fake_play
     window = MainWindow(load_settings(), client, Player("mpv"))
+    window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
     window.player.play = lambda *a, **k: None
     s = TorrentResult(title="Mon Film", uri="magnet:?xt=urn:btih:" + "b" * 40, extra={"tmdb_id": 1})
     window._play(s)

@@ -289,7 +289,7 @@ class MainWindow(QMainWindow):
             # le torrent est mort (pas de buffering) : on essaie le stream suivant
             nxt = self._fallbacks.pop(0)
             self.statusBar().showMessage(f"Flux indisponible, essai du suivant : {nxt.title}")
-            self._play(nxt, fallbacks=self._fallbacks)
+            self._play(nxt, fallbacks=self._fallbacks, ask_sub=False)  # pas de dialogue a chaque repli
             return
         self._hide_busy()
         QMessageBox.warning(self, "Flux indisponible", message)
@@ -314,14 +314,29 @@ class MainWindow(QMainWindow):
         else:
             self.library.add_favorite(result.uri, result.title)
 
-    def _play(self, result: TorrentResult, start_percent: float | None = None, fallbacks: list | None = None) -> None:
+    def _play(self, result: TorrentResult, start_percent: float | None = None, fallbacks: list | None = None, ask_sub: bool = True) -> None:
         if not result.uri:
             return
         self._fallbacks = list(fallbacks or [])
-        self._show_busy(tr("play.loading").format(title=result.title))
-        self._start_play_worker(result, start_percent)
+        sub_lang: str | None = None
+        if ask_sub and self.settings.ask_subtitle_language:
+            from .subtitle_dialog import SubtitleDialog
 
-    def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None) -> None:
+            dlg = SubtitleDialog(self.settings.subtitle_language, self)
+            if not dlg.exec():
+                return  # annule : pas de lecture
+            sub_lang, remember = dlg.selected()
+            if remember:
+                self.settings.ask_subtitle_language = False
+                if sub_lang:
+                    self.settings.subtitle_language = sub_lang
+                from ..config import save_settings
+
+                save_settings(self.settings)
+        self._show_busy(tr("play.loading").format(title=result.title))
+        self._start_play_worker(result, start_percent, sub_lang=sub_lang)
+
+    def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None, sub_lang: str | None = None) -> None:
         tmdb_id = result.extra.get("tmdb_id") or 0
         kind = result.media_type if result.media_type in ("movie", "episode") else "movie"
         season = result.extra.get("season")
@@ -334,13 +349,15 @@ class MainWindow(QMainWindow):
                                        progress_cb=progress_cb)
             sub_path = None
             try:
-                sub_path = download_subtitle(
-                    result.title,
-                    [self.settings.subtitle_language, self.settings.subtitle_fallback_language],
-                    Path(default_config_dir() / "subtitles"),
-                    self.settings.opensubtitles_username,
-                    self.settings.opensubtitles_password,
-                )
+                langs = [l for l in dict.fromkeys([sub_lang or self.settings.subtitle_language, self.settings.subtitle_fallback_language]) if l]
+                if langs:
+                    sub_path = download_subtitle(
+                        result.title,
+                        langs,
+                        Path(default_config_dir() / "subtitles"),
+                        self.settings.opensubtitles_username,
+                        self.settings.opensubtitles_password,
+                    )
             except Exception:
                 sub_path = None
             return session, sub_path

@@ -63,6 +63,7 @@ class FakePlayer:
 def window(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.main_window.default_config_dir", lambda: tmp_path)
     w = MainWindow(Settings(), FakeClient(), FakePlayer())
+    w.settings.ask_subtitle_language = False  # pas de dialogue modal en test
     w.show()
     w.activateWindow()
     QTest.qWait(50)
