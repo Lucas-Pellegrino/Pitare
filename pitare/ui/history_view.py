@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -69,8 +71,6 @@ class HistoryView(QWidget):
 
     @staticmethod
     def _norm_title(title: str) -> str:
-        import re
-
         t = (title or "").lower()
         t = re.sub(r"\.(mkv|mp4|avi|webm|m4v|ts)$", "", t)
         return re.sub(r"[^a-z0-9]+", " ", t).strip()

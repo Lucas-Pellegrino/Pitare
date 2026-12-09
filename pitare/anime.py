@@ -152,8 +152,6 @@ class TmdbResolver:
     """
 
     def __init__(self, client, cache_path) -> None:
-        from .daemon.client import TorrentResult  # noqa: F401  (import tardif, evite le cycle)
-
         self.client = client
         self.cache_path = Path(cache_path)
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -202,9 +200,9 @@ class TmdbResolver:
         return tmdb_id
 
 
-def anime_to_result(entry: AnimeEntry, tmdb_id: int = 0):
+def anime_to_result(entry: AnimeEntry, tmdb_id: int = 0) -> "TorrentResult":
     """Convertit une entree AniList en TorrentResult compatible MediaDetailPage."""
-    from .daemon.client import TorrentResult
+    from .daemon.client import TorrentResult  # import tardif : evite le cycle anime -> daemon.client
 
     return TorrentResult(
         title=entry.title,

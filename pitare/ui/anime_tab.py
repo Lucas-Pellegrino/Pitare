@@ -8,6 +8,7 @@ utilise la recherche torrent texte (voir media_detail_page).
 from __future__ import annotations
 
 import datetime
+import logging
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
@@ -28,6 +29,8 @@ from ..config import default_config_dir
 from ..daemon.client import ElementumClient
 from ..i18n import tr
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
+
+log = logging.getLogger(__name__)
 
 PAGE_SIZE = 24
 
@@ -65,7 +68,9 @@ class _FetchWorker(QThread):
     def run(self) -> None:
         try:
             self.done.emit(self._fn())
-        except AniListError as exc:
+        except Exception as exc:  # toute erreur -> failed (sinon l'UI reste bloquee sur "Chargement...")
+            if not isinstance(exc, AniListError):
+                log.exception("fetch anime")
             self.failed.emit(str(exc))
 
 

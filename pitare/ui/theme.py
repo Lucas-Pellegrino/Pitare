@@ -10,6 +10,8 @@ def _qss(t: dict) -> str:
     ty = TYPE
     return f"""
 * {{ font-family: "Segoe UI", "DejaVu Sans", sans-serif; }}
+# ATTENTION ordre des regles : QWidget transparent AVANT QMainWindow/QDialog,
+# sinon la regle generique (meme specificite, plus tardive) masquerait leur fond.
 QWidget {{ color: {t['text']}; font-size: {ty['body']}px; background: transparent; }}
 QMainWindow, QDialog {{
     background: {t['bg']};
