@@ -28,6 +28,15 @@ def app():
     application.quit()
 
 
+@pytest.fixture(autouse=True)
+def _no_anime_network(monkeypatch):
+    """MainWindow construit AnimeTab (chargement AniList en thread) : on neutralise
+    le chargement pour eviter un QThread orphelin au teardown."""
+    from pitare.ui.anime_tab import AnimeTab
+
+    monkeypatch.setattr(AnimeTab, "reload", lambda self: None)
+
+
 class FakeSession:
     """Session factice routée par suffixe d'URL (cf. tests/test_daemon_client.py).
 
@@ -440,9 +449,10 @@ def test_main_window_builds_with_tabs(app):
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))
     window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
-    assert window.stack.count() == 5  # 4 vues + page detail partagee (index 4)
+    assert window.stack.count() == 6  # 5 vues + page detail partagee (index 5)
     assert window.stack.widget(0) is window.search_tab
-    assert window.stack.widget(4) is window.detail_page
+    assert window.stack.widget(2) is window.anime_tab
+    assert window.stack.widget(5) is window.detail_page
     # recherche globale : top bar -> onglet recherche
     window.global_search.setText("matrix")
     window._on_global_search()
@@ -451,7 +461,7 @@ def test_main_window_builds_with_tabs(app):
     # open_media depuis un onglet -> page detail plein ecran, retour a l'onglet d'origine
     media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
     window.search_tab.open_media.emit(media)
-    assert window.stack.currentIndex() == 4
+    assert window.stack.currentIndex() == 5
     assert window._detail_return_row == 0
     window._on_detail_back()
     assert window.stack.currentIndex() == 0

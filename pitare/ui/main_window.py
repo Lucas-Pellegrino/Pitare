@@ -33,6 +33,7 @@ from ..library import Library
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle
+from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget
 from .downloads_view import DownloadsView
 from .history_view import HistoryView
@@ -135,6 +136,9 @@ class MainWindow(QMainWindow):
         self.catalogue.play_requested.connect(self._play)
         self.stack.addWidget(self.catalogue)
 
+        self.anime_tab = AnimeTab(client)
+        self.stack.addWidget(self.anime_tab)
+
         self.downloads = DownloadsView(client)
         self.stack.addWidget(self.downloads)
 
@@ -150,11 +154,12 @@ class MainWindow(QMainWindow):
             lambda s: self._play(s, fallbacks=self._streams_after(s))
         )
         self.detail_page.enqueue_requested.connect(self._enqueue)
-        self.stack.addWidget(self.detail_page)  # index 4
+        self.stack.addWidget(self.detail_page)  # index 5
         self._detail_return_row = 0
 
         self.search_tab.open_media.connect(self._show_detail)
         self.catalogue.open_media.connect(self._show_detail)
+        self.anime_tab.open_media.connect(self._show_detail)
 
         self.sidebar.section_changed.connect(self._on_section)
 
@@ -247,7 +252,7 @@ class MainWindow(QMainWindow):
     def _show_detail(self, result) -> None:
         self._detail_return_row = self.stack.currentIndex()
         self.detail_page.show_media(result)
-        self.stack.setCurrentIndex(4)
+        self.stack.setCurrentIndex(5)
 
     def _on_detail_back(self) -> None:
         self.stack.setCurrentIndex(self._detail_return_row)
@@ -271,14 +276,14 @@ class MainWindow(QMainWindow):
 
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
-        titles = [tr("nav.search"), tr("nav.catalog"), tr("nav.downloads"), tr("nav.history")]
+        titles = [tr("nav.search"), tr("nav.catalog"), tr("nav.anime"), tr("nav.downloads"), tr("nav.history")]
         if 0 <= row < len(titles):
             self.page_title.setText(titles[row])
-        if row == 2:
+        if row == 3:
             self.downloads.start()
         else:
             self.downloads.stop()
-        if row == 3:
+        if row == 4:
             self.history_view.refresh()
 
     def _refresh_daemon_label(self) -> None:

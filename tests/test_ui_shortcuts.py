@@ -22,6 +22,15 @@ def app():
     application.quit()
 
 
+@pytest.fixture(autouse=True)
+def _no_anime_network(monkeypatch):
+    """MainWindow construit AnimeTab (chargement AniList en thread) : on neutralise
+    le chargement pour eviter un QThread orphelin au teardown."""
+    from pitare.ui.anime_tab import AnimeTab
+
+    monkeypatch.setattr(AnimeTab, "reload", lambda self: None)
+
+
 class FakeClient:
     base_url = "http://127.0.0.1:65220"
 
