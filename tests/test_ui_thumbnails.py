@@ -1,0 +1,62 @@
+"""Carte média v2 (compose_card) : chip qualité en pilule sombre, titre avec ombre."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtGui import QImage, QPixmap  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from pitare.ui.thumbnails import CARD_SIZE, compose_card, placeholder_pixmap  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def test_compose_card_size_and_content(app):
+    card = compose_card(QPixmap(), "Un titre de film assez long pour être élidé", "1080p")
+    assert card.size() == CARD_SIZE
+    img = card.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    opaque = sum(
+        1
+        for x in range(img.width())
+        for y in range(img.height())
+        if img.pixelColor(x, y).alpha() > 0
+    )
+    assert opaque > CARD_SIZE.width() * CARD_SIZE.height() * 0.9  # carte pleine
+
+
+def _zone_blanc(img, x0, y0, x1, y1) -> int:
+    """Compte les pixels blanc pur (alpha 255) dans une zone — le texte du chip."""
+    n = 0
+    for x in range(x0, x1):
+        for y in range(y0, y1):
+            c = img.pixelColor(x, y)
+            if c.alpha() == 255 and c.red() > 240 and c.green() > 240 and c.blue() > 240:
+                n += 1
+    return n
+
+
+def test_compose_card_chip_texte_blanc_en_haut_droite(app):
+    card = compose_card(QPixmap(), "Titre", "2160p")
+    img = card.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    # zone du chip (pilule haut-droite) : le texte "2160p" y est peint en blanc pur
+    assert _zone_blanc(img, CARD_SIZE.width() - 70, 8, CARD_SIZE.width() - 6, 32) > 5
+
+
+def test_compose_card_sans_qualite_pas_de_chip(app):
+    card = compose_card(QPixmap(), "Titre", "")
+    img = card.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    # sans chip, aucun pixel blanc pur opaque dans le coin haut-droite
+    # (les initiales du placeholder sont en alpha 220, pas 255)
+    assert _zone_blanc(img, CARD_SIZE.width() - 70, 8, CARD_SIZE.width() - 6, 32) == 0
+
+
+def test_placeholder_deterministe(app):
+    a = placeholder_pixmap("Dune", CARD_SIZE)
+    b = placeholder_pixmap("Dune", CARD_SIZE)
+    assert a.toImage() == b.toImage()  # même hash -> même dégradé
