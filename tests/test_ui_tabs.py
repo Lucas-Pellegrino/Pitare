@@ -158,6 +158,37 @@ def test_page_streams_rendered_as_sortable_table(app):
     assert len(played) == 1 and played[0].title.startswith("Matrix.")
 
 
+def test_streams_table_enqueue_stream(app):
+    client = ElementumClient(session=FakeSession([matrix_streams_route()]))
+    page = MediaDetailPage(client)
+    page.show_media(TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603}))
+    assert wait_view(page, "streams")
+    enqueued = []
+    page.enqueue_requested.connect(enqueued.append)
+    page.enqueue_stream_at(0)
+    assert len(enqueued) == 1
+    assert enqueued[0].title.startswith("The.Matrix")
+
+
+def test_raw_table_enqueue_row(app):
+    from pitare.ui.search_tab import SearchTab
+
+    routes = [("/api/search/torrents", [
+        {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
+         "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
+    ])]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    tab.mode_filter.setCurrentText("Providers")
+    tab.search_input.setText("x")
+    tab._on_search()
+    assert wait_search(tab)
+    enqueued = []
+    tab.enqueue_requested.connect(enqueued.append)
+    tab.enqueue_row(0)
+    assert len(enqueued) == 1 and enqueued[0].title == "Zeta.1080p"
+
+
 def test_streams_table_sorts_seeds_numerically(app):
     """Le tri par seeds/taille doit etre numerique, pas lexicographique
     (sinon "97" > "864" en texte)."""

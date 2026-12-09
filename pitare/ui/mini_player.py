@@ -25,6 +25,7 @@ class MiniPlayer(QWidget):
     volume_changed = Signal(int)
     speed_changed = Signal(float)
     fullscreen_clicked = Signal()
+    queue_clicked = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -81,6 +82,12 @@ class MiniPlayer(QWidget):
         self.fs_btn.clicked.connect(self.fullscreen_clicked)
         layout.addWidget(self.fs_btn)
 
+        self.queue_btn = QPushButton("☰ 0")
+        self.queue_btn.setObjectName("secondary")
+        self.queue_btn.setToolTip(tr("mini.queue"))
+        self.queue_btn.clicked.connect(self.queue_clicked)
+        layout.addWidget(self.queue_btn)
+
         self.stop_btn = QPushButton(tr("stop"))
         self.stop_btn.setObjectName("danger")
         self.stop_btn.clicked.connect(self.stop_clicked)
@@ -120,3 +127,6 @@ class MiniPlayer(QWidget):
 
     def set_playing(self, playing: bool) -> None:
         self.play_btn.setText("\u23F8" if playing else "\u25B6")
+
+    def set_queue_count(self, n: int) -> None:
+        self.queue_btn.setText(f"☰ {n}")

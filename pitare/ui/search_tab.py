@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QProgressBar,
     QPushButton,
     QStackedWidget,
@@ -68,6 +69,7 @@ class _SearchWorker(QThread):
 
 class SearchTab(QWidget):
     play_requested = Signal(object)  # TorrentResult (stream) emis par la liste brute
+    enqueue_requested = Signal(object)  # meme stream, pour la file d'attente
     open_media = Signal(object)  # TorrentResult (fiche media) -> page detail partagee de MainWindow
 
     def __init__(self, client: ElementumClient) -> None:
@@ -167,6 +169,8 @@ class SearchTab(QWidget):
         for c in (1, 2, 3, 4):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.table.doubleClicked.connect(self._on_open)  # double-clic = lire
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._on_raw_context_menu)
         self.results_stack.addWidget(self.table)
 
         # pagination (mode Providers)
@@ -417,6 +421,29 @@ class SearchTab(QWidget):
             year = result.extra.get("year") if isinstance(result.extra, dict) else None
             chip = str(year) if year else (result.media_type or "")
             item.setIcon(compose_card(pix, result.title, chip))
+
+    def enqueue_row(self, row: int) -> None:
+        """Emet enqueue_requested pour le torrent de la ligne `row` (testable sans menu)."""
+        item = self.table.item(row, 0)
+        result = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if isinstance(result, TorrentResult):
+            self.enqueue_requested.emit(result)
+
+    def _on_raw_context_menu(self, pos) -> None:
+        item = self.table.itemAt(pos)
+        if item is None:
+            return
+        result = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(result, TorrentResult):
+            return
+        menu = QMenu(self)
+        act_play = menu.addAction(tr("ctx.play_now"))
+        act_queue = menu.addAction(tr("ctx.add_to_queue"))
+        chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
+        if chosen is act_play:
+            self.play_requested.emit(result)
+        elif chosen is act_queue:
+            self.enqueue_requested.emit(result)
 
     def _on_open(self) -> None:
         if self.raw_mode:

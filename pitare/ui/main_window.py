@@ -122,6 +122,7 @@ class MainWindow(QMainWindow):
 
         self.search_tab = SearchTab(client)
         self.search_tab.play_requested.connect(self._play)
+        self.search_tab.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.search_tab)
 
         self.catalogue = CatalogueWidget(client)
@@ -142,6 +143,7 @@ class MainWindow(QMainWindow):
         self.detail_page.play_requested.connect(
             lambda s: self._play(s, fallbacks=self._streams_after(s))
         )
+        self.detail_page.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.detail_page)  # index 4
         self._detail_return_row = 0
 
@@ -309,7 +311,9 @@ class MainWindow(QMainWindow):
 
     def _enqueue(self, result: TorrentResult) -> None:
         self.queue.append(result)
+        self.mini.set_queue_count(len(self.queue))
         self.statusBar().showMessage(f"+ file d'attente ({len(self.queue)}) : {result.title}")
+        self.notify(tr("toast.queued").format(title=result.title), "info")
 
     def _play_next(self) -> None:
         if self.queue:

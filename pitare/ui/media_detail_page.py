@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QProgressBar,
     QScrollArea,
@@ -66,6 +67,7 @@ class MediaDetailPage(QWidget):
 
     back_requested = Signal()  # retour a la liste des resultats (pile interne a un seul niveau)
     play_requested = Signal(object)  # emet un TorrentResult (stream choisi)
+    enqueue_requested = Signal(object)  # meme stream, mais pour la file d'attente
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -172,6 +174,8 @@ class MediaDetailPage(QWidget):
         for c in (1, 2, 3, 4):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
+        self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.streams_table.customContextMenuRequested.connect(self._on_streams_context_menu)
         self.streams_table.setVisible(False)
         self.content_layout.addWidget(self.streams_table, 1)
 
@@ -490,6 +494,29 @@ class MediaDetailPage(QWidget):
             season_number = int(payload.get("season_number") or 0) if isinstance(payload, dict) else 0
             if isinstance(ep, dict):
                 self.open_episode(season_number, int(ep.get("episode_number") or 0))
+    def enqueue_stream_at(self, row: int) -> None:
+        """Emet enqueue_requested pour le stream de la ligne `row` (testable sans menu)."""
+        item = self.streams_table.item(row, 0)
+        stream = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if isinstance(stream, TorrentResult):
+            self.enqueue_requested.emit(stream)
+
+    def _on_streams_context_menu(self, pos) -> None:
+        item = self.streams_table.itemAt(pos)
+        if item is None:
+            return
+        stream = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(stream, TorrentResult):
+            return
+        menu = QMenu(self)
+        act_play = menu.addAction(tr("ctx.play_now"))
+        act_queue = menu.addAction(tr("ctx.add_to_queue"))
+        chosen = menu.exec(self.streams_table.viewport().mapToGlobal(pos))
+        if chosen is act_play:
+            self.play_requested.emit(stream)
+        elif chosen is act_queue:
+            self.enqueue_requested.emit(stream)
+
     def _on_stream_activated(self, row: int, col: int) -> None:
         """Double-clic ou Entree sur une ligne de stream -> lecture."""
         if self._view != "streams":
