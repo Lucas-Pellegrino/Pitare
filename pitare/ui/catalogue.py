@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -32,6 +33,52 @@ LISTS = [
 ]
 
 PAGE_SIZE = 24
+
+# genres TMDB (union films + series) : id -> cle i18n
+GENRES = [
+    (28, "genre.28"), (12, "genre.12"), (16, "genre.16"), (35, "genre.35"),
+    (80, "genre.80"), (99, "genre.99"), (18, "genre.18"), (10751, "genre.10751"),
+    (14, "genre.14"), (36, "genre.36"), (27, "genre.27"), (10402, "genre.10402"),
+    (9648, "genre.9648"), (10749, "genre.10749"), (878, "genre.878"),
+    (10770, "genre.10770"), (53, "genre.53"), (10752, "genre.10752"),
+    (10759, "genre.10759"), (10762, "genre.10762"), (10763, "genre.10763"),
+    (10764, "genre.10764"), (10765, "genre.10765"), (10766, "genre.10766"),
+    (10767, "genre.10767"), (10768, "genre.10768"), (37, "genre.37"),
+]
+
+
+def _genre_ids(r) -> set[int]:
+    extra = r.extra if isinstance(r.extra, dict) else {}
+    ids: set[int] = set()
+    for g in extra.get("genre_ids") or []:
+        try:
+            ids.add(int(g))
+        except (TypeError, ValueError):
+            pass
+    for g in extra.get("genres") or []:
+        if isinstance(g, dict):
+            try:
+                ids.add(int(g.get("id")))
+            except (TypeError, ValueError):
+                pass
+    return ids
+
+
+def _year_of(r) -> str:
+    extra = r.extra if isinstance(r.extra, dict) else {}
+    year = extra.get("year")
+    if year:
+        return str(year)
+    date = extra.get("release_date") or extra.get("first_air_date") or ""
+    return str(date)[:4]
+
+
+def _rating_of(r) -> float:
+    extra = r.extra if isinstance(r.extra, dict) else {}
+    try:
+        return float(extra.get("rating") or extra.get("vote_average") or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 class _ListWorker(QThread):
@@ -81,8 +128,32 @@ class CatalogueWidget(QWidget):
         self.quality_filter.currentIndexChanged.connect(self._render_page)
         bar.addWidget(QLabel(tr("filter.quality") + " :"))
         bar.addWidget(self.quality_filter)
+
+        bar.addWidget(QLabel(tr("filter.genre") + " :"))
+        self.genre_filter = QComboBox()
+        self.genre_filter.addItem(tr("filter.genre.all"), None)
+        for gid, key in GENRES:
+            self.genre_filter.addItem(tr(key), gid)
+        self.genre_filter.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(self.genre_filter)
+
+        bar.addWidget(QLabel(tr("filter.year") + " :"))
+        self.year_filter = QLineEdit()
+        self.year_filter.setPlaceholderText(tr("filter.year.placeholder"))
+        self.year_filter.setMaximumWidth(80)
+        self.year_filter.textChanged.connect(self._render_page)
+        bar.addWidget(self.year_filter)
+
+        bar.addWidget(QLabel(tr("filter.rating") + " :"))
+        self.rating_filter = QComboBox()
+        self.rating_filter.addItem(tr("filter.rating.all"), None)
+        for note in (6.0, 7.0, 8.0, 9.0):
+            self.rating_filter.addItem(f"≥ {note:g}", note)
+        self.rating_filter.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(self.rating_filter)
+
         self.sort_order = QComboBox()
-        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year")])
+        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
         self.sort_order.currentIndexChanged.connect(self._render_page)
         bar.addWidget(QLabel(tr("filter.sort") + " :"))
         bar.addWidget(self.sort_order)
@@ -160,12 +231,27 @@ class CatalogueWidget(QWidget):
 
     def _filtered(self) -> list[TorrentResult]:
         quality = self.quality_filter.currentText()
-        items = [r for r in self.all_results if quality == tr("filter.quality.all") or quality.lower() in r.quality.lower()]
+        genre_id = self.genre_filter.currentData()
+        year = self.year_filter.text().strip()
+        rating_min = self.rating_filter.currentData()
+        items = []
+        for r in self.all_results:
+            if quality != tr("filter.quality.all") and quality.lower() not in (r.quality or "").lower():
+                continue
+            if genre_id is not None and genre_id not in _genre_ids(r):
+                continue
+            if year and _year_of(r) != year:
+                continue
+            if rating_min is not None and _rating_of(r) < float(rating_min):
+                continue
+            items.append(r)
         sort = self.sort_order.currentText()
         if sort == tr("filter.sort.title"):
             items.sort(key=lambda r: r.title.lower())
         elif sort == tr("filter.sort.year"):
-            items.sort(key=lambda r: (r.extra.get("year") or 0) if isinstance(r.extra, dict) else 0, reverse=True)
+            items.sort(key=lambda r: _year_of(r), reverse=True)
+        elif sort == tr("filter.sort.rating"):
+            items.sort(key=_rating_of, reverse=True)
         return items
 
     def _render_page(self) -> None:

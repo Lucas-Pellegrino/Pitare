@@ -1,0 +1,90 @@
+"""Tests offscreen des filtres du catalogue (genre, annee, note min., tri note)."""
+
+import os
+import time
+
+import pytest
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from pitare.daemon.client import TorrentResult
+from pitare.ui.catalogue import CatalogueWidget
+
+
+@pytest.fixture(scope="module")
+def app():
+    """Une seule QApplication pour tout le module (Qt offscreen)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+RESULTS = [
+    TorrentResult(title="Alpha", uri="", media_type="movie", extra={"year": 2020, "rating": 8.5, "genre_ids": [28]}),
+    TorrentResult(title="Beta", uri="", media_type="movie", extra={"year": 1999, "rating": 5.0, "genre_ids": [35]}),
+    TorrentResult(title="Gamma", uri="", media_type="show", extra={"first_air_date": "2010-05-01", "vote_average": 7.2, "genres": [{"id": 18, "name": "Drame"}]}),
+]
+
+
+class FakeClient:
+    base_url = "http://127.0.0.1:65220"
+
+    def list(self, kind, list_name, genre=None, page=1):
+        return RESULTS
+
+
+def _wait_loaded(w, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while w._worker is not None and w._worker.isRunning() and time.monotonic() < deadline:
+        w._worker.wait(100)
+        QTest.qWait(20)
+    QTest.qWait(50)
+
+
+@pytest.fixture
+def catalogue(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    w = CatalogueWidget(FakeClient())
+    w.show()
+    _wait_loaded(w)
+    yield w
+    w.close()
+    w.deleteLater()
+
+
+def _titles(w):
+    return [r.title for r in w._filtered()]
+
+
+def test_no_filter_returns_all(app, catalogue):
+    assert sorted(_titles(catalogue)) == ["Alpha", "Beta", "Gamma"]
+
+
+def test_genre_filter(app, catalogue):
+    idx = next(i for i in range(catalogue.genre_filter.count())
+               if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(idx)
+    assert _titles(catalogue) == ["Alpha"]
+
+
+def test_year_filter_uses_release_or_air_date(app, catalogue):
+    catalogue.year_filter.setText("2010")
+    assert _titles(catalogue) == ["Gamma"]
+    catalogue.year_filter.setText("1999")
+    assert _titles(catalogue) == ["Beta"]
+
+
+def test_rating_min_filter(app, catalogue):
+    idx = next(i for i in range(catalogue.rating_filter.count())
+               if catalogue.rating_filter.itemData(i) == 8.0)
+    catalogue.rating_filter.setCurrentIndex(idx)
+    assert _titles(catalogue) == ["Alpha"]
+
+
+def test_sort_by_rating(app, catalogue):
+    idx = next(i for i in range(catalogue.sort_order.count())
+               if catalogue.sort_order.itemText(i).lower() in ("note", "rating"))
+    catalogue.sort_order.setCurrentIndex(idx)
+    assert _titles(catalogue)[0] == "Alpha"
