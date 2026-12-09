@@ -6,9 +6,21 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QTableWidgetItem, QVBoxLayout, QWidget
 
 ROW_HEIGHT = 56
+
+
+class NumericTableItem(QTableWidgetItem):
+    """Item de table trie sur la valeur numerique de UserRole, pas sur le texte
+    affiche : evite le tri lexicographique ("97" > "864" en texte)."""
+
+    def __lt__(self, other) -> bool:
+        a = self.data(Qt.ItemDataRole.UserRole)
+        b = other.data(Qt.ItemDataRole.UserRole)
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return a < b
+        return super().__lt__(other)
 
 
 class RowWidget(QWidget):

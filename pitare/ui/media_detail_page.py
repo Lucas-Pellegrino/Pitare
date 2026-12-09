@@ -36,6 +36,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from ..media import format_size
+from .rows import NumericTableItem
 from .thumbnails import CARD_SIZE, ThumbnailLoader, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
@@ -464,14 +465,14 @@ class MediaDetailPage(QWidget):
                 title.setData(Qt.ItemDataRole.UserRole, stream)
                 self.streams_table.setItem(row, 0, title)
                 self.streams_table.setItem(row, 1, QTableWidgetItem(stream.quality or "-"))
-                size_item = QTableWidgetItem(format_size(stream.size) if stream.size else "-")
+                size_item = NumericTableItem(format_size(stream.size) if stream.size else "-")
                 size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
                 self.streams_table.setItem(row, 2, size_item)
-                seeds_item = QTableWidgetItem(str(stream.seeders))
+                seeds_item = NumericTableItem(str(stream.seeders))
                 seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
                 self.streams_table.setItem(row, 3, seeds_item)
                 self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
-                rank_item = QTableWidgetItem(str(rank))
+                rank_item = NumericTableItem(str(rank))
                 rank_item.setData(Qt.ItemDataRole.UserRole, rank)
                 self.streams_table.setItem(row, 5, rank_item)
             self.streams_table.setSortingEnabled(True)

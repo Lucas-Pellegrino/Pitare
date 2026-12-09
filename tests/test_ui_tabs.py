@@ -158,6 +158,30 @@ def test_page_streams_rendered_as_sortable_table(app):
     assert len(played) == 1 and played[0].title.startswith("Matrix.")
 
 
+def test_streams_table_sorts_seeds_numerically(app):
+    """Le tri par seeds/taille doit etre numerique, pas lexicographique
+    (sinon "97" > "864" en texte)."""
+    client = ElementumClient(session=FakeSession([
+        ("/api/movies/603/streams", [
+            {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "S97", "resolution": "1080p",
+             "size_bytes": 97, "seeds": 97, "provider": "P", "info_hash": "a" * 40},
+            {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "S864", "resolution": "1080p",
+             "size_bytes": 864, "seeds": 864, "provider": "P", "info_hash": "b" * 40},
+            {"uri": "magnet:?xt=urn:btih:" + "c" * 40, "name": "S9", "resolution": "1080p",
+             "size_bytes": 9, "seeds": 9, "provider": "P", "info_hash": "c" * 40},
+        ]),
+    ]))
+    page = MediaDetailPage(client)
+    page.show_media(TorrentResult(title="M", uri="", media_type="movie", extra={"tmdb_id": 603}))
+    assert wait_view(page, "streams")
+    page.streams_table.sortByColumn(3, Qt.SortOrder.DescendingOrder)  # seeds desc
+    order = [page.streams_table.item(r, 0).text() for r in range(page.streams_table.rowCount())]
+    assert order == ["S864", "S97", "S9"]
+    page.streams_table.sortByColumn(2, Qt.SortOrder.DescendingOrder)  # taille desc
+    order = [page.streams_table.item(r, 0).text() for r in range(page.streams_table.rowCount())]
+    assert order == ["S864", "S97", "S9"]
+
+
 def test_page_back_at_root_emits_back_requested(app):
     client = ElementumClient(session=FakeSession([matrix_streams_route()]))
     page = MediaDetailPage(client)
