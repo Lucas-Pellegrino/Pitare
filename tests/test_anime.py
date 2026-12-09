@@ -59,6 +59,14 @@ def test_list_anime_passes_sort_and_season():
     assert results[0].anilist_id == 21
 
 
+def test_list_query_uses_valid_graphql_enum():
+    # AniList renvoie 400 'Unknown type Season' si l'enum est faux (MediaSeason requis)
+    from pitare.anime import LIST_QUERY
+
+    assert "$season: MediaSeason" in LIST_QUERY
+    assert "$season: Season)" not in LIST_QUERY
+
+
 def test_parse_media_handles_missing_fields():
     e = parse_media({"id": 5, "title": {"romaji": "X"}})
     assert e.title == "X" and e.episodes == 0 and e.score == 0.0 and e.genres == []

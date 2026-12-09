@@ -36,7 +36,7 @@ SEARCH_QUERY = (
 )
 
 LIST_QUERY = (
-    "query ($page: Int, $perPage: Int, $sort: [MediaSort], $seasonYear: Int, $season: Season) {\n"
+    "query ($page: Int, $perPage: Int, $sort: [MediaSort], $seasonYear: Int, $season: MediaSeason) {\n"
     "  Page(page: $page, perPage: $perPage) {\n"
     "    media(type: ANIME, sort: $sort, seasonYear: $seasonYear, season: $season) {\n"
     f"      {_MEDIA_FIELDS}\n"
