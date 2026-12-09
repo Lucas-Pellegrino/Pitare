@@ -255,10 +255,6 @@ class AnimeTab(QWidget):
         pager.addStretch(1)
         layout.addLayout(pager)
 
-        self.status_label = QLabel("")
-        self.status_label.setObjectName("subtitle")
-        layout.addWidget(self.status_label)
-
         self._genre_worker: _FetchWorker | None = None
         self.reload()
         self._start_genres()
@@ -341,7 +337,7 @@ class AnimeTab(QWidget):
         search = self.search_edit.text().strip()
         filters = self._collect_filters()
         filters.update(preset_filters)  # le preset (saison en cours) prime sur le filtre statut manuel
-        self.status_label.setText(tr("anime.loading"))
+        self.count_label.setText(tr("anime.loading"))
         self._start(lambda: browse_anime(page=1, per_page=100, sort=sort, search=search, filters=filters))
 
     def _on_search(self) -> None:
@@ -369,7 +365,7 @@ class AnimeTab(QWidget):
     def _on_failed(self, message: str) -> None:
         self._release_worker()
         self.entries = []
-        self.status_label.setText(tr("anime.error").format(exc=message))
+        self.count_label.setText(tr("anime.error").format(exc=message))
         self._render_page()
 
     def _render_page(self) -> None:
@@ -393,7 +389,6 @@ class AnimeTab(QWidget):
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
-        self.status_label.setText(tr("anime.count").format(n=len(items)))
         self.count_label.setText(tr("anime.count").format(n=len(items)))
 
     def _prev_page(self) -> None:

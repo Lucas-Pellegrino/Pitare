@@ -40,9 +40,6 @@ class DownloadsView(QWidget):
         self.client = client
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
-        self.title = QLabel(tr("downloads.title"))
-        self.title.setObjectName("title")
-        layout.addWidget(self.title)
         from . import icons as ui_icons
         from .empty_state import ICON_COLOR
 
@@ -65,6 +62,9 @@ class DownloadsView(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
+        # dernière colonne (état) à sa taille de contenu, pas étirée sur toute la largeur
+        self.table.horizontalHeader().setStretchLastSection(False)
+        self.table.horizontalHeader().setSectionResizeMode(len(HEADER_KEYS) - 1, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.table, 1)
         btn_row = QHBoxLayout()
         self.pause_btn = QPushButton(tr("downloads.pause"))
@@ -120,7 +120,6 @@ class DownloadsView(QWidget):
                 if col in (1, 2, 3):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
-        self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setVisible(bool(torrents))
         self.empty_wrap.setVisible(not torrents)
         self.status_label.setText(tr("downloads.count").format(n=len(torrents)))

@@ -33,10 +33,6 @@ class HistoryView(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
 
-        self.title = QLabel(tr("nav.history"))
-        self.title.setObjectName("title")
-        layout.addWidget(self.title)
-
         self.tabs = QTabWidget()
         self.lists: dict[str, QListWidget] = {}
         for key in _TAB_KEYS:

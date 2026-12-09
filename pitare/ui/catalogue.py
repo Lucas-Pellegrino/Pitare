@@ -204,10 +204,6 @@ class CatalogueWidget(QWidget):
         pager.addWidget(self.next_btn)
         pager.addStretch(1)
         llayout.addLayout(pager)
-
-        self.status_label = QLabel("")
-        self.status_label.setObjectName("subtitle")
-        llayout.addWidget(self.status_label)
         self.stack.addWidget(left)
 
         self.reload()
@@ -232,7 +228,7 @@ class CatalogueWidget(QWidget):
             return
         self.page = 0
         _, kind, list_name = LISTS[self.list_filter.currentIndex()]
-        self.status_label.setText(tr("catalog.loading"))
+        self.count_label.setText(tr("catalog.loading"))
         self.list_filter.setEnabled(False)
         worker = _ListWorker(lambda: self.client.list(kind, list_name))
         worker.done.connect(self._on_list_done)
@@ -257,7 +253,7 @@ class CatalogueWidget(QWidget):
         self._release_worker()
         self.list_filter.setEnabled(True)
         self.all_results = []
-        self.status_label.setText(tr("catalog.error").format(exc=message))
+        self.count_label.setText(tr("catalog.error").format(exc=message))
         self._render_page()
 
     def _filtered(self) -> list[TorrentResult]:
@@ -304,7 +300,6 @@ class CatalogueWidget(QWidget):
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
-        self.status_label.setText(tr("catalog.count").format(n=len(items)))
         self.count_label.setText(tr("catalog.count").format(n=len(items)))
         self.list_filter.setEnabled(self._worker is None)
 
