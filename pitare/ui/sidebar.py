@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 NAV = [
     ("nav.search", "\U0001F50D"),
     ("nav.catalog", "\U0001F3AC"),
+    ("nav.anime", "\U0001F320"),
     ("nav.downloads", "\u2B07\uFE0F"),
     ("nav.history", "\U0001F552"),
 ]
