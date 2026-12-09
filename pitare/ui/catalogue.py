@@ -203,6 +203,21 @@ class CatalogueWidget(QWidget):
 
         self.reload()
 
+    def stop(self) -> None:
+        """Arrete le worker en cours (appele a la fermeture de la fenetre :
+        un QThread detruit en vol fait avorter le process)."""
+        worker, self._worker = self._worker, None
+        if worker is None:
+            return
+        try:
+            worker.done.disconnect(self._on_list_done)
+            worker.failed.disconnect(self._on_list_failed)
+        except (TypeError, RuntimeError):
+            pass
+        if worker.isRunning():
+            worker.terminate()
+            worker.wait(2000)
+
     def reload(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
@@ -216,14 +231,21 @@ class CatalogueWidget(QWidget):
         self._worker = worker
         worker.start()
 
+    def _release_worker(self) -> None:
+        """Lache la reference du worker en attendant la fin reelle du thread
+        (sinon le GC detruit le QThread en cours -> abort du process)."""
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.wait(2000)
+
     def _on_list_done(self, results: list) -> None:
-        self._worker = None
+        self._release_worker()
         self.list_filter.setEnabled(True)
         self.all_results = results
         self._render_page()
 
     def _on_list_failed(self, message: str) -> None:
-        self._worker = None
+        self._release_worker()
         self.list_filter.setEnabled(True)
         self.all_results = []
         self.status_label.setText(tr("catalog.error").format(exc=message))

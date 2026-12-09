@@ -68,6 +68,33 @@ def test_ui_anime_tab_open_media_signal(app, monkeypatch, tmp_path):
     w.deleteLater()
 
 
+def test_ui_anime_tab_stop_ends_running_worker(app, monkeypatch, tmp_path):
+    """Regression crash au lancement : stop() doit terminer un worker en vol
+    (sinon 'QThread: Destroyed while running' -> abort du process)."""
+    import threading
+
+    import pitare.ui.anime_tab as at
+
+    release = threading.Event()
+
+    def hanging(*a, **k):
+        release.wait(10)
+        return []
+
+    monkeypatch.setattr(at, "list_anime", lambda *a, **k: [])  # init rapide
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w._start(lambda: hanging())  # worker en vol
+    worker = w._worker
+    assert worker is not None and worker.isRunning()
+    w.stop()
+    assert w._worker is None
+    release.set()
+    worker.wait(5000)
+    assert not worker.isRunning()
+    w.deleteLater()
+
+
 def test_ui_anime_tab_search_uses_search_anime(app, monkeypatch, tmp_path):
     import pitare.ui.anime_tab as at
 

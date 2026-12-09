@@ -274,6 +274,14 @@ class MainWindow(QMainWindow):
         self.sidebar.set_current(0)
         self.search_tab.run_search(query, local=local)
 
+    def closeEvent(self, event) -> None:
+        """Arrete les workers en vol avant teardown (un QThread detruit en cours
+        d'execution fait avorter le process avec 'QThread: Destroyed while...')."""
+        self.anime_tab.stop()
+        self.catalogue.stop()
+        self.detail_page._stop_worker()
+        super().closeEvent(event)
+
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
         titles = [tr("nav.search"), tr("nav.catalog"), tr("nav.anime"), tr("nav.downloads"), tr("nav.history")]
