@@ -1,8 +1,14 @@
-"""Feuille de style generee a partir des tokens (tokens.py). Voir docs/DESIGN.md."""
+"""Feuille de style v3 ("Nocturne") generee a partir des tokens v3 (tokens.py).
+
+Regles : couleurs 100% depuis tokens ; ombres = elevation (QSS ne sait pas faire
+d'ombres -> apply_dialog_shadow/shadow avec QGraphicsDropShadowEffect) ; bordures
+reservees aux inputs, separateurs et selections ; focus visible partout.
+Voir docs/DESIGN.md et docs/superpowers/plans/2026-12-09-visual-redesign.md.
+"""
 
 from __future__ import annotations
 
-from .tokens import RADII, TYPE, tokens
+from .tokens import ELEVATIONS, RADII, TYPE, tokens
 
 
 def _qss(t: dict) -> str:
@@ -10,24 +16,26 @@ def _qss(t: dict) -> str:
     ty = TYPE
     return f"""
 * {{ font-family: "Segoe UI", "DejaVu Sans", sans-serif; }}
-# ATTENTION ordre des regles : QWidget transparent AVANT QMainWindow/QDialog,
-# sinon la regle generique (meme specificite, plus tardive) masquerait leur fond.
+/* ATTENTION ordre des regles : QWidget transparent AVANT QMainWindow/QDialog,
+   sinon la regle generique (meme specificite, plus tardive) masquerait leur fond. */
 QWidget {{ color: {t['text']}; font-size: {ty['body']}px; background: transparent; }}
 QMainWindow, QDialog {{
     background: {t['bg']};
     color: {t['text']};
 }}
 
-QLabel#pageTitle {{ font-size: {ty['title']}px; font-weight: 700; color: {t['text']}; }}
+/* --- typographie --- */
+QLabel#pageTitle {{ font-size: {ty['title']}px; font-weight: 700; letter-spacing: -0.01em; color: {t['text']}; }}
+QLabel#title {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}
 QLabel#sectionLabel {{
     font-size: {ty['caption']}px;
     font-weight: 700;
     color: {t['faint']};
     text-transform: uppercase;
-    letter-spacing: 1px;
+    letter-spacing: 0.08em;
 }}
 QLabel#logo {{
-    background: ACCENT;
+    background: {t['accent']};
     color: #ffffff;
     border-radius: 10px;
     padding: 5px 11px;
@@ -35,27 +43,32 @@ QLabel#logo {{
     font-size: 17px;
 }}
 QLabel#appName {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}
-QLabel#daemonPill, QPushButton#daemonPill {{
-    border-radius: 10px;
-    padding: 4px 10px;
-    font-size: {ty['caption']}px;
-    font-weight: 600;
-    color: #ffffff;
-    border: none;
-}}
 QLabel#subtitle, QLabel#status {{ color: {t['muted']}; }}
+QLabel#body {{ color: {t['text']}; }}
 QLabel#emptyTitle {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}
 QLabel#emptyHint, QLabel#placeholder {{ color: {t['muted']}; font-size: {ty['body']}px; }}
+QLabel#empty {{ color: {t['muted']}; }}
 QLabel#chip {{
     background: {t['surface_2']};
     border: 1px solid {t['border']};
-    border-radius: 10px;
-    padding: 3px 9px;
+    border-radius: 999px;
+    padding: 3px 10px;
     font-size: {ty['caption']}px;
     font-weight: 600;
     color: {t['muted']};
 }}
 
+/* --- pilules --- */
+QLabel#daemonPill, QPushButton#daemonPill {{
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: {ty['caption']}px;
+    font-weight: 600;
+    color: #ffffff;
+    border: none;
+}}
+
+/* --- champs --- */
 QLineEdit, QComboBox, QSpinBox {{
     background: {t['input']};
     border: 1px solid {t['border']};
@@ -64,7 +77,9 @@ QLineEdit, QComboBox, QSpinBox {{
     color: {t['text']};
     selection-background-color: {t['accent']};
 }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {t['accent']}; }}
+QLineEdit#globalSearch {{ padding-left: 34px; }}  /* icône loupe peinte à gauche */
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {t['accent']}; outline: none; }}
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {t['faint']}; background: {t['surface_2']}; }}
 QLineEdit::placeholder {{ color: {t['faint']}; }}
 QComboBox QAbstractItemView {{
     background: {t['surface']};
@@ -75,6 +90,7 @@ QComboBox QAbstractItemView {{
     outline: none;
 }}
 
+/* --- boutons --- */
 QPushButton {{
     background: {t['accent']};
     color: #ffffff;
@@ -87,18 +103,20 @@ QPushButton {{
 QPushButton:hover {{ background: {t['accent_hover']}; }}
 QPushButton:pressed {{ background: {t['accent']}; }}
 QPushButton:disabled {{ background: {t['surface_2']}; color: {t['faint']}; }}
-QPushButton:focus {{ border: 2px solid {t['text']}; }}
+QPushButton:focus {{ border: 2px solid {t['accent_text']}; }}
 QPushButton#secondary {{
     background: {t['input']};
     color: {t['text']};
     border: 1px solid {t['border']};
 }}
 QPushButton#secondary:hover {{ background: {t['surface_2']}; border-color: {t['border_strong']}; }}
+QPushButton#secondary:focus {{ border: 2px solid {t['accent']}; }}
 QPushButton#ghost {{ background: transparent; color: {t['muted']}; border: none; }}
 QPushButton#ghost:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#danger {{ background: {t['danger']}; color: #ffffff; }}
 QPushButton#danger:hover {{ background: {t['danger_hover']}; }}
 
+/* --- tables --- */
 QTableWidget {{
     background: {t['surface']};
     alternate-background-color: {t['surface_2']};
@@ -109,6 +127,7 @@ QTableWidget {{
     selection-color: {t['text']};
     outline: none;
 }}
+QTableWidget:focus {{ border: 1px solid {t['accent']}; }}
 QTableWidget::item {{ padding: 8px 10px; border: none; color: {t['text']}; }}
 QTableWidget::item:hover {{ background: {t['surface_2']}; }}
 QTableWidget::item:selected {{
@@ -126,9 +145,10 @@ QHeaderView::section {{
     font-weight: 700;
     text-transform: uppercase;
     font-size: {ty['caption']}px;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.05em;
 }}
 
+/* --- progression --- */
 QProgressBar {{
     background: {t['input']};
     border: none;
@@ -145,6 +165,7 @@ QStatusBar {{
     border-top: 1px solid {t['border']};
 }}
 
+/* --- listes --- */
 QListWidget {{
     background: {t['surface']};
     border: 1px solid {t['border']};
@@ -152,11 +173,12 @@ QListWidget {{
     padding: 4px;
     outline: none;
 }}
+QListWidget:focus {{ border: 1px solid {t['accent']}; }}
 QListWidget::item {{
     padding: 12px 12px;
     border-radius: {r['sm']}px;
     color: {t['text']};
-    font-size: {ty['body'] + 1}px;
+    font-size: {ty['body']}px;
     border-left: 3px solid transparent;
 }}
 QListWidget::item:hover {{ background: {t['surface_2']}; border-left: 3px solid {t['border_strong']}; }}
@@ -167,7 +189,8 @@ QListWidget::item:selected {{
     font-weight: 600;
 }}
 
-QLabel#rowSubtitle, QLabel#rowMeta {{ color: MUTED; }}
+QLabel#rowTitle {{ color: {t['text']}; }}
+QLabel#rowSubtitle, QLabel#rowMeta {{ color: {t['muted']}; }}
 
 QSplitter::handle {{ background: {t['border']}; }}
 QSplitter::handle:horizontal {{ width: 1px; }}
@@ -184,13 +207,14 @@ QToolTip {{
 QMenu {{
     background: {t['surface']};
     border: 1px solid {t['border_strong']};
-    border-radius: {r['sm']}px;
+    border-radius: {r['md']}px;
 }}
 QMenu::item {{ padding: 8px 14px; border-radius: {r['sm']}px; }}
 QMenu::item:selected {{ background: {t['accent_soft']}; }}
 
 QScrollArea {{ background: transparent; border: none; }}
 
+/* --- sidebar --- */
 QListWidget#sidebar {{
     background: {t['bg_rail']};
     border: none;
@@ -212,6 +236,7 @@ QListWidget#sidebar::item:selected {{
     color: {t['text']};
 }}
 
+/* --- zones structurelles --- */
 QWidget#detailsPanel {{
     background: {t['bg_rail']};
     border-left: 1px solid {t['border']};
@@ -221,16 +246,18 @@ QWidget#miniPlayer {{
     border-top: 1px solid {t['border']};
 }}
 
+/* --- grilles de cartes --- */
 QListWidget#cardGrid {{ background: transparent; border: none; outline: none; }}
 QListWidget#cardGrid::item {{
     background: transparent;
-    border: 2px solid transparent;
-    border-radius: {r['lg']}px;
+    border: 2px solid {t['border']};
+    border-radius: {r['card']}px;
     padding: 0px;
 }}
 QListWidget#cardGrid::item:hover {{ border: 2px solid {t['border_strong']}; }}
 QListWidget#cardGrid::item:selected {{ border: 2px solid {t['accent']}; }}
 
+/* --- onglets --- */
 QTabWidget::pane {{ border: none; background: transparent; }}
 QTabBar::tab {{
     background: transparent;
@@ -242,7 +269,9 @@ QTabBar::tab {{
 }}
 QTabBar::tab:selected {{ color: {t['text']}; border-bottom: 2px solid {t['accent']}; }}
 QTabBar::tab:hover {{ color: {t['text']}; }}
+QTabBar::tab:focus {{ border-bottom: 2px solid {t['accent']}; }}
 
+/* --- cases à cocher --- */
 QCheckBox {{ spacing: 8px; color: {t['text']}; }}
 QCheckBox::indicator {{
     width: 16px; height: 16px;
@@ -251,22 +280,26 @@ QCheckBox::indicator {{
     background: {t['input']};
 }}
 QCheckBox::indicator:checked {{ background: {t['accent']}; border: 1px solid {t['accent']}; }}
+QCheckBox:focus {{ border: none; }}
 
-QSlider::groove:horizontal {{ height: 4px; background: {t['input']}; border-radius: 2px; }}
+/* --- sliders --- */
+QSlider::groove:horizontal {{ height: 6px; background: {t['input']}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
     background: {t['text']};
-    width: 12px; height: 12px;
+    width: 14px; height: 14px;
     margin: -4px 0;
-    border-radius: 6px;
+    border-radius: 7px;
 }}
-QSlider::sub-page:horizontal {{ background: {t['accent']}; border-radius: 2px; }}
+QSlider::sub-page:horizontal {{ background: {t['accent']}; border-radius: 3px; }}
+QSlider:focus {{ outline: none; }}
 
-QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: {t['border_strong']}; border-radius: 5px; min-height: 24px; }}
+/* --- scrollbars fines --- */
+QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t['border_strong']}; border-radius: 4px; min-height: 24px; }}
 QScrollBar::handle:vertical:hover {{ background: {t['faint']}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
-QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: {t['border_strong']}; border-radius: 5px; min-width: 24px; }}
+QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t['border_strong']}; border-radius: 4px; min-width: 24px; }}
 QScrollBar::handle:horizontal:hover {{ background: {t['faint']}; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
@@ -285,17 +318,23 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
     return qss
 
 
-def stylesheet(theme: str, accent: str = "#6c8cff", density: str = "comfortable", tv: bool = False) -> str:
-    return _scaled(_qss(tokens(theme, accent)).replace("ACCENT", accent).replace("MUTED", tokens(theme, accent)["muted"]), density, tv)
+def stylesheet(theme: str, accent: str | None = None, density: str = "comfortable", tv: bool = False) -> str:
+    return _scaled(_qss(tokens(theme, accent)), density, tv)
 
 
-def apply_dialog_shadow(dialog) -> None:
-    """Ombre portee douce sur les dialogues (le QSS ne sait pas faire d'ombres)."""
+def shadow(widget, level: int = 4) -> None:
+    """Ombre portée d'un niveau ELEVATIONS[level] (0 bouton → 4 dialogue/toast)."""
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QGraphicsDropShadowEffect
 
-    eff = QGraphicsDropShadowEffect(dialog)
-    eff.setBlurRadius(24)
-    eff.setOffset(0, 4)
-    eff.setColor(QColor(0, 0, 0, 90))
-    dialog.setGraphicsEffect(eff)
+    e = ELEVATIONS[max(0, min(level, len(ELEVATIONS) - 1))]
+    eff = QGraphicsDropShadowEffect(widget)
+    eff.setBlurRadius(e["blur"])
+    eff.setOffset(0, e["y"])
+    eff.setColor(QColor(0, 0, 0, e["alpha"]))
+    widget.setGraphicsEffect(eff)
+
+
+def apply_dialog_shadow(dialog) -> None:
+    """Ombre niveau 4 (modale) sur les dialogues."""
+    shadow(dialog, level=4)

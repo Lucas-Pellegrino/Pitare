@@ -28,7 +28,7 @@ class Settings:
     ask_subtitle_language: bool = True  # demander la langue des sous-titres a chaque lecture
     auto_next_episode: bool = True  # lancer l'episode suivant a la fin d'un episode
     theme: str = "dark"
-    accent_color: str = "#5b8def"
+    accent_color: str = "#4F46E5"  # indigo Nocturne (blanc dessus 6.3:1, AA)
     density: str = "comfortable"
     tv_mode: bool = False
     language: str = "fr"

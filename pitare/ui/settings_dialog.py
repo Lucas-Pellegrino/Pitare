@@ -125,7 +125,7 @@ class SettingsDialog(QDialog):
         self.settings.subtitle_fallback_language = self.sub_fallback.text().strip() or "en"
         self.settings.opensubtitles_username = self.os_user.text().strip()
         self.settings.theme = self.theme.currentText()
-        self.settings.accent_color = self.accent.text().strip() or "#5b8def"
+        self.settings.accent_color = self.accent.text().strip() or "#4F46E5"
         self.settings.density = self.density.currentText()
         self.settings.tv_mode = self.tv_mode.isChecked()
         self.settings.language = self.language.currentText()
