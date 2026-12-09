@@ -33,12 +33,13 @@ QLabel#logo {{
     font-size: 17px;
 }}
 QLabel#appName {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}
-QLabel#daemonPill {{
+QLabel#daemonPill, QPushButton#daemonPill {{
     border-radius: 10px;
     padding: 4px 10px;
     font-size: {ty['caption']}px;
     font-weight: 600;
     color: #ffffff;
+    border: none;
 }}
 QLabel#subtitle, QLabel#status {{ color: {t['muted']}; }}
 QLabel#emptyTitle {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QSpinBox,
     QSplitter,
     QStackedWidget,
@@ -83,7 +84,7 @@ class MainWindow(QMainWindow):
         self._status_timer.timeout.connect(self._poll_status)
 
         self._daemon_timer = QTimer(self)
-        self._daemon_timer.setInterval(5000)
+        self._daemon_timer.setInterval(10000)
         self._daemon_timer.timeout.connect(self._refresh_daemon_label)
         self._daemon_timer.start()
 
@@ -108,8 +109,10 @@ class MainWindow(QMainWindow):
         self.page_title = QLabel(tr("nav.search"))
         self.page_title.setObjectName("pageTitle")
         top.addWidget(self.page_title)
-        self.daemon_label = QLabel("")
+        self.daemon_label = QPushButton("")
         self.daemon_label.setObjectName("daemonPill")
+        self.daemon_label.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.daemon_label.clicked.connect(self._show_daemon_health)
         top.addWidget(self.daemon_label)
         root.addLayout(top)
 
@@ -279,13 +282,41 @@ class MainWindow(QMainWindow):
             self.history_view.refresh()
 
     def _refresh_daemon_label(self) -> None:
-        ok = self.client.ping()
-        state = tr("daemon.online") if ok else tr("daemon.offline")
-        self.daemon_label.setText(f"\u25CF {state}")
+        h = self.client.health()
+        self._health = h
+        if h.get("online"):
+            self.daemon_label.setText(
+                tr("daemon.health.online").format(
+                    version=h.get("version") or "?",
+                    providers=f'{h["providers_enabled"]}/{h["providers_total"]}',
+                )
+            )
+            self.daemon_label.setStyleSheet("QPushButton#daemonPill { background: #30a46c; }")
+        else:
+            self.daemon_label.setText(tr("daemon.offline"))
+            self.daemon_label.setStyleSheet("QPushButton#daemonPill { background: #e5484d; }")
         self.daemon_label.setToolTip(self.client.base_url)
-        self.daemon_label.setStyleSheet(
-            "QLabel#daemonPill { background: %s; }" % ("#30a46c" if ok else "#e5484d")
-        )
+
+    def _daemon_health_menu_texts(self) -> list[str]:
+        """Lignes du menu de sante — testable sans ouvrir le menu modal."""
+        h = getattr(self, "_health", {}) or {}
+        if not h.get("online"):
+            return [tr("daemon.offline")]
+        return [
+            tr("daemon.health.version").format(version=h.get("version") or "?"),
+            tr("daemon.health.providers").format(enabled=h["providers_enabled"], total=h["providers_total"]),
+            tr("daemon.health.torrents").format(n=h["torrents_active"]),
+            self.client.base_url,
+        ]
+
+    def _show_daemon_health(self) -> None:
+        menu = QMenu(self)
+        for text in self._daemon_health_menu_texts():
+            menu.addAction(text).setEnabled(False)
+        menu.addSeparator()
+        refresh = menu.addAction(tr("daemon.health.refresh"))
+        refresh.triggered.connect(self._refresh_daemon_label)
+        menu.exec(self.daemon_label.mapToGlobal(self.daemon_label.rect().bottomLeft()))
 
     def _play_entry(self, entry: dict) -> None:
         self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),

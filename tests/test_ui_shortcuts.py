@@ -28,6 +28,10 @@ class FakeClient:
     def ping(self):
         return False
 
+    def health(self):
+        return {"online": True, "version": "0.0.1", "providers_enabled": 84,
+                "providers_total": 85, "torrents_active": 2}
+
     def list(self, kind, list_name):
         return []
 
@@ -141,3 +145,12 @@ def test_auto_next_episode_plays_next_stream(app, window, monkeypatch):
     w = window._auto_next_worker  # attendre la fin reelle du thread (pas de QThread orphelin)
     if w is not None:
         w.wait(2000)
+
+
+def test_daemon_health_button_shows_summary(app, window):
+    window._refresh_daemon_label()
+    assert "0.0.1" in window.daemon_label.text()
+    assert "84/85" in window.daemon_label.text()
+    texts = window._daemon_health_menu_texts()
+    assert any("2" in t for t in texts)  # torrents actifs
+    assert window.client.base_url in texts
