@@ -247,7 +247,11 @@ class MediaDetailPage(QWidget):
         self.loader.request(f"poster:{tmdb_id}", poster, result.title)
         self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
         if result.media_type in SHOW_TYPES:
-            self._start_fetch("seasons", lambda: self.client.show(tmdb_id))
+            if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
+                # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
+                self._show_anime_seasons(int(result.extra.get("episodes_count") or 0))
+            else:
+                self._start_fetch("seasons", lambda: self.client.show(tmdb_id))
         else:
             # streams en NDJSON (patch daemon) : affichage au fur et a mesure des providers
             self._start_fetch(
@@ -258,9 +262,43 @@ class MediaDetailPage(QWidget):
                 streaming=True,
             )
 
+    def _anime_fallback_media(self):
+        """TorrentResult anime courant sans tmdb_id, ou None."""
+        tmdb_id = self._tmdb_id()
+        if tmdb_id:
+            return None
+        for name, payload in self._stack:
+            if name == "media" and isinstance(payload, TorrentResult):
+                extra = payload.extra if isinstance(payload.extra, dict) else {}
+                if extra.get("anime"):
+                    return payload
+        return None
+
+    def _show_anime_seasons(self, count: int) -> None:
+        """Anime sans fiche TMDB : une saison synthetique de `count` episodes."""
+        payload = {"seasons": [{
+            "season_number": 1,
+            "name": tr("anime.no_tmdb"),
+            "episode_count": max(1, int(count)),
+        }]}
+        self._stack.append(("seasons", payload))
+        self._set_list_state("ready")
+        self._set_view("seasons")
+
     def open_season(self, season_number: int) -> None:
         """Saison -> liste des épisodes."""
         tmdb_id = self._tmdb_id()
+        anime = self._anime_fallback_media()
+        if anime is not None:
+            count = int((anime.extra or {}).get("episodes_count") or 0)
+            payload = {"episodes": [
+                {"episode_number": i, "name": f"Episode {i}", "overview": "", "air_date": ""}
+                for i in range(1, max(1, count) + 1)
+            ]}
+            self._stack.append(("episodes", payload))
+            self._set_list_state("ready")
+            self._set_view("episodes")
+            return
         self._start_fetch("episodes", lambda: self.client.season(tmdb_id, int(season_number)))
 
     def open_episode(self, season: int, episode: int) -> None:
