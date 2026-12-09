@@ -80,6 +80,7 @@ class SearchTab(QWidget):
         self._local_results: list[TorrentResult] = []  # entrees bibliothèque (recherche globale)
         self._worker: _SearchWorker | None = None
         self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
+        self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self._loading = False
         self.page = 0
         self._sort_col = -1
@@ -319,10 +320,24 @@ class SearchTab(QWidget):
             # TMDB : pas d'evenements de progression -> barre indeterminee (busy)
             self.progress_bar.setRange(0, 0 if not self.raw_mode else 100)
 
+    def _release_worker(self) -> None:
+        """Lache la reference du worker en attendant la fin reelle du thread
+        (sinon le GC detruit le QThread en cours -> abort du process)."""
+        worker, self._worker = self._worker, None
+        if worker is not None:
+            worker.wait(2000)
+
+    def stop(self) -> None:
+        """Arrete le worker en cours (fermeture fenetre / destruction du widget)."""
+        worker, self._worker = self._worker, None
+        if worker is not None and worker.isRunning():
+            worker.cancelled = True
+            worker.wait(2000)
+
     def _on_search_done(self, results: list) -> None:
         from ..daemon.client import dedup_streams
 
-        self._worker = None
+        self._release_worker()
         local_uris = {r.uri for r in self._local_results}
         remote = [r for r in dedup_streams(list(results)) if r.uri not in local_uris]
         self.results = list(self._local_results) + remote
@@ -330,7 +345,7 @@ class SearchTab(QWidget):
         self._render()
 
     def _on_search_failed(self, message: str) -> None:
-        self._worker = None
+        self._release_worker()
         self.results = []
         self._set_loading(False)
         self.empty_label.setText(tr("catalog.error").format(exc=message))

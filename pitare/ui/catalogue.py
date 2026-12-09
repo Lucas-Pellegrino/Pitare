@@ -111,6 +111,7 @@ class CatalogueWidget(QWidget):
         self.all_results: list[TorrentResult] = []
         self.page = 0
         self._worker: _ListWorker | None = None
+        self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)

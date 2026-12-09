@@ -83,6 +83,7 @@ class AnimeTab(QWidget):
         self.entries: list = []
         self.page = 0
         self._worker: _FetchWorker | None = None
+        self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)

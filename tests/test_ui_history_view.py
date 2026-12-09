@@ -87,7 +87,10 @@ def test_ui_history_dedups_by_normalized_title(app, tmp_path):
     """Deux uris avec le meme titre (ex. .mkv vs sans extension) n'apparaissent qu'une fois."""
     lib = Library(tmp_path / "lib.json")
     lib.record_play("magnet:?a", "The.Boulet.Brothers.2021.mkv", 0.2)
-    lib.record_play("magnet:?b", "The Boulet Brothers 2021", 0.8)  # plus recent -> garde
+    lib.record_play("magnet:?b", "The Boulet Brothers 2021", 0.8)
+    # timestamps explicites : time.time() peut renvoyer la meme valeur aux deux appels
+    lib.data["history"]["magnet:?a"]["updated"] = 1.0
+    lib.data["history"]["magnet:?b"]["updated"] = 2.0  # plus recent -> garde
     view = HistoryView(lib)
     view.show()
     assert view.lists["resume"].count() == 1
