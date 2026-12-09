@@ -598,6 +598,7 @@ def test_play_overlay_shows_live_stats(app):
         ("/api/system/info", {"version": "stub"}),
         ("/api/search", {"items": []}),
         ("/api/movies/lists/popular", {"items": []}),
+        ("/api/playback/s1", {"id": "s1", "state": "ready", "buffer_progress": 100.0}),
     ]))
 
     def fake_play(uri, *a, **k):
