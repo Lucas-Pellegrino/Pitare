@@ -1,0 +1,232 @@
+"""Catalogue anime via l'API GraphQL ouverte AniList (sans cle, ~90 req/min).
+
+Module pur (sans Qt) : requetes GraphQL, parsing en AnimeEntry, resolution
+du tmdb_id via le daemon TMDB (avec cache disque), et conversion en
+TorrentResult compatible avec la MediaDetailPage existante.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import requests
+
+log = logging.getLogger(__name__)
+
+ANILIST_URL = "https://graphql.anilist.co"
+
+_MEDIA_FIELDS = """
+  id idMal
+  title { romaji english native }
+  episodes seasonYear format status meanScore popularity
+  genres tags { name }
+  coverImage { large } bannerImage description(asHtml: false)
+  studios(isMain: true) { nodes { name } }
+"""
+
+SEARCH_QUERY = (
+    "query ($search: String, $page: Int, $perPage: Int) {\n"
+    "  Page(page: $page, perPage: $perPage) {\n"
+    "    media(type: ANIME, search: $search, sort: [POPULARITY_DESC]) {\n"
+    f"      {_MEDIA_FIELDS}\n"
+    "    }\n  }\n}"
+)
+
+LIST_QUERY = (
+    "query ($page: Int, $perPage: Int, $sort: [MediaSort], $seasonYear: Int, $season: Season) {\n"
+    "  Page(page: $page, perPage: $perPage) {\n"
+    "    media(type: ANIME, sort: $sort, seasonYear: $seasonYear, season: $season) {\n"
+    f"      {_MEDIA_FIELDS}\n"
+    "    }\n  }\n}"
+)
+
+
+class AniListError(Exception):
+    """AniList injoignable ou erreur GraphQL."""
+
+
+@dataclass
+class AnimeEntry:
+    anilist_id: int
+    title: str
+    title_english: str = ""
+    year: int = 0
+    episodes: int = 0
+    format: str = ""
+    status: str = ""
+    score: float = 0.0
+    popularity: int = 0
+    genres: list = field(default_factory=list)
+    cover: str = ""
+    banner: str = ""
+    description: str = ""
+    studio: str = ""
+    id_mal: int = 0
+
+
+def anilist_graphql(query: str, variables: dict, session=None, timeout: float = 20.0) -> dict:
+    """POST GraphQL AniList. Retourne le dict 'data'. Leve AniListError sinon."""
+    sess = session or requests.Session()
+    try:
+        resp = sess.post(ANILIST_URL, json={"query": query, "variables": variables}, timeout=timeout)
+        resp.raise_for_status()
+        payload = resp.json()
+    except requests.RequestException as exc:
+        raise AniListError(f"AniList injoignable: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise AniListError("AniList: reponse inattendue")
+    if payload.get("errors"):
+        raise AniListError(f"AniList: {payload['errors']}")
+    return payload.get("data") or {}
+
+
+def parse_media(m: dict) -> AnimeEntry:
+    title = m.get("title") or {}
+    cover = (m.get("coverImage") or {}).get("large") or ""
+    studios = (m.get("studios") or {}).get("nodes") or []
+    try:
+        score = float(m.get("meanScore") or 0) / 10.0
+    except (TypeError, ValueError):
+        score = 0.0
+    return AnimeEntry(
+        anilist_id=int(m.get("id") or 0),
+        title=str(title.get("romaji") or title.get("english") or title.get("native") or ""),
+        title_english=str(title.get("english") or ""),
+        year=int(m.get("seasonYear") or 0),
+        episodes=int(m.get("episodes") or 0),
+        format=str(m.get("format") or ""),
+        status=str(m.get("status") or ""),
+        score=score,
+        popularity=int(m.get("popularity") or 0),
+        genres=[str(g) for g in (m.get("genres") or [])],
+        cover=str(cover),
+        banner=str(m.get("bannerImage") or ""),
+        description=str(m.get("description") or ""),
+        studio=str(studios[0].get("name") or "") if studios else "",
+        id_mal=int(m.get("idMal") or 0),
+    )
+
+
+def _page_media(data: dict) -> list:
+    page = data.get("Page") or {}
+    return [parse_media(m) for m in page.get("media") or [] if isinstance(m, dict)]
+
+
+def search_anime(text: str, page: int = 1, per_page: int = 24, session=None) -> list:
+    """Recherche texte AniList, tri popularity desc."""
+    data = anilist_graphql(
+        SEARCH_QUERY, {"search": text, "page": page, "perPage": per_page}, session=session
+    )
+    return _page_media(data)
+
+
+def list_anime(
+    sort: str = "POPULARITY_DESC",
+    page: int = 1,
+    per_page: int = 24,
+    season_year: int = 0,
+    season: str = "",
+    session=None,
+) -> list:
+    """Liste d'anime : sort ex. 'POPULARITY_DESC', 'TRENDING_DESC', 'SCORE_DESC'.
+
+    season_year/season : ex. 2026 + 'FALL' pour la saison en cours.
+    """
+    variables = {"page": page, "perPage": per_page, "sort": [sort]}
+    if season_year:
+        variables["seasonYear"] = int(season_year)
+    if season:
+        variables["season"] = season
+    data = anilist_graphql(LIST_QUERY, variables, session=session)
+    return _page_media(data)
+
+
+class TmdbResolver:
+    """Resout le tmdb_id d'un anime via la recherche TMDB du daemon.
+
+    Cache JSON disque (anilist_id -> tmdb_id, 0 si aucun match) : un anime
+    n'est resolu qu'une seule fois.
+    """
+
+    def __init__(self, client, cache_path) -> None:
+        from .daemon.client import TorrentResult  # noqa: F401  (import tardif, evite le cycle)
+
+        self.client = client
+        self.cache_path = Path(cache_path)
+        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+        except Exception:
+            self._cache = {}
+
+    def resolve(self, entry: AnimeEntry) -> int:
+        key = str(entry.anilist_id)
+        if key in self._cache:
+            return int(self._cache[key])
+        tmdb_id = 0
+        for q in (entry.title, entry.title_english):
+            if not q:
+                continue
+            try:
+                hits = self.client.search(q, "show")
+            except Exception as exc:  # daemon down : pas de resolution, fallback texte
+                log.warning("tmdb resolve: %s", exc)
+                break
+            best = 0
+            for h in hits:
+                extra = h.extra if isinstance(h.extra, dict) else {}
+                year = extra.get("year") or str(extra.get("first_air_date") or "")[:4]
+                try:
+                    year = int(year)
+                except (TypeError, ValueError):
+                    year = 0
+                candidate = int(extra.get("tmdb_id") or 0)
+                if not candidate:
+                    continue
+                if entry.year and year and abs(year - entry.year) <= 1:
+                    best = candidate
+                    break
+                if not best:
+                    best = candidate
+            if best:
+                tmdb_id = best
+                break
+        self._cache[key] = tmdb_id
+        try:
+            self.cache_path.write_text(json.dumps(self._cache), encoding="utf-8")
+        except OSError:
+            pass
+        return tmdb_id
+
+
+def anime_to_result(entry: AnimeEntry, tmdb_id: int = 0):
+    """Convertit une entree AniList en TorrentResult compatible MediaDetailPage."""
+    from .daemon.client import TorrentResult
+
+    return TorrentResult(
+        title=entry.title,
+        uri="",
+        quality="",
+        media_type="show",
+        extra={
+            "tmdb_id": int(tmdb_id),
+            "anime": True,
+            "anilist_id": entry.anilist_id,
+            "episodes_count": entry.episodes,
+            "format": entry.format,
+            "status": entry.status,
+            "poster": entry.cover,
+            "image": entry.cover,
+            "backdrop": entry.banner,
+            "rating": entry.score,
+            "vote_average": entry.score,
+            "year": entry.year,
+            "release_date": f"{entry.year}-01-01" if entry.year else "",
+            "overview": entry.description,
+            "genres": [{"id": 0, "name": g} for g in entry.genres],
+            "studio": entry.studio,
+        },
+    )
