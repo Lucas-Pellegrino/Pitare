@@ -1,0 +1,8 @@
+{
+  "providers": [
+    {
+      "id": "leproduction",
+      "reason": "Renvoie des resultats hors sujet (packs de saison d'autres series, avec ads) qui polluent les fiches. Desactive par defaut."
+    }
+  ]
+}

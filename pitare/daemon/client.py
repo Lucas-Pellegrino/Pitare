@@ -472,7 +472,10 @@ class ElementumClient:
         return [p for p in items if isinstance(p, dict)]
 
     def enable_provider(self, provider_id: str) -> dict:
-        return self._put(f"api/providers/{quote(str(provider_id), safe='')}", {"enabled": True})
+        return self.set_provider_enabled(provider_id, True)
+
+    def set_provider_enabled(self, provider_id: str, enabled: bool) -> dict:
+        return self._put(f"api/providers/{quote(str(provider_id), safe='')}", {"enabled": bool(enabled)})
 
     @staticmethod
     def _media_to_result(item: dict) -> TorrentResult:

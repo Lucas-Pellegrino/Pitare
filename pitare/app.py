@@ -111,6 +111,11 @@ def main() -> int:
 
     splash.show_message(tr("splash.start"))
     daemon_ok = manager.ensure_running()
+    if daemon_ok:
+        # desactive les providers bloques par defaut (contenu libre de droits uniquement)
+        from .providers.policy import apply_provider_policy
+
+        apply_provider_policy(window.client)
     splash.show_message(tr("splash.ready"))
     splash.finish(window)
 

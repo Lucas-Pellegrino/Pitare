@@ -491,3 +491,34 @@ def test_streams_movie_title_relevance_first():
     assert streams[0].title.startswith("Law & Order Special Victims Unit")  # score 1.0, 40 seeds
     assert streams[1].title.startswith("Law.and.Order.SVU.S11E04")          # score partiel, 8 seeds
     assert streams[2].title.startswith("CIA")                                # aucun rapport -> dernier
+
+
+def test_set_provider_enabled_puts_flag():
+    calls = []
+
+    def handler(method, url, params=None, payload=None):
+        calls.append((method, url, payload))
+        return make_response({"id": "leproduction", "enabled": payload.get("enabled")})
+
+    c = client_with(handler)
+    c.set_provider_enabled("leproduction", False)
+    assert calls == [("PUT", "http://127.0.0.1:65220/api/providers/leproduction", {"enabled": False})]
+
+
+def test_provider_policy_disables_only_blocked_enabled():
+    from pitare.providers.policy import apply_provider_policy
+
+    def handler(method, url, params=None, payload=None):
+        if url.endswith("/api/providers") and method == "GET":
+            return make_response([
+                {"id": "leproduction", "enabled": True},
+                {"id": "1337x", "enabled": True},
+                {"id": "bitsearch", "enabled": False},
+            ])
+        if "/api/providers/" in url:
+            return make_response({"ok": True})
+        raise AssertionError(url)
+
+    c = client_with(handler)
+    disabled = apply_provider_policy(c)
+    assert disabled == ["leproduction"]
