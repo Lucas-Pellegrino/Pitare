@@ -50,14 +50,24 @@ class _FetchWorker(QThread):
 
     done = Signal(object)
     failed = Signal(str)
+    partial = Signal(list)  # resultats partiels NDJSON (streams au fur et a mesure)
+    progress = Signal(int, int, list)  # done, total, waiting (providers)
 
-    def __init__(self, fn: Callable[[], object]) -> None:
+    def __init__(self, fn: Callable, streaming: bool = False) -> None:
         super().__init__()
         self._fn = fn
+        self._streaming = streaming
 
     def run(self) -> None:
         try:
-            self.done.emit(self._fn())
+            if self._streaming:
+                result = self._fn(
+                    progress_cb=lambda d, t, w: self.progress.emit(d, t, w),
+                    streams_cb=lambda s: self.partial.emit(s),
+                )
+            else:
+                result = self._fn()
+            self.done.emit(result)
         except DaemonError as exc:
             self.failed.emit(str(exc))
 
@@ -229,6 +239,7 @@ class MediaDetailPage(QWidget):
         self._stack = [("media", result)]
         self._intent = None
         self.current_episode = None
+        self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
         self._set_view("media")
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
@@ -238,7 +249,14 @@ class MediaDetailPage(QWidget):
         if result.media_type in SHOW_TYPES:
             self._start_fetch("seasons", lambda: self.client.show(tmdb_id))
         else:
-            self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "movie", title=result.title))
+            # streams en NDJSON (patch daemon) : affichage au fur et a mesure des providers
+            self._start_fetch(
+                "streams",
+                lambda progress_cb=None, streams_cb=None: self.client.streams_progressive(
+                    tmdb_id, "movie", title=result.title, progress_cb=progress_cb, streams_cb=streams_cb
+                ),
+                streaming=True,
+            )
 
     def open_season(self, season_number: int) -> None:
         """Saison -> liste des épisodes."""
@@ -250,7 +268,14 @@ class MediaDetailPage(QWidget):
         tmdb_id = self._tmdb_id()
         self.current_episode = (int(season), int(episode))
         title = self.current_title()
-        self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "episode", int(season), int(episode), title=title))
+        self._start_fetch(
+            "streams",
+            lambda progress_cb=None, streams_cb=None: self.client.streams_progressive(
+                tmdb_id, "episode", int(season), int(episode), title=title,
+                progress_cb=progress_cb, streams_cb=streams_cb,
+            ),
+            streaming=True,
+        )
 
     def current_title(self) -> str:
         """Titre de la fiche média courante (racine de la pile de navigation)."""
@@ -287,13 +312,16 @@ class MediaDetailPage(QWidget):
 
     # --- fetch en thread -----------------------------------------------------
 
-    def _start_fetch(self, view_name: str, fn: Callable[[], object]) -> None:
+    def _start_fetch(self, view_name: str, fn: Callable, streaming: bool = False) -> None:
         self._stop_worker()
         self._intent = (view_name, fn)
         self._set_list_state("loading")  # le header reste visible, seule la zone liste charge
-        worker = _FetchWorker(fn)
+        worker = _FetchWorker(fn, streaming=streaming)
         worker.done.connect(self._on_fetch_done)
         worker.failed.connect(self._on_fetch_failed)
+        if streaming:
+            worker.partial.connect(self._on_partial)
+            worker.progress.connect(self._on_progress)
         self._worker = worker
         worker.start()
 
@@ -305,6 +333,8 @@ class MediaDetailPage(QWidget):
         try:
             worker.done.disconnect(self._on_fetch_done)
             worker.failed.disconnect(self._on_fetch_failed)
+            worker.partial.disconnect(self._on_partial)
+            worker.progress.disconnect(self._on_progress)
         except (TypeError, RuntimeError):
             pass
         if worker.isRunning():
@@ -323,6 +353,19 @@ class MediaDetailPage(QWidget):
     def _on_fetch_failed(self, message: str) -> None:
         self.error_label.setText(message)
         self._set_list_state("error")  # le header reste visible, l'erreur est dans la zone liste
+
+    def _on_partial(self, streams: list) -> None:
+        """Resultats partiels NDJSON : la table se re-affiche au fur et a mesure."""
+        if self._intent is not None and self._intent[0] == "streams":
+            self.streams = list(streams)
+            self._render_streams_table()
+            self._render()  # visibilite : la table apparait des le 1er partiel
+
+    def _on_progress(self, done: int, total: int, waiting: list) -> None:
+        """Progression de la recherche providers : barre determinee + libelle."""
+        self.list_progress.setRange(0, max(1, total))
+        self.list_progress.setValue(done)
+        self.loading_label.setText(tr("detail.searching").format(done=done, total=total, n=len(waiting)))
 
     def _retry(self) -> None:
         """Reessayer relance le fetch de la vue courante."""
@@ -418,13 +461,15 @@ class MediaDetailPage(QWidget):
         self.meta_label.setVisible(has_content)
         self.overview_label.setVisible(has_content)
         self.list_area.setVisible(self._view in ("seasons", "episodes") and self._list_state != "loading")
-        self.streams_table.setVisible(self._view == "streams" and self._list_state != "loading")
+        # pendant le chargement NDJSON, la table apparait des qu'un 1er resultat partiel arrive
+        self.streams_table.setVisible(self._view == "streams" and (self._list_state != "loading" or bool(self.streams)))
         self.loading_label.setVisible(has_content and self._list_state == "loading")
         self.list_progress.setVisible(has_content and self._list_state == "loading")
         self.error_label.setVisible(has_content and self._list_state == "error")
         self.retry_btn.setVisible(has_content and self._list_state == "error")
         self.list_area.clear()
-        self.streams = []
+        # self.streams n'est PAS vidé ici : les partiels NDJSON alimentent la table
+        # pendant le chargement (ils ne passent pas par la stack)
         self.breadcrumb.setText(self._breadcrumb() if has_content else "")
 
         if not self._stack:
@@ -482,28 +527,32 @@ class MediaDetailPage(QWidget):
                 ))
         elif name == "streams":
             self.streams = list(payload or [])
-            self.streams_table.setSortingEnabled(False)  # remplissage dans l'ordre de pertinence
-            self.streams_table.setRowCount(0)
-            for rank, stream in enumerate(self.streams):
-                row = self.streams_table.rowCount()
-                self.streams_table.insertRow(row)
-                title = QTableWidgetItem(stream.title)
-                title.setData(Qt.ItemDataRole.UserRole, stream)
-                self.streams_table.setItem(row, 0, title)
-                self.streams_table.setItem(row, 1, QTableWidgetItem(stream.quality or "-"))
-                size_item = NumericTableItem(format_size(stream.size) if stream.size else "-")
-                size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
-                self.streams_table.setItem(row, 2, size_item)
-                seeds_item = NumericTableItem(str(stream.seeders))
-                seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
-                self.streams_table.setItem(row, 3, seeds_item)
-                self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
-                rank_item = NumericTableItem(str(rank))
-                rank_item.setData(Qt.ItemDataRole.UserRole, rank)
-                self.streams_table.setItem(row, 5, rank_item)
-            self.streams_table.setSortingEnabled(True)
-            # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
-            self.streams_table.sortByColumn(5, Qt.SortOrder.AscendingOrder)
+            self._render_streams_table()
+
+    def _render_streams_table(self) -> None:
+        """Peuple la table depuis self.streams (appelé aussi a chaque resultat partiel NDJSON)."""
+        self.streams_table.setSortingEnabled(False)  # remplissage dans l'ordre de pertinence
+        self.streams_table.setRowCount(0)
+        for rank, stream in enumerate(self.streams):
+            row = self.streams_table.rowCount()
+            self.streams_table.insertRow(row)
+            title = QTableWidgetItem(stream.title)
+            title.setData(Qt.ItemDataRole.UserRole, stream)
+            self.streams_table.setItem(row, 0, title)
+            self.streams_table.setItem(row, 1, QTableWidgetItem(stream.quality or "-"))
+            size_item = NumericTableItem(format_size(stream.size) if stream.size else "-")
+            size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
+            self.streams_table.setItem(row, 2, size_item)
+            seeds_item = NumericTableItem(str(stream.seeders))
+            seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
+            self.streams_table.setItem(row, 3, seeds_item)
+            self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
+            rank_item = NumericTableItem(str(rank))
+            rank_item.setData(Qt.ItemDataRole.UserRole, rank)
+            self.streams_table.setItem(row, 5, rank_item)
+        self.streams_table.setSortingEnabled(True)
+        # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
+        self.streams_table.sortByColumn(5, Qt.SortOrder.AscendingOrder)
 
     def _on_item_clicked(self, item: QListWidgetItem) -> None:
         if self._view == "seasons":

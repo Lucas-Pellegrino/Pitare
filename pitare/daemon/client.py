@@ -143,7 +143,7 @@ def _norm_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
 
 
-def _dedup_streams(results: list) -> list:
+def dedup_streams(results: list) -> list:
     """Agrege les doublons : le meme torrent remonte souvent par plusieurs
     providers (Burst). Cle = info-hash btih si dispo, sinon (titre normalise,
     taille). On garde le resultat le plus seedé et on memorise les autres
@@ -361,10 +361,10 @@ class ElementumClient:
                     streams_cb(partial)
                 elif evt.get("type") == "results":
                     items = evt.get("streams") or []
-            return _dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
+            return dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
         data = resp.json()
         items = data if isinstance(data, list) else data.get("streams", data.get("items", []))
-        return _dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
+        return dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
 
     def list(self, media_kind: str, list_name: str, genre: int | None = None, page: int = 1) -> list[TorrentResult]:
         """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}."""
@@ -414,7 +414,7 @@ class ElementumClient:
         if not isinstance(items, list):
             raise DaemonError(f"format de reponse {path} inattendu")
         results = [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
-        results = _dedup_streams(results)
+        results = dedup_streams(results)
         if kind == "episode" and season is not None and episode is not None:
             results = _sort_episode_streams(results, int(season), int(episode), title)
         elif kind == "movie" and title:
@@ -449,7 +449,7 @@ class ElementumClient:
         seen: list = []
 
         def _sort(current: list) -> list:
-            current = _dedup_streams(current)
+            current = dedup_streams(current)
             if kind == "episode":
                 return _sort_episode_streams(current, int(season), int(episode), title)
             if title:

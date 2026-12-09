@@ -1,5 +1,6 @@
 """Tests offscreen de la page detail plein ecran MediaDetailPage et des onglets Recherche/Catalogue."""
 
+import json
 import os
 import time
 
@@ -28,24 +29,52 @@ def app():
 
 
 class FakeSession:
-    """Session factice routée par suffixe d'URL (cf. tests/test_daemon_client.py)."""
+    """Session factice routée par suffixe d'URL (cf. tests/test_daemon_client.py).
+
+    Route 2-uplet (suffix, payload) : réponse JSON classique.
+    Route 3-uplet (suffix, query_substr, lines) : réponse NDJSON streamée
+    (Content-Type x-ndjson + iter_lines), filtrée sur params["query"].
+    """
 
     def __init__(self, routes):
         self.routes = routes
 
     def request(self, method, url, params=None, json=None, timeout=None, stream=False):
-        routes = self.routes
+        for route in self.routes:
+            suffix = route[0]
+            if not url.endswith(suffix):
+                continue
+            if len(route) > 2:
+                q = (params or {}).get("query", "")
+                if route[1] not in q:
+                    continue
 
-        class Resp:
-            status_code = 200
+                class NDJSONResp:
+                    status_code = 200
+                    headers = {"Content-Type": "application/x-ndjson"}
 
-            def json(self):
-                for suffix, payload in routes:
-                    if url.endswith(suffix):
-                        return payload
-                raise AssertionError(f"route inconnue: {url}")
+                    def iter_lines(self, decode_unicode=False):
+                        return iter(route[2])
 
-        return Resp()
+                return NDJSONResp()
+
+            payload = route[1]
+
+            class Resp:
+                status_code = 200
+                headers = {}
+
+                def json(self):
+                    return payload
+
+            return Resp()
+        raise AssertionError(f"route inconnue: {url}")
+
+
+def ndjson_route(query_substr, streams):
+    """Route NDJSON pour /api/search/torrents : event final 'results' avec les streams."""
+    lines = ['{"type":"results","streams":' + json.dumps(streams) + '}']
+    return ("/api/search/torrents", query_substr, lines)
 
 
 def wait_view(page, expected, timeout=5.0):
@@ -84,7 +113,7 @@ def wait_catalogue(tab, timeout=5.0):
 
 
 def matrix_streams_route():
-    return ("/api/movies/603/streams", [{
+    return ndjson_route("The Matrix", [{
         "uri": "magnet:?xt=urn:btih:" + "a" * 40,
         "name": "The.Matrix.1999.1080p",
         "resolution": "1080p",
@@ -116,7 +145,7 @@ def test_page_navigates_show_seasons_episodes_streams(app):
             "season_number": 1, "name": "Season 1",
             "episodes": [{"tmdb_id": 62085, "season_number": 1, "episode_number": 1, "name": "Winter Is Coming"}],
         }),
-        ("/api/shows/1399/seasons/1/episodes/1/streams", [{
+        ndjson_route("S01E01", [{
             "uri": "magnet:?xt=urn:btih:" + "b" * 40,
             "name": "GoT.S01E01.Winter.Is.Coming.1080p",
             "resolution": "1080p",
@@ -144,9 +173,9 @@ def test_next_episode_sequence(app):
         ("/api/shows/1399/seasons/1", {"season_number": 1, "episodes": [
             {"episode_number": 1, "name": "E1"}, {"episode_number": 2, "name": "E2"},
             {"episode_number": 3, "name": "E3"}]}),
-        ("/api/shows/1399/seasons/1/episodes/1/streams", []),
-        ("/api/shows/1399/seasons/1/episodes/2/streams", []),
-        ("/api/shows/1399/seasons/1/episodes/3/streams", []),
+        ndjson_route("S01E01", []),
+        ndjson_route("S01E02", []),
+        ndjson_route("S01E03", []),
     ]
     client = ElementumClient(session=FakeSession(routes))
     page = MediaDetailPage(client)
@@ -165,7 +194,7 @@ def test_next_episode_sequence(app):
 
 def test_page_streams_rendered_as_sortable_table(app):
     client = ElementumClient(session=FakeSession([
-        ("/api/movies/603/streams", [
+        ndjson_route("The Matrix", [
             {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Matrix.1080p", "resolution": "1080p",
              "size_bytes": 2_000_000_000, "seeds": 100, "provider": "YTS", "info_hash": "a" * 40},
             {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Matrix.720p", "resolution": "720p",
@@ -219,7 +248,7 @@ def test_streams_table_sorts_seeds_numerically(app):
     """Le tri par seeds/taille doit etre numerique, pas lexicographique
     (sinon "97" > "864" en texte)."""
     client = ElementumClient(session=FakeSession([
-        ("/api/movies/603/streams", [
+        ndjson_route("M", [
             {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "S97", "resolution": "1080p",
              "size_bytes": 97, "seeds": 97, "provider": "P", "info_hash": "a" * 40},
             {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "S864", "resolution": "1080p",
@@ -237,6 +266,37 @@ def test_streams_table_sorts_seeds_numerically(app):
     page.streams_table.sortByColumn(2, Qt.SortOrder.DescendingOrder)  # taille desc
     order = [page.streams_table.item(r, 0).text() for r in range(page.streams_table.rowCount())]
     assert order == ["S864", "S97", "S9"]
+
+
+def test_detail_streams_render_progressively(app):
+    """Patch NDJSON : la table se peuple au fur et a mesure des providers (avant la fin)."""
+    import threading
+
+    gate = threading.Event()
+    stream_a = {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "M.1080p.A",
+                "resolution": "1080p", "seeds": 10, "info_hash": "a" * 40}
+    stream_b = {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "M.1080p.B",
+                "resolution": "1080p", "seeds": 20, "info_hash": "b" * 40}
+
+    def gen():
+        yield '{"type":"progress","done":1,"total":2,"waiting":["B"]}'
+        yield '{"type":"streams","streams":[' + json.dumps(stream_a) + ']}'
+        gate.wait(5)  # le 2e provider bloque : le 1er partiel doit deja etre affiche
+        yield '{"type":"streams","streams":[' + json.dumps(stream_b) + ']}'
+        yield '{"type":"results","streams":[' + json.dumps(stream_a) + "," + json.dumps(stream_b) + ']}'
+
+    routes = [("/api/search/torrents", "M", gen())]
+    client = ElementumClient(session=FakeSession(routes))
+    page = MediaDetailPage(client)
+    page.show_media(TorrentResult(title="M", uri="", media_type="movie", extra={"tmdb_id": 603}))
+    deadline = time.monotonic() + 5
+    while not page.streams and time.monotonic() < deadline:
+        QTest.qWait(20)
+    assert len(page.streams) == 1  # 1er partiel recu pendant que le worker tourne
+    assert page.streams_table.rowCount() == 1  # table deja peuplee
+    gate.set()
+    assert wait_view(page, "streams")
+    assert page.streams_table.rowCount() == 2
 
 
 def test_page_back_at_root_emits_back_requested(app):
@@ -321,7 +381,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
             "season_number": 1, "name": "Season 1",
             "episodes": [{"tmdb_id": 62085, "season_number": 1, "episode_number": 1, "name": "Winter Is Coming"}],
         }),
-        ("/api/shows/1399/seasons/1/episodes/1/streams", [{
+        ndjson_route("S01E01", [{
             "uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "GoT.S01E01.1080p",
             "resolution": "1080p", "info_hash": "b" * 40,
         }]),
@@ -372,6 +432,8 @@ def test_main_window_builds_with_tabs(app):
 
     client = ElementumClient(session=FakeSession([
         ("/api/system/info", {"version": "stub"}),
+        ("/api/providers", []),
+        ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
         ("/api/movies/lists/popular", {"items": []}),
         matrix_streams_route(),
@@ -584,20 +646,20 @@ def test_detail_streams_table_keeps_relevance_order_and_loading_progress(app):
     import time as _time
 
     client = ElementumClient(session=FakeSession([
-        ("/api/movies/603/streams", [
+        ndjson_route("The Matrix", [
             {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "ZZZ no match", "resolution": "1080p",
              "seeds": 999, "info_hash": "a" * 40},
             {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Matrix.1999.1080p", "resolution": "1080p",
              "seeds": 1, "info_hash": "b" * 40},
         ]),
     ]))
-    orig = client.streams
+    orig = client.streams_progressive
 
     def slow(*a, **k):
         _time.sleep(1)
         return orig(*a, **k)
 
-    client.streams = slow
+    client.streams_progressive = slow
     page = MediaDetailPage(client)
     page.show_media(TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603}))
     # pendant le chargement : progressbar visible
@@ -614,7 +676,7 @@ def test_detail_streams_table_keeps_relevance_order_and_loading_progress(app):
 def test_detail_streams_table_gets_vertical_space(app):
     """La table streams occupe la hauteur disponible (pas tassée à 2 lignes)."""
     client = ElementumClient(session=FakeSession([
-        ("/api/movies/603/streams", [
+        ndjson_route("The Matrix", [
             {"uri": "magnet:?xt=urn:btih:" + chr(97 + i) * 40, "name": f"Matrix.1999.1080p.part{i}",
              "resolution": "1080p", "seeds": i, "info_hash": chr(97 + i) * 40} for i in range(20)
         ]),
@@ -641,6 +703,8 @@ def test_play_failure_falls_back_to_next_stream(app):
 
     client = ElementumClient(session=FakeSession([
         ("/api/system/info", {"version": "stub"}),
+        ("/api/providers", []),
+        ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
         ("/api/movies/lists/popular", {"items": []}),
         ("/api/playback/s1", {"id": "s1", "state": "ready", "buffer_progress": 100.0}),
@@ -679,6 +743,8 @@ def test_play_overlay_shows_live_stats(app):
 
     client = ElementumClient(session=FakeSession([
         ("/api/system/info", {"version": "stub"}),
+        ("/api/providers", []),
+        ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
         ("/api/movies/lists/popular", {"items": []}),
         ("/api/playback/s1", {"id": "s1", "state": "ready", "buffer_progress": 100.0}),

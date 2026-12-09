@@ -50,6 +50,7 @@ class _SearchWorker(QThread):
     done = Signal(list)
     failed = Signal(str)
     progress = Signal(int, int, list)  # done, total, waiting (recherche brute NDJSON)
+    partial = Signal(list)  # resultats partiels NDJSON (un event "streams" par provider)
 
     def __init__(self, fn) -> None:
         super().__init__()
@@ -244,18 +245,21 @@ class SearchTab(QWidget):
         if not query or self._worker is not None and self._worker.isRunning():
             return
         if self.raw_mode:
-            def fn(progress_cb=lambda *a: None):
-                return self.client.search_torrents(query, progress_cb=progress_cb)
+            def fn(progress_cb=lambda *a: None, streams_cb=None):
+                return self.client.search_torrents(query, progress_cb=progress_cb, streams_cb=streams_cb)
         else:
             media_type = self.type_filter.currentText()
             fn = lambda: self.client.search(query, None if media_type == tr("search.type.all") else media_type)
         self.page = 0
         self._sort_col = -1
         self._set_loading(True, tr("search.running"))
-        worker = _SearchWorker(lambda: fn(progress_cb=self._emit_progress) if self.raw_mode else fn())
+        worker = _SearchWorker(
+            lambda: fn(progress_cb=self._emit_progress, streams_cb=(lambda s: worker.partial.emit(s))) if self.raw_mode else fn()
+        )
         worker.done.connect(self._on_search_done)
         worker.failed.connect(self._on_search_failed)
         worker.progress.connect(self._on_progress)
+        worker.partial.connect(self._on_partial)
         self._worker = worker
         worker.start()
 
@@ -292,6 +296,15 @@ class SearchTab(QWidget):
         self.progress_bar.setValue(done)
         self.count_label.setText(tr("search.progress").format(done=done, total=total, n=len(waiting)))
 
+    def _on_partial(self, partial: list) -> None:
+        """Resultats partiels NDJSON : la table se re-affiche au fur et a mesure."""
+        if not self._loading:
+            return
+        from ..daemon.client import dedup_streams
+
+        self.results = dedup_streams(list(self.results) + list(partial))
+        self._render()
+
     def _set_loading(self, loading: bool, message: str = "") -> None:
         self._loading = loading
         self.empty_label.setText(message)
@@ -306,8 +319,12 @@ class SearchTab(QWidget):
             self.progress_bar.setRange(0, 0 if not self.raw_mode else 100)
 
     def _on_search_done(self, results: list) -> None:
+        from ..daemon.client import dedup_streams
+
         self._worker = None
-        self.results = list(self._local_results) + list(results)
+        local_uris = {r.uri for r in self._local_results}
+        remote = [r for r in dedup_streams(list(results)) if r.uri not in local_uris]
+        self.results = list(self._local_results) + remote
         self._set_loading(False)
         self._render()
 
