@@ -572,6 +572,8 @@ def test_provider_policy_disables_only_blocked_enabled():
                 {"id": "leproduction", "enabled": True},
                 {"id": "1337x", "enabled": True},
                 {"id": "bitsearch", "enabled": False},
+                {"id": "filebase", "enabled": True},
+                {"id": "zooqle", "enabled": True},
             ])
         if "/api/providers/" in url:
             return make_response({"ok": True})
@@ -579,7 +581,7 @@ def test_provider_policy_disables_only_blocked_enabled():
 
     c = client_with(handler)
     disabled = apply_provider_policy(c)
-    assert disabled == ["leproduction"]
+    assert disabled == ["leproduction", "filebase", "zooqle"]
 
 
 def test_streams_dedup_by_info_hash_keeps_best_seeders():
