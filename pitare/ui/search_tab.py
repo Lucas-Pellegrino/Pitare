@@ -74,6 +74,7 @@ class SearchTab(QWidget):
         super().__init__()
         self.client = client
         self.results: list[TorrentResult] = []
+        self._local_results: list[TorrentResult] = []  # entrees bibliothèque (recherche globale)
         self._worker: _SearchWorker | None = None
         self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
         self._loading = False
@@ -214,8 +215,13 @@ class SearchTab(QWidget):
     def focus_search(self) -> None:
         self.search_input.setFocus()
 
-    def run_search(self, query: str) -> None:
-        """Lance une recherche depuis la barre globale de la fenetre principale."""
+    def run_search(self, query: str, local: list | None = None) -> None:
+        """Lance une recherche depuis la barre globale de la fenetre principale.
+
+        `local` : entrees de la bibliothèque (historique/favoris) dont le titre
+        matche la requete — affichees en tête des résultats TMDB.
+        """
+        self._local_results = list(local or [])
         self.search_input.setText(query)
         self._on_search()
 
@@ -297,7 +303,7 @@ class SearchTab(QWidget):
 
     def _on_search_done(self, results: list) -> None:
         self._worker = None
-        self.results = results
+        self.results = list(self._local_results) + list(results)
         self._set_loading(False)
         self._render()
 
@@ -367,7 +373,12 @@ class SearchTab(QWidget):
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
             year = r.extra.get("year") if isinstance(r.extra, dict) else None
-            chip = str(year) if year else (r.media_type or "")
+            if isinstance(r.extra, dict) and r.extra.get("local"):
+                chip = tr("search.local.chip")
+            elif year:
+                chip = str(year)
+            else:
+                chip = r.media_type or ""
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
@@ -419,5 +430,8 @@ class SearchTab(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(result, TorrentResult):
+            return
+        if isinstance(result.extra, dict) and result.extra.get("local") and result.uri:
+            self.play_requested.emit(result)  # entree bibliothèque : lecture directe
             return
         self.open_media.emit(result)  # la page detail appartient a MainWindow

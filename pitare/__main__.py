@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import traceback
@@ -44,6 +45,8 @@ def main() -> int:
     except BaseException:
         text = traceback.format_exc()
         log_path = _write_crash_log(text)
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            return 1  # jamais de QMessageBox modale en test offscreen (bloque la suite)
         try:
             from PySide6.QtWidgets import QApplication, QMessageBox
 

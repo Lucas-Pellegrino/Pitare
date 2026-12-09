@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -37,7 +38,13 @@ def test_main_ecrit_un_crash_log(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "pitare.config.default_config_dir", lambda: tmp_path, raising=False
     )
-    rc = entry.main()
+    # offscreen le temps du test : le crash handler ne doit jamais ouvrir de
+    # QMessageBox modale (sinon la suite bloque sur une fenetre reelle)
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    try:
+        rc = entry.main()
+    finally:
+        os.environ.pop("QT_QPA_PLATFORM", None)
     assert rc == 1
     log = tmp_path / "pitare-crash.log"
     assert log.exists()

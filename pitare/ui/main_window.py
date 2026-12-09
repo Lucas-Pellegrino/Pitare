@@ -236,8 +236,18 @@ class MainWindow(QMainWindow):
         query = self.global_search.text().strip()
         if not query:
             return
+        q = query.lower()
+        local: list[TorrentResult] = []
+        seen: set[str] = set()
+        for entry in self.library.history() + self.library.favorites():
+            uri = entry.get("uri", "")
+            title = entry.get("title", "")
+            if not uri or uri in seen or q not in title.lower():
+                continue
+            seen.add(uri)
+            local.append(TorrentResult(title=title, uri=uri, media_type="torrent", extra={**entry, "local": True}))
         self.sidebar.set_current(0)
-        self.search_tab.run_search(query)
+        self.search_tab.run_search(query, local=local)
 
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
