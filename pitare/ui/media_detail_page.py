@@ -99,13 +99,16 @@ class MediaDetailPage(QWidget):
         layout.setContentsMargins(20, 14, 20, 14)
         layout.setSpacing(10)
 
+        from . import icons as ui_icons
+        from .tokens import tokens as _tokens
+
         header = QHBoxLayout()
-        self.back_btn = QPushButton("\u2190 " + tr("detail.back"))
+        self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens("dark")["text"]), " " + tr("detail.back"))
         self.back_btn.setObjectName("secondary")
         self.back_btn.clicked.connect(self.back)
         header.addWidget(self.back_btn)
         self.breadcrumb = QLabel("")
-        self.breadcrumb.setObjectName("title")
+        self.breadcrumb.setObjectName("breadcrumb")
         header.addWidget(self.breadcrumb, 1)
         layout.addLayout(header)
 
@@ -419,13 +422,13 @@ class MediaDetailPage(QWidget):
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None or self._view == "empty" or not self._stack:
             return
+        from .thumbnails import rounded_pixmap
+
         if key.startswith("poster:"):
-            self.poster_label.setPixmap(pix)
+            self.poster_label.setPixmap(rounded_pixmap(pix, CARD_SIZE.width(), CARD_SIZE.height(), 12))
         elif key.startswith("banner:"):
-            banner = pix.scaled(self.banner.width() or 800, BANNER_HEIGHT,
-                                Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                                Qt.TransformationMode.SmoothTransformation)
-            self.banner.setPixmap(banner)
+            w = self.banner.width() or 800
+            self.banner.setPixmap(rounded_pixmap(pix, w, BANNER_HEIGHT, 16))
 
     # --- rendu ---------------------------------------------------------------
 
@@ -523,7 +526,9 @@ class MediaDetailPage(QWidget):
             extra = dict(result.extra) if isinstance(result.extra, dict) else {}
             extra.setdefault("media_type", result.media_type)
             self._populate_header(extra)
-            self.poster_label.setPixmap(placeholder_pixmap(result.title, CARD_SIZE))
+            from .thumbnails import rounded_pixmap
+
+            self.poster_label.setPixmap(rounded_pixmap(placeholder_pixmap(result.title, CARD_SIZE), CARD_SIZE.width(), CARD_SIZE.height(), 12))
         elif name == "seasons":
             # le header garde les infos du média, enrichies avec la fiche daemon (genres, casting...)
             from .rows import RowWidget

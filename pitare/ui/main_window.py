@@ -174,7 +174,7 @@ class MainWindow(QMainWindow):
 
         body.setStretchFactor(1, 1)
 
-        self.mini = MiniPlayer()
+        self.mini = MiniPlayer(settings.theme)
         self.mini.play_pause_clicked.connect(self._toggle_pause)
         self.mini.stop_clicked.connect(self._on_stop)
         self.mini.next_clicked.connect(self._play_next)
@@ -190,24 +190,39 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("")
         self._refresh_daemon_label()
 
-        # overlay loader affiche pendant le handshake de lecture (daemon lent a bufferiser)
+        # overlay loader affiche pendant le handshake de lecture (daemon lent a bufferiser) :
+        # voile sombre plein écran + carte centrée (spinner + titre + stats live)
         self._play_worker: _PlayWorker | None = None
         self.destroyed.connect(self._stop_play_workers)  # jamais de QThread detruit en vol
-        self.busy_overlay = QLabel(central)
+        self.busy_overlay = QWidget(central)
         self.busy_overlay.setObjectName("busyOverlay")
-        self.busy_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.busy_overlay.setStyleSheet(
-            "QLabel#busyOverlay { background: rgba(0, 0, 0, 180); color: white;"
-            " font-size: 16px; border-radius: 8px; padding: 24px; }"
-        )
-        self.busy_overlay.setWordWrap(True)
+        busy_layout = QVBoxLayout(self.busy_overlay)
+        busy_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.busy_card = QWidget()
+        self.busy_card.setObjectName("busyCard")
+        shadow(self.busy_card, level=4)
+        card_layout = QVBoxLayout(self.busy_card)
+        card_layout.setContentsMargins(32, 28, 32, 28)
+        card_layout.setSpacing(14)
+        card_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        from .spinner import Spinner
+
+        self.busy_spinner = Spinner(36, tokens(settings.theme)["accent_text"], self.busy_card)
+        card_layout.addWidget(self.busy_spinner, 0, Qt.AlignmentFlag.AlignCenter)
+        self.busy_label = QLabel("")
+        self.busy_label.setObjectName("busyText")
+        self.busy_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.busy_label.setWordWrap(True)
+        self.busy_label.setMaximumWidth(420)
+        card_layout.addWidget(self.busy_label)
+        busy_layout.addWidget(self.busy_card)
         self.busy_overlay.setVisible(False)
         self._layout_busy()
 
         # pile de toasts (notifications non modales) en haut a droite
         from .toasts import ToastStack
 
-        self.toasts = ToastStack(central)
+        self.toasts = ToastStack(central, theme=settings.theme)
 
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_tab.focus_search)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
@@ -252,7 +267,7 @@ class MainWindow(QMainWindow):
 
     def _show_busy(self, text: str) -> None:
         self._layout_busy()
-        self.busy_overlay.setText(text)
+        self.busy_label.setText(text)
         self.busy_overlay.setVisible(True)
         self.busy_overlay.raise_()
 
@@ -658,3 +673,5 @@ class MainWindow(QMainWindow):
             )
             self.sidebar.set_theme(self.settings.theme)
             self.sidebar.retranslate(tr)
+            self.mini.set_theme(self.settings.theme)
+            self.toasts.set_theme(self.settings.theme)

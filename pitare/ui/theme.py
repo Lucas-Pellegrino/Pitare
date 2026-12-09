@@ -304,6 +304,30 @@ QScrollBar::handle:horizontal:hover {{ background: {t['faint']}; }}
 QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
+/* --- overlay de chargement (carte centrée sur voile sombre) --- */
+QWidget#busyOverlay {{ background: rgba(10,12,16,0.72); }}
+QWidget#busyCard {{
+    background: {t['surface']};
+    border: 1px solid {t['border']};
+    border-radius: {r['card']}px;
+}}
+QLabel#busyText {{ color: {t['text']}; font-size: {ty['subtitle']}px; font-weight: 600; }}
+
+/* --- fiche détail --- */
+QLabel#breadcrumb {{ color: {t['muted']}; font-size: {ty['body']}px; }}
+
+/* --- toasts --- */
+QWidget#toast {{
+    background: {t['surface']};
+    border: 1px solid {t['border']};
+    border-radius: {r['md']}px;
+}}
+QPushButton#toastClose {{
+    background: transparent; color: {t['muted']}; border: none;
+    border-radius: 4px; padding: 2px 6px; font-size: 14px;
+}}
+QPushButton#toastClose:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
+
 QDialogButtonBox {{ spacing: 8px; }}
 """
 
@@ -322,15 +346,16 @@ def stylesheet(theme: str, accent: str | None = None, density: str = "comfortabl
     return _scaled(_qss(tokens(theme, accent)), density, tv)
 
 
-def shadow(widget, level: int = 4) -> None:
-    """Ombre portée d'un niveau ELEVATIONS[level] (0 bouton → 4 dialogue/toast)."""
+def shadow(widget, level: int = 4, dy: int | None = None) -> None:
+    """Ombre portée d'un niveau ELEVATIONS[level] (0 bouton → 4 dialogue/toast).
+    `dy` permet de décaler l'ombre (ex. -4 pour un mini-lecteur en haut)."""
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import QGraphicsDropShadowEffect
 
     e = ELEVATIONS[max(0, min(level, len(ELEVATIONS) - 1))]
     eff = QGraphicsDropShadowEffect(widget)
     eff.setBlurRadius(e["blur"])
-    eff.setOffset(0, e["y"])
+    eff.setOffset(0, e["y"] if dy is None else dy)
     eff.setColor(QColor(0, 0, 0, e["alpha"]))
     widget.setGraphicsEffect(eff)
 

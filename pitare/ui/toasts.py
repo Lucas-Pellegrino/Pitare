@@ -1,49 +1,117 @@
-"""Pile de toasts (notifications non modales) ancrée en haut a droite de la fenetre."""
-
+"""Pile de toasts Nocturne : icône sémantique, carte surface avec ombre portée (niveau 4),
+fade in/out de 180 ms. Ancrée en haut à droite de la fenêtre."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QPropertyAnimation, Qt, QTimer
+from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
-TOAST_STYLE = {
-    "info": "background: #2b3a55; color: #e8ecf4;",
-    "success": "background: #24503a; color: #d7f5e3;",
-    "error": "background: #5a2a2e; color: #ffd7da;",
+from . import icons as ui_icons
+from .theme import shadow
+from .tokens import tokens
+
+# kind -> (icône, clé de couleur sémantique dans les tokens)
+KIND = {
+    "info": ("info", "accent_text"),
+    "success": ("check", "ok"),
+    "error": ("alert", "danger"),
+    "warn": ("alert", "warn"),
 }
 
 
 class ToastStack(QWidget):
-    def __init__(self, parent: QWidget) -> None:
+    def __init__(self, parent: QWidget, theme: str = "dark") -> None:
         super().__init__(parent)
+        self._theme = theme
         self.setObjectName("toastStack")
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(8)
         self._layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._anims: list[QPropertyAnimation] = []
         self.setVisible(False)
 
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+
     def push(self, message: str, kind: str = "info", timeout_ms: int = 4000) -> None:
-        toast = QWidget(self)
-        toast.setStyleSheet(
-            TOAST_STYLE.get(kind, TOAST_STYLE["info"]) + " border-radius: 8px;"
-        )
+        t = tokens(self._theme)
+        icon_name, color_key = KIND.get(kind, KIND["info"])
+
+        outer = QWidget(self)  # ombre portée
+        shadow(outer, level=4)
+        toast = QWidget(outer)  # carte + fade
+        toast.setObjectName("toast")
+        toast.setGeometry(0, 0, 360, 10)
+        outer_layout = QVBoxLayout(outer)
+        outer_layout.setContentsMargins(6, 0, 6, 6)  # marge pour l'ombre
+        outer_layout.addWidget(toast)
+
         row = QHBoxLayout(toast)
         row.setContentsMargins(10, 8, 10, 8)
         row.setSpacing(8)
+        ic = QLabel()
+        ic.setPixmap(ui_icons.pixmap(icon_name, 18, t[color_key]))
+        row.addWidget(ic)
         label = QLabel(message)
         label.setWordWrap(True)
         row.addWidget(label, 1)
-        close = QPushButton("×")
+        close = QPushButton()
         close.setObjectName("toastClose")
+        close.setIcon(ui_icons.icon("x", 12, t["muted"]))
         close.setFixedSize(20, 20)
+        close.setAccessibleName("Fermer")
         row.addWidget(close)
-        self._layout.addWidget(toast)
-        close.clicked.connect(toast.deleteLater)
+
+        self._layout.addWidget(outer)
+        close.clicked.connect(lambda _=False, o=outer: self._fade_out(o))
         if timeout_ms > 0:
-            QTimer.singleShot(timeout_ms, toast.deleteLater)
+            QTimer.singleShot(timeout_ms, lambda o=outer: self._fade_out(o))
+
         self.setVisible(True)
         self.resize_to_parent()
+
+        # fade in sur la carte (l'ombre reste sur le wrapper)
+        eff = QGraphicsOpacityEffect(toast)
+        toast.setGraphicsEffect(eff)
+        anim = QPropertyAnimation(eff, b"opacity", toast)
+        anim.setDuration(180)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.start()
+        self._anims.append(anim)
+
+    def _fade_out(self, outer: QWidget) -> None:
+        if outer is None or outer.parent() is None:
+            return
+        toast = outer.findChild(QWidget, "toast")
+        if toast is None:
+            outer.deleteLater()
+            self._sync_visibility()
+            return
+        eff = toast.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            outer.deleteLater()
+            self._sync_visibility()
+            return
+        anim = QPropertyAnimation(eff, b"opacity", toast)
+        anim.setDuration(150)
+        anim.setStartValue(1.0)
+        anim.setEndValue(0.0)
+        anim.finished.connect(outer.deleteLater)
+        anim.finished.connect(self._sync_visibility)
+        anim.start()
+        self._anims.append(anim)
+
+    def _sync_visibility(self) -> None:
+        QTimer.singleShot(0, lambda: self.setVisible(self._layout.count() > 0))
 
     def resize_to_parent(self) -> None:
         parent = self.parentWidget()

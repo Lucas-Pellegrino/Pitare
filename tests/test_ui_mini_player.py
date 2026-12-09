@@ -46,6 +46,6 @@ def test_queue_button_emits_and_count(app):
     received = []
     mini.queue_clicked.connect(lambda: received.append(True))
     mini.set_queue_count(3)
-    assert mini.queue_btn.text() == "☰ 3"
+    assert mini.queue_btn.text() == "3"
     mini.queue_btn.click()
     assert received == [True]

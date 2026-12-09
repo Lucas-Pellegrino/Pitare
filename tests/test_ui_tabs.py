@@ -782,6 +782,6 @@ def test_play_overlay_shows_live_stats(app):
             w.wait(100)
         QTest.qWait(20)
     QTest.qWait(50)
-    txt = window.busy_overlay.text()
+    txt = window.busy_label.text()
     assert "42%" in txt and "Mo/s" in txt and "12 peers" in txt and "54 seeds" in txt, txt
     window._on_stop()

@@ -130,11 +130,11 @@ def test_escape_stops_playback_when_idle(app, window):
 def test_enqueue_updates_queue_button_and_entries(app, window):
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
-    assert window.mini.queue_btn.text() == "☰ 2"
+    assert window.mini.queue_btn.text() == "2"
     assert window._queue_menu_entries() == [("A", 0), ("B", 1)]
     window._clear_queue()
     assert window.queue == []
-    assert window.mini.queue_btn.text() == "☰ 0"
+    assert window.mini.queue_btn.text() == "0"
 
 
 def test_auto_next_episode_plays_next_stream(app, window, monkeypatch):

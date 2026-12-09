@@ -99,6 +99,23 @@ class ThumbnailLoader(QObject):
         self._pool.start(_FetchTask(key, url, cache_file, self._signals))
 
 
+def rounded_pixmap(pix: QPixmap, width: int, height: int, radius: int = 16) -> QPixmap:
+    """Recadre `pix` en `width`x`height` (cover) avec coins arrondis — bannières, posters."""
+    from PySide6.QtGui import QPainterPath
+
+    out = QPixmap(width, height)
+    out.fill(Qt.GlobalColor.transparent)
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    path = QPainterPath()
+    path.addRoundedRect(out.rect().adjusted(0, 0, -1, -1), radius, radius)
+    p.setClipPath(path)
+    p.drawPixmap(out.rect(), pix.scaled(width, height, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
+    p.end()
+    return out
+
+
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5") -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
     chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte."""

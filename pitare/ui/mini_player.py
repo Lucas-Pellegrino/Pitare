@@ -1,4 +1,5 @@
-"""Mini-lecteur persistant en bas de fenetre (seek, pause, volume, file suivante)."""
+"""Mini-lecteur Nocturne : barre flottante (ombre vers le haut), icônes SVG,
+tooltips et noms accessibles sur tous les boutons."""
 
 from __future__ import annotations
 
@@ -9,11 +10,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QSlider,
-    QVBoxLayout,
     QWidget,
 )
 
 from ..i18n import tr
+from . import icons as ui_icons
+from .theme import shadow
+from .tokens import tokens
 
 
 class MiniPlayer(QWidget):
@@ -27,9 +30,12 @@ class MiniPlayer(QWidget):
     fullscreen_clicked = Signal()
     queue_clicked = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, theme: str = "dark") -> None:
         super().__init__()
+        self._theme = theme
+        t = tokens(theme)
         self.setObjectName("miniPlayer")
+        shadow(self, level=3, dy=-4)  # ombre portée vers le haut
         self.setVisible(False)
 
         layout = QHBoxLayout(self)
@@ -40,14 +46,26 @@ class MiniPlayer(QWidget):
         self.title_label.setObjectName("subtitle")
         layout.addWidget(self.title_label, 1)
 
-        self.prev_btn = QPushButton("\u23EE")
+        self.prev_btn = QPushButton()
         self.prev_btn.setObjectName("secondary")
-        self.play_btn = QPushButton("\u23F8")
-        self.next_btn = QPushButton("\u23ED")
-        self.next_btn.setObjectName("secondary")
+        self.prev_btn.setIcon(ui_icons.icon("skip-back", 16, t["text"]))
+        self.prev_btn.setToolTip(tr("mini.prev"))
+        self.prev_btn.setAccessibleName(tr("mini.prev"))
         self.prev_btn.clicked.connect(self.prev_clicked)
+
+        self.play_btn = QPushButton()
+        self.play_btn.setIcon(ui_icons.icon("play", 20, "#FFFFFF"))
+        self.play_btn.setToolTip(tr("mini.play"))
+        self.play_btn.setAccessibleName(tr("mini.play"))
         self.play_btn.clicked.connect(self.play_pause_clicked)
+
+        self.next_btn = QPushButton()
+        self.next_btn.setObjectName("secondary")
+        self.next_btn.setIcon(ui_icons.icon("skip-fwd", 16, t["text"]))
+        self.next_btn.setToolTip(tr("mini.next"))
+        self.next_btn.setAccessibleName(tr("mini.next"))
         self.next_btn.clicked.connect(self.next_clicked)
+
         layout.addWidget(self.prev_btn)
         layout.addWidget(self.play_btn)
         layout.addWidget(self.next_btn)
@@ -56,6 +74,7 @@ class MiniPlayer(QWidget):
         self.time_label.setObjectName("subtitle")
         self.progress = QSlider(Qt.Orientation.Horizontal)
         self.progress.setRange(0, 1000)
+        self.progress.setAccessibleName(tr("mini.seek") if tr("mini.seek") != "mini.seek" else "Seek")
         self.progress.sliderReleased.connect(self._on_seek)
         layout.addWidget(self.progress, 2)
         layout.addWidget(self.time_label)
@@ -64,8 +83,12 @@ class MiniPlayer(QWidget):
         self.vol.setRange(0, 100)
         self.vol.setValue(80)
         self.vol.setMaximumWidth(90)
+        self.vol.setToolTip(tr("mini.volume"))
+        self.vol.setAccessibleName(tr("mini.volume"))
         self.vol.valueChanged.connect(self.volume_changed)
-        layout.addWidget(QLabel("\U0001F50A"))
+        vol_icon = QLabel()
+        vol_icon.setPixmap(ui_icons.pixmap("volume", 18, t["muted"]))
+        layout.addWidget(vol_icon)
         layout.addWidget(self.vol)
 
         self.speed = QComboBox()
@@ -74,26 +97,43 @@ class MiniPlayer(QWidget):
         self.speed.setCurrentIndex(2)  # 1x
         self.speed.currentIndexChanged.connect(self._on_speed)
         self.speed.setMaximumWidth(70)
+        self.speed.setToolTip(tr("mini.speed"))
+        self.speed.setAccessibleName(tr("mini.speed"))
         layout.addWidget(self.speed)
 
-        self.fs_btn = QPushButton("\u26F6")
+        self.fs_btn = QPushButton()
         self.fs_btn.setObjectName("secondary")
+        self.fs_btn.setIcon(ui_icons.icon("maximize", 16, t["text"]))
         self.fs_btn.setToolTip(tr("mini.fullscreen"))
+        self.fs_btn.setAccessibleName(tr("mini.fullscreen"))
         self.fs_btn.clicked.connect(self.fullscreen_clicked)
         layout.addWidget(self.fs_btn)
 
-        self.queue_btn = QPushButton("☰ 0")
+        self.queue_btn = QPushButton("0")
         self.queue_btn.setObjectName("secondary")
+        self.queue_btn.setIcon(ui_icons.icon("list", 16, t["text"]))
         self.queue_btn.setToolTip(tr("mini.queue"))
+        self.queue_btn.setAccessibleName(tr("mini.queue"))
         self.queue_btn.clicked.connect(self.queue_clicked)
         layout.addWidget(self.queue_btn)
 
         self.stop_btn = QPushButton(tr("stop"))
         self.stop_btn.setObjectName("danger")
+        self.stop_btn.setIcon(ui_icons.icon("stop", 12, "#FFFFFF"))
+        self.stop_btn.setAccessibleName(tr("stop"))
         self.stop_btn.clicked.connect(self.stop_clicked)
         layout.addWidget(self.stop_btn)
 
         self._dragging = False
+
+    def set_theme(self, theme: str) -> None:
+        """Recolore les icônes au changement de thème."""
+        self._theme = theme
+        t = tokens(theme)
+        self.prev_btn.setIcon(ui_icons.icon("skip-back", 16, t["text"]))
+        self.next_btn.setIcon(ui_icons.icon("skip-fwd", 16, t["text"]))
+        self.fs_btn.setIcon(ui_icons.icon("maximize", 16, t["text"]))
+        self.queue_btn.setIcon(ui_icons.icon("list", 16, t["text"]))
 
     def _on_seek(self) -> None:
         self.seeked.emit(self.progress.value() / 10.0)
@@ -126,7 +166,11 @@ class MiniPlayer(QWidget):
         self.progress.blockSignals(False)
 
     def set_playing(self, playing: bool) -> None:
-        self.play_btn.setText("\u23F8" if playing else "\u25B6")
+        name = "pause" if playing else "play"
+        self.play_btn.setIcon(ui_icons.icon(name, 20, "#FFFFFF"))
+        tip = tr("mini.pause") if playing else tr("mini.play")
+        self.play_btn.setToolTip(tip)
+        self.play_btn.setAccessibleName(tip)
 
     def set_queue_count(self, n: int) -> None:
-        self.queue_btn.setText(f"☰ {n}")
+        self.queue_btn.setText(str(n))
