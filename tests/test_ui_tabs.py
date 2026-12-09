@@ -137,6 +137,32 @@ def test_page_navigates_show_seasons_episodes_streams(app):
     assert page.streams[0].title.startswith("GoT.S01E01")
 
 
+def test_next_episode_sequence(app):
+    routes = [
+        ("/api/shows/1399", {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones",
+                             "seasons": [{"season_number": 1, "episode_count": 3}]}),
+        ("/api/shows/1399/seasons/1", {"season_number": 1, "episodes": [
+            {"episode_number": 1, "name": "E1"}, {"episode_number": 2, "name": "E2"},
+            {"episode_number": 3, "name": "E3"}]}),
+        ("/api/shows/1399/seasons/1/episodes/1/streams", []),
+        ("/api/shows/1399/seasons/1/episodes/2/streams", []),
+        ("/api/shows/1399/seasons/1/episodes/3/streams", []),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    page = MediaDetailPage(client)
+    page.show_media(TorrentResult(title="GoT", uri="", media_type="show", extra={"tmdb_id": 1399}))
+    assert wait_view(page, "seasons")
+    page.open_season(1)
+    assert wait_view(page, "episodes")
+    assert page.next_episode() is None  # aucun episode ouvert
+    page.open_episode(1, 2)
+    assert wait_view(page, "streams")
+    assert page.next_episode() == (1, 3)
+    page.open_episode(1, 3)
+    assert wait_view(page, "streams")
+    assert page.next_episode() is None  # dernier episode de la saison
+
+
 def test_page_streams_rendered_as_sortable_table(app):
     client = ElementumClient(session=FakeSession([
         ("/api/movies/603/streams", [

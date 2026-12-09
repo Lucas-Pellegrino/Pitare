@@ -8,6 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from pitare.config import Settings
+from pitare.daemon.client import TorrentResult
 from pitare.ui.main_window import MainWindow
 
 
@@ -29,6 +30,9 @@ class FakeClient:
 
     def list(self, kind, list_name):
         return []
+
+    def streams(self, tmdb_id, media_type="movie", season=None, episode=None, title=""):
+        return [TorrentResult(title="NextEp", uri="magnet:?next")]
 
 
 class FakePlayer:
@@ -110,8 +114,6 @@ def test_escape_stops_playback_when_idle(app, window):
 
 
 def test_enqueue_updates_queue_button_and_entries(app, window):
-    from pitare.daemon.client import TorrentResult
-
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
     assert window.mini.queue_btn.text() == "☰ 2"
@@ -119,3 +121,23 @@ def test_enqueue_updates_queue_button_and_entries(app, window):
     window._clear_queue()
     assert window.queue == []
     assert window.mini.queue_btn.text() == "☰ 0"
+
+
+def test_auto_next_episode_plays_next_stream(app, window, monkeypatch):
+    import time
+
+    played = []
+    monkeypatch.setattr(window, "_play", lambda r, **k: played.append(r))
+    window.detail_page.next_episode = lambda: (1, 3)
+    window.detail_page._tmdb_id = lambda: 1399
+    window.detail_page.current_title = lambda: "GoT"
+    window.current = TorrentResult(title="GoT S01E02", uri="magnet:?x", extra={})
+    window._try_auto_next_episode()
+    deadline = time.monotonic() + 5
+    while not played and time.monotonic() < deadline:
+        QTest.qWait(50)
+    assert len(played) == 1
+    assert played[0].title == "NextEp"
+    w = window._auto_next_worker  # attendre la fin reelle du thread (pas de QThread orphelin)
+    if w is not None:
+        w.wait(2000)

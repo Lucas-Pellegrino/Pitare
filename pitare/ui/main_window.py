@@ -45,7 +45,7 @@ class _PlayWorker(QThread):
     """Handshake /api/playback (+ sous-titres) dans un thread : le daemon met
     parfois ~30 s a bufferiser, l'UI affiche un loader pendant ce temps."""
 
-    done = Signal(dict, str)  # session, sub_path
+    done = Signal(object, object)  # (session dict, ou TorrentResult pour l'auto-next), sub_path
     failed = Signal(str)
     progress = Signal(dict)  # etat intermediaire de la session (buffer_progress, download_rate...)
 
@@ -73,6 +73,8 @@ class MainWindow(QMainWindow):
         self.queue: list[TorrentResult] = []
         self.current: TorrentResult | None = None
         self.session_id: str | None = None
+        self._auto_next_fired = False  # une seule relance auto par lecture
+        self._auto_next_worker: _PlayWorker | None = None  # reference pour eviter un thread orphelin
         self._fallbacks: list[TorrentResult] = []  # streams restants a essayer si le courant echoue
         set_language(settings.language)
 
@@ -461,6 +463,7 @@ class MainWindow(QMainWindow):
             return
         self._hide_busy()
         self.current = result
+        self._auto_next_fired = False
         self.mini.show_track(result.title)
         self.mini.set_playing(True)
         self.statusBar().showMessage(f"Lecture : {result.title}")
@@ -484,6 +487,10 @@ class MainWindow(QMainWindow):
         if dur > 0:
             self.mini.set_time(pos, dur)
             self.mini.set_position(pos / dur)
+            if (self.settings.auto_next_episode and pos / dur >= 0.98
+                    and self.current is not None and not self._auto_next_fired):
+                self._auto_next_fired = True
+                self._try_auto_next_episode()
         if self.current is not None:
             # position reelle de lecture mpv (pos/dur), pas le buffering daemon
             ratio = pos / dur if dur > 0 else percent / 100
@@ -491,6 +498,25 @@ class MainWindow(QMainWindow):
                 self.current.uri, self.current.title, ratio,
                 extra={"duration": dur} if dur > 0 else None,
             )
+
+    def _try_auto_next_episode(self) -> None:
+        """Lance le premier stream de l'épisode suivant (si la fiche en a un)."""
+        nxt = self.detail_page.next_episode()
+        if nxt is None:
+            return
+        season, episode = nxt
+        tmdb_id = self.detail_page._tmdb_id()
+        title = self.detail_page.current_title()
+
+        def fn(progress_cb=lambda s: None):
+            streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
+            return (streams[0] if streams else None), None
+
+        worker = _PlayWorker(fn)
+        worker.done.connect(lambda result, _sub: self._play(result) if result is not None else None)
+        worker.failed.connect(lambda msg: self.notify(tr("toast.play_failed").format(message=msg), "error"))
+        self._auto_next_worker = worker
+        worker.start()
 
     def _toggle_pause(self) -> None:
         try:

@@ -26,6 +26,7 @@ class Settings:
     subtitle_language: str = "fr"
     subtitle_fallback_language: str = "en"
     ask_subtitle_language: bool = True  # demander la langue des sous-titres a chaque lecture
+    auto_next_episode: bool = True  # lancer l'episode suivant a la fin d'un episode
     theme: str = "dark"
     accent_color: str = "#5b8def"
     density: str = "comfortable"

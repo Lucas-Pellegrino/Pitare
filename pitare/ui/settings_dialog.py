@@ -60,6 +60,10 @@ class SettingsDialog(QDialog):
         self.autostart.setChecked(settings.autostart_daemon)
         form.addRow(self.autostart)
 
+        self.auto_next_ep = QCheckBox("Lire l'épisode suivant automatiquement à la fin d'un épisode")
+        self.auto_next_ep.setChecked(settings.auto_next_episode)
+        form.addRow(self.auto_next_ep)
+
         self.auto_update = QCheckBox("Verifier/installer les mises a jour d'Elementum au lancement")
         self.auto_update.setChecked(settings.auto_update_daemon)
         form.addRow(self.auto_update)
@@ -111,6 +115,7 @@ class SettingsDialog(QDialog):
         self.settings.daemon_port = self.port.value()
         self.settings.daemon_path = self.daemon_path.text().strip() or "elementum"
         self.settings.autostart_daemon = self.autostart.isChecked()
+        self.settings.auto_next_episode = self.auto_next_ep.isChecked()
         self.settings.auto_update_daemon = self.auto_update.isChecked()
         self.settings.daemon_install_dir = self.install_dir.text().strip()
         self.settings.torrent_cache_path = self.cache_path.text().strip()

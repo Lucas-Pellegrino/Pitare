@@ -78,6 +78,7 @@ class MediaDetailPage(QWidget):
         self._worker: _FetchWorker | None = None
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self.streams: list[TorrentResult] = []
+        self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
 
@@ -227,6 +228,7 @@ class MediaDetailPage(QWidget):
         self._stop_worker()
         self._stack = [("media", result)]
         self._intent = None
+        self.current_episode = None
         self._set_view("media")
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
@@ -246,11 +248,31 @@ class MediaDetailPage(QWidget):
     def open_episode(self, season: int, episode: int) -> None:
         """Épisode -> liste des streams (tri de pertinence sur le titre de la série)."""
         tmdb_id = self._tmdb_id()
-        title = ""
+        self.current_episode = (int(season), int(episode))
+        title = self.current_title()
+        self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "episode", int(season), int(episode), title=title))
+
+    def current_title(self) -> str:
+        """Titre de la fiche média courante (racine de la pile de navigation)."""
         for name, payload in self._stack:
             if name == "media" and isinstance(payload, TorrentResult):
-                title = payload.title
-        self._start_fetch("streams", lambda: self.client.streams(tmdb_id, "episode", int(season), int(episode), title=title))
+                return payload.title
+        return ""
+
+    def next_episode(self) -> tuple[int, int] | None:
+        """(saison, episode) suivant dans la saison en cours, ou None (dernier épisode)."""
+        if self.current_episode is None:
+            return None
+        season, ep = self.current_episode
+        for name, payload in reversed(self._stack):
+            if name == "episodes" and isinstance(payload, dict):
+                numbers = [int(e.get("episode_number") or 0) for e in payload.get("episodes") or []]
+                if ep in numbers:
+                    idx = numbers.index(ep)
+                    if idx + 1 < len(numbers):
+                        return season, numbers[idx + 1]
+                return None
+        return None
 
     def back(self) -> None:
         """Depile la vue précédente, ou revient aux resultats si on est a la racine."""
