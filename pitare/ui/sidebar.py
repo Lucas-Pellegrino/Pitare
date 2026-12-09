@@ -1,4 +1,4 @@
-"""Barre laterale professionnelle : logo, sections, navigation, pied de page."""
+"""Barre latérale Nocturne : logo pastille, navigation à icônes SVG, pied de page."""
 
 from __future__ import annotations
 
@@ -13,12 +13,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import icons
+from .tokens import tokens
+
 NAV = [
-    ("nav.search", "\U0001F50D"),
-    ("nav.catalog", "\U0001F3AC"),
-    ("nav.anime", "\U0001F320"),
-    ("nav.downloads", "\u2B07\uFE0F"),
-    ("nav.history", "\U0001F552"),
+    ("nav.search", "search"),
+    ("nav.catalog", "film"),
+    ("nav.anime", "sparkles"),
+    ("nav.downloads", "download"),
+    ("nav.history", "clock"),
 ]
 
 
@@ -26,11 +29,12 @@ class NavSidebar(QWidget):
     section_changed = Signal(int)
     settings_requested = Signal()
 
-    def __init__(self, tr, daemon_text: str = "") -> None:
+    def __init__(self, tr, theme: str = "dark") -> None:
         super().__init__()
         self.setObjectName("sidebar")
-        self.setFixedWidth(208)
+        self.setFixedWidth(224)
         self.tr = tr
+        self._theme = theme
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 16, 0, 12)
@@ -38,8 +42,11 @@ class NavSidebar(QWidget):
 
         brand = QHBoxLayout()
         brand.setContentsMargins(16, 0, 16, 0)
+        brand.setSpacing(10)
         logo = QLabel("P")
         logo.setObjectName("logo")
+        logo.setFixedSize(36, 36)
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
         brand.addWidget(logo)
         name = QLabel(tr("app.title"))
         name.setObjectName("appName")
@@ -48,25 +55,25 @@ class NavSidebar(QWidget):
         layout.addLayout(brand)
         layout.addSpacing(8)
 
+        nav_label = QLabel(tr("sidebar.nav"))
+        nav_label.setObjectName("sectionLabel")
+        nav_label.setContentsMargins(16, 0, 16, 0)
+        layout.addWidget(nav_label)
+
         self.list = QListWidget()
         self.list.setObjectName("sidebar")
         self.list.setIconSize(QSize(18, 18))
         self.list.setSpacing(2)
         self._nav_items = []
-        for key, icon in NAV:
-            self._add_section_label(layout, tr("sidebar.nav"))
-            item = QListWidgetItem(f"{icon}  {tr(key)}")
+        for key, icon_name in NAV:
+            item = QListWidgetItem(tr(key))
             item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
             self.list.addItem(item)
-            self._nav_items.append(item)
-            break
-        for key, icon in NAV[1:]:
-            item = QListWidgetItem(f"{icon}  {tr(key)}")
-            item.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-            self.list.addItem(item)
-            self._nav_items.append(item)
+            self._nav_items.append((item, icon_name))
         self.list.currentRowChanged.connect(self.section_changed)
+        self.list.currentRowChanged.connect(lambda _row: self._refresh_icons())
         layout.addWidget(self.list, 1)
+        self._refresh_icons()
 
         layout.addStretch(1)
         foot = QHBoxLayout()
@@ -74,6 +81,7 @@ class NavSidebar(QWidget):
         foot.addStretch(1)
         gear = QPushButton(tr("sidebar.settings"))
         gear.setObjectName("ghost")
+        gear.setIcon(icons.icon("settings", 16, tokens(theme)["muted"]))
         gear.setToolTip(tr("sidebar.settings"))
         gear.clicked.connect(self.settings_requested)
         foot.addWidget(gear)
@@ -81,16 +89,22 @@ class NavSidebar(QWidget):
 
         self.list.setCurrentRow(0)
 
-    def _add_section_label(self, layout, text) -> None:
-        label = QLabel(text)
-        label.setObjectName("sectionLabel")
-        label.setContentsMargins(16, 0, 16, 0)
-        layout.addWidget(label)
+    def _refresh_icons(self) -> None:
+        """Icône : muted au repos, accent sur l'item sélectionné."""
+        t = tokens(self._theme)
+        row = self.list.currentRow()
+        for i, (item, icon_name) in enumerate(self._nav_items):
+            color = t["accent"] if i == row else t["muted"]
+            item.setIcon(icons.icon(icon_name, 18, color))
+
+    def set_theme(self, theme: str) -> None:
+        self._theme = theme
+        self._refresh_icons()
 
     def set_current(self, row: int) -> None:
         self.list.setCurrentRow(row)
 
     def retranslate(self, tr) -> None:
         self.tr = tr
-        for item, (key, icon) in zip(self._nav_items, NAV):
-            item.setText(f"{icon}  {tr(key)}")
+        for item, (key, _icon) in zip(self._nav_items, NAV):
+            item.setText(tr(key))

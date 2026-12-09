@@ -33,6 +33,7 @@ from ..library import Library
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle
+from . import icons as ui_icons
 from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget
 from .downloads_view import DownloadsView
@@ -41,6 +42,8 @@ from .media_detail_page import MediaDetailPage
 from .mini_player import MiniPlayer
 from .search_tab import SearchTab
 from .sidebar import NavSidebar
+from .theme import shadow
+from .tokens import tokens
 
 
 class _PlayWorker(QThread):
@@ -101,9 +104,14 @@ class MainWindow(QMainWindow):
         top.setContentsMargins(16, 12, 16, 12)
         top.setSpacing(12)
         self.global_search = QLineEdit()
+        self.global_search.setObjectName("globalSearch")
         self.global_search.setPlaceholderText(tr("topbar.search.placeholder"))
         self.global_search.setClearButtonEnabled(True)
         self.global_search.setMaximumWidth(480)
+        self.global_search.addAction(
+            ui_icons.icon("search", 16, tokens(settings.theme)["faint"]),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
         self.global_search.returnPressed.connect(self._on_global_search)
         top.addWidget(self.global_search)
         top.addStretch(1)
@@ -114,13 +122,14 @@ class MainWindow(QMainWindow):
         self.daemon_label.setObjectName("daemonPill")
         self.daemon_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.daemon_label.clicked.connect(self._show_daemon_health)
+        shadow(self.daemon_label, level=0)
         top.addWidget(self.daemon_label)
         root.addLayout(top)
 
         body = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(body, 1)
 
-        self.sidebar = NavSidebar(tr)
+        self.sidebar = NavSidebar(tr, settings.theme)
         self.sidebar.settings_requested.connect(self.open_settings_dialog)
         body.addWidget(self.sidebar)
 
@@ -647,4 +656,5 @@ class MainWindow(QMainWindow):
             QApplication.instance().setStyleSheet(
                 stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
             )
+            self.sidebar.set_theme(self.settings.theme)
             self.sidebar.retranslate(tr)

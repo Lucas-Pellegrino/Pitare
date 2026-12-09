@@ -197,23 +197,9 @@ class SearchTab(QWidget):
         self.pager_widget.setVisible(False)
         rlayout.addWidget(self.pager_widget)
 
-        empty_box = QWidget()
-        empty_box.setObjectName("emptyBox")
-        elayout = QVBoxLayout(empty_box)
-        elayout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        elayout.setSpacing(8)
-        icon = QLabel("\U0001F50D")
-        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon.setStyleSheet("font-size: 44px;")
-        elayout.addWidget(icon)
-        self.empty_label = QLabel(tr("empty"))
-        self.empty_label.setObjectName("emptyTitle")
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        elayout.addWidget(self.empty_label)
-        hint = QLabel(tr("search.empty.hint"))
-        hint.setObjectName("emptyHint")
-        hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        elayout.addWidget(hint)
+        from .empty_state import make_empty_box
+
+        empty_box, self.empty_label, _hint = make_empty_box("search", tr("empty"), tr("search.empty.hint"))
         rlayout.addWidget(empty_box, 1)
         self.empty_box = empty_box
         self.results_stack.setVisible(False)

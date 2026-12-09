@@ -43,10 +43,22 @@ class DownloadsView(QWidget):
         self.title = QLabel(tr("downloads.title"))
         self.title.setObjectName("title")
         layout.addWidget(self.title)
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+
+        self.empty_wrap = QWidget()
+        ew = QVBoxLayout(self.empty_wrap)
+        ew.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ew.setSpacing(8)
+        eic = QLabel()
+        eic.setPixmap(ui_icons.pixmap("download", 48, ICON_COLOR))
+        eic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ew.addWidget(eic)
         self.empty_label = QLabel(tr("downloads.empty"))
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.empty_label)
+        ew.addWidget(self.empty_label)
+        layout.addWidget(self.empty_wrap, 1)
         self.table = QTableWidget(0, len(HEADER_KEYS))
         self.table.setHorizontalHeaderLabels([tr(k) for k in HEADER_KEYS])
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -110,7 +122,7 @@ class DownloadsView(QWidget):
                 self.table.setItem(row, col, item)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setVisible(bool(torrents))
-        self.empty_label.setVisible(not torrents)
+        self.empty_wrap.setVisible(not torrents)
         self.status_label.setText(tr("downloads.count").format(n=len(torrents)))
 
     def _update_actions(self) -> None:

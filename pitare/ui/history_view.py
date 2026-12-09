@@ -47,10 +47,22 @@ class HistoryView(QWidget):
         self.tabs.currentChanged.connect(self._on_tab_changed)
         layout.addWidget(self.tabs, 1)
 
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+
+        self.empty_wrap = QWidget()
+        ew = QVBoxLayout(self.empty_wrap)
+        ew.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ew.setSpacing(8)
+        eic = QLabel()
+        eic.setPixmap(ui_icons.pixmap("clock", 48, ICON_COLOR))
+        eic.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        ew.addWidget(eic)
         self.empty_label = QLabel(tr("history.empty"))
         self.empty_label.setObjectName("empty")
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(self.empty_label)
+        ew.addWidget(self.empty_label)
+        layout.addWidget(self.empty_wrap, 1)
 
         btn_row = QHBoxLayout()
         self.refresh_btn = QPushButton(tr("history.refresh"))
@@ -108,7 +120,7 @@ class HistoryView(QWidget):
                 lst.addItem(item)
                 lst.setItemWidget(item, self._make_row(key, entry, RowWidget, placeholder_pixmap))
         has = any(entries.values())
-        self.empty_label.setVisible(not has)
+        self.empty_wrap.setVisible(not has)
         self.tabs.setVisible(has)
         self._on_tab_changed()
 
