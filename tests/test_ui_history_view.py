@@ -67,3 +67,31 @@ def test_favorites_and_watched_tabs(app, tmp_path):
     assert view.lists["favorites"].count() == 0
     view.close()
     view.deleteLater()
+
+
+def test_ui_resume_excludes_zero_progress(app, tmp_path):
+    """Une lecture jamais commencée (0%) n'apparaît pas dans Reprendre."""
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("magnet:?x=0", "Film Zero", 0.0)
+    lib.record_play("magnet:?x=1", "Film Un", 0.5)
+    view = HistoryView(lib)
+    view.show()
+    assert view.lists["resume"].count() == 1
+    item = view.lists["resume"].item(0)
+    assert item.data(256)["uri"] == "magnet:?x=1"  # Qt.ItemDataRole.UserRole
+    view.close()
+    view.deleteLater()
+
+
+def test_ui_history_dedups_by_normalized_title(app, tmp_path):
+    """Deux uris avec le meme titre (ex. .mkv vs sans extension) n'apparaissent qu'une fois."""
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("magnet:?a", "The.Boulet.Brothers.2021.mkv", 0.2)
+    lib.record_play("magnet:?b", "The Boulet Brothers 2021", 0.8)  # plus recent -> garde
+    view = HistoryView(lib)
+    view.show()
+    assert view.lists["resume"].count() == 1
+    item = view.lists["resume"].item(0)
+    assert item.data(256)["uri"] == "magnet:?b"
+    view.close()
+    view.deleteLater()

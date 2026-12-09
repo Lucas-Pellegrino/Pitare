@@ -67,12 +67,31 @@ class HistoryView(QWidget):
 
     # --- contenu -------------------------------------------------------------
 
+    @staticmethod
+    def _norm_title(title: str) -> str:
+        import re
+
+        t = (title or "").lower()
+        t = re.sub(r"\.(mkv|mp4|avi|webm|m4v|ts)$", "", t)
+        return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+    def _dedup(self, entries: list[dict]) -> list[dict]:
+        """Dedoublonne par titre normalise : garde l'entree la plus recente
+        (history() est triee par updated desc)."""
+        seen: dict[str, dict] = {}
+        for e in entries:
+            key = self._norm_title(e.get("title") or e.get("uri", ""))
+            if key and key not in seen:
+                seen[key] = e
+        return list(seen.values())
+
     def _entries(self) -> dict[str, list[dict]]:
         hist = self.library.history()
         return {
-            "resume": [e for e in hist if not self.library.is_watched(e["uri"])],
-            "favorites": self.library.favorites(),
-            "watched": [e for e in hist if self.library.is_watched(e["uri"])],
+            # 'Reprendre' = lecture commencée (progress > 0) et non vue
+            "resume": self._dedup([e for e in hist if not self.library.is_watched(e["uri"]) and float(e.get("progress") or 0) > 0]),
+            "favorites": self._dedup(self.library.favorites()),
+            "watched": self._dedup([e for e in hist if self.library.is_watched(e["uri"])]),
         }
 
     def refresh(self) -> None:
