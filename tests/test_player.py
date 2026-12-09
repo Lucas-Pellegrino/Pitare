@@ -99,3 +99,23 @@ def test_ensure_portable_mpv_download_failure_returns_none(tmp_path, monkeypatch
             raise requests.ConnectionError("offline")
 
     assert ensure_portable_mpv(tmp_path / "bin", session=Sess()) is None
+
+
+def test_mpv_set_speed_and_fullscreen():
+    player = Player("mpv")
+    with mock.patch.object(Player, "_send") as send:
+        player.set_speed(1.5)
+        player.toggle_fullscreen()
+    assert send.call_args_list[0].args[0] == ["set_property", "speed", 1.5]
+    assert send.call_args_list[1].args[0] == ["cycle", "fullscreen"]
+
+
+def test_vlc_set_speed_and_fullscreen():
+    from pitare.player import VlcPlayer
+
+    player = VlcPlayer("vlc")
+    with mock.patch.object(VlcPlayer, "_send") as send:
+        player.set_speed(0.5)
+        player.toggle_fullscreen()
+    assert send.call_args_list[0].args[0] == "rate 0.5"
+    assert send.call_args_list[1].args[0] == "fullscreen"

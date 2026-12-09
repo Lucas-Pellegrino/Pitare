@@ -159,6 +159,8 @@ class MainWindow(QMainWindow):
         self.mini.prev_clicked.connect(self._play_prev)
         self.mini.seeked.connect(self._on_seek)
         self.mini.volume_changed.connect(self._on_volume)
+        self.mini.speed_changed.connect(self._on_speed)
+        self.mini.fullscreen_clicked.connect(self._on_fullscreen)
         root.addWidget(self.mini)
 
         self.setCentralWidget(central)
@@ -461,6 +463,18 @@ class MainWindow(QMainWindow):
     def _on_volume(self, volume: int) -> None:
         try:
             self.player.set_volume(volume)
+        except PlayerError:
+            pass
+
+    def _on_speed(self, speed: float) -> None:
+        try:
+            self.player.set_speed(speed)
+        except PlayerError:
+            pass
+
+    def _on_fullscreen(self) -> None:
+        try:
+            self.player.toggle_fullscreen()
         except PlayerError:
             pass
 

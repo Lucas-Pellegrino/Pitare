@@ -114,6 +114,12 @@ class Player:
     def set_volume(self, volume: int) -> None:
         self._send(["set_property", "volume", max(0, min(100, volume))])
 
+    def set_speed(self, speed: float) -> None:
+        self._send(["set_property", "speed", float(speed)])
+
+    def toggle_fullscreen(self) -> None:
+        self._send(["cycle", "fullscreen"])
+
     def add_subtitle(self, path: str) -> None:
         self._send(["sub-add", path])
 
@@ -189,6 +195,12 @@ class VlcPlayer:
 
     def set_volume(self, volume: int) -> None:
         self._send(f"volume {int(max(0, min(100, volume)) * 512 / 100)}")
+
+    def set_speed(self, speed: float) -> None:
+        self._send(f"rate {float(speed):g}")
+
+    def toggle_fullscreen(self) -> None:
+        self._send("fullscreen")
 
     def add_subtitle(self, path: str) -> None:
         self._send(f"sub-file {path}")

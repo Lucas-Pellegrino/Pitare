@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -22,6 +23,8 @@ class MiniPlayer(QWidget):
     prev_clicked = Signal()
     seeked = Signal(float)
     volume_changed = Signal(int)
+    speed_changed = Signal(float)
+    fullscreen_clicked = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -64,6 +67,20 @@ class MiniPlayer(QWidget):
         layout.addWidget(QLabel("\U0001F50A"))
         layout.addWidget(self.vol)
 
+        self.speed = QComboBox()
+        for s in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0):
+            self.speed.addItem(f"{s:g}x", s)
+        self.speed.setCurrentIndex(2)  # 1x
+        self.speed.currentIndexChanged.connect(self._on_speed)
+        self.speed.setMaximumWidth(70)
+        layout.addWidget(self.speed)
+
+        self.fs_btn = QPushButton("\u26F6")
+        self.fs_btn.setObjectName("secondary")
+        self.fs_btn.setToolTip(tr("mini.fullscreen"))
+        self.fs_btn.clicked.connect(self.fullscreen_clicked)
+        layout.addWidget(self.fs_btn)
+
         self.stop_btn = QPushButton(tr("stop"))
         self.stop_btn.setObjectName("danger")
         self.stop_btn.clicked.connect(self.stop_clicked)
@@ -73,6 +90,9 @@ class MiniPlayer(QWidget):
 
     def _on_seek(self) -> None:
         self.seeked.emit(self.progress.value() / 10.0)
+
+    def _on_speed(self) -> None:
+        self.speed_changed.emit(float(self.speed.currentData()))
 
     def show_track(self, title: str) -> None:
         self.title_label.setText(title)
