@@ -10,11 +10,11 @@ def _qss(t: dict) -> str:
     ty = TYPE
     return f"""
 * {{ font-family: "Segoe UI", "DejaVu Sans", sans-serif; }}
+QWidget {{ color: {t['text']}; font-size: {ty['body']}px; background: transparent; }}
 QMainWindow, QDialog {{
     background: {t['bg']};
     color: {t['text']};
 }}
-QWidget {{ color: {t['text']}; font-size: {ty['body']}px; }}
 
 QLabel#pageTitle {{ font-size: {ty['title']}px; font-weight: 700; color: {t['text']}; }}
 QLabel#sectionLabel {{
@@ -114,6 +114,7 @@ QTableWidget::item:selected {{
     border-left: 3px solid {t['accent']};
     color: {t['text']};
 }}
+QHeaderView {{ background: transparent; }}
 QHeaderView::section {{
     background: transparent;
     color: {t['faint']};
@@ -262,6 +263,11 @@ QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: {t['border_strong']}; border-radius: 5px; min-height: 24px; }}
 QScrollBar::handle:vertical:hover {{ background: {t['faint']}; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t['border_strong']}; border-radius: 5px; min-width: 24px; }}
+QScrollBar::handle:horizontal:hover {{ background: {t['faint']}; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
 QDialogButtonBox {{ spacing: 8px; }}
 """

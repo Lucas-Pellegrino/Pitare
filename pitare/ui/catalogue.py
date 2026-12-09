@@ -173,6 +173,7 @@ class CatalogueWidget(QWidget):
         self.grid = QListWidget()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # la grille s'ajuste en largeur
         self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.grid.setIconSize(CARD_SIZE)
         self.grid.setSpacing(16)
