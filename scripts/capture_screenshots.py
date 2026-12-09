@@ -158,8 +158,8 @@ def main() -> int:
                    score=8.0 + i / 10, genres=["Action"], cover="")
         for i in range(1, 13)
     ]
-    anime_tab_mod.list_anime = lambda *a, **k: list(_fake_anime)
-    anime_tab_mod.search_anime = lambda *a, **k: list(_fake_anime[:5])
+    anime_tab_mod.browse_anime = lambda *a, **k: list(_fake_anime)
+    anime_tab_mod.genre_collection = lambda *a, **k: ["Action", "Adventure", "Comedy", "Drama", "Fantasy"]
     window = MainWindow(settings, client, Player("mpv"))
     window.resize(1360, 900)
     window.show()

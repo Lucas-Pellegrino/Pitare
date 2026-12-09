@@ -13,6 +13,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -20,11 +21,18 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from ..anime import AniListError, TmdbResolver, anime_to_result, list_anime, search_anime
+from ..anime import (
+    AniListError,
+    TmdbResolver,
+    anime_to_result,
+    browse_anime,
+    genre_collection,
+)
 from ..config import default_config_dir
 from ..daemon.client import ElementumClient
 from ..i18n import tr
@@ -40,6 +48,22 @@ LISTS = [
     ("anime.list.season", {"sort": "POPULARITY_DESC", "current_season": True}),
     ("anime.list.top", {"sort": "SCORE_DESC"}),
 ]
+
+# Filtres proposes dans la barre (valeurs = enums AniList, None = "Tous")
+FORMATS = [None, "TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA", "MUSIC"]
+STATUSES = [None, "RELEASING", "FINISHED", "NOT_YET_RELEASED", "HIATUS", "CANCELLED"]
+SOURCES = [None, "ORIGINAL", "MANGA", "LIGHT_NOVEL", "VISUAL_NOVEL", "WEB_NOVEL",
+           "VIDEO_GAME", "GAME", "COMIC", "LIVE_ACTION", "OTHER"]
+COUNTRIES = [None, "JP", "CN", "KR", "TW"]
+SORTS = [
+    ("anime.sort.popularity", "POPULARITY_DESC"),
+    ("anime.sort.trending", "TRENDING_DESC"),
+    ("anime.sort.score", "SCORE_DESC"),
+    ("anime.sort.start", "START_DATE_DESC"),
+    ("anime.sort.title", "TITLE_ROMAJI"),
+    ("anime.sort.episodes", "EPISODES_DESC"),
+]
+RATING_MIN = [None, 6.0, 7.0, 8.0, 9.0]  # note /10 -> averageScore_greater = note*10
 
 _SEASON_BY_MONTH = {
     1: "WINTER", 2: "WINTER", 3: "SPRING", 4: "SPRING", 5: "SPRING",
@@ -112,6 +136,95 @@ class AnimeTab(QWidget):
         bar.addWidget(self.count_label)
         layout.addLayout(bar)
 
+        # --- ligne de filtres (tous les filtres de Page.media, cote AniList) ---
+        fbar = QHBoxLayout()
+        fbar.setSpacing(8)
+
+        def _combo(values, label_key):
+            fbar.addWidget(QLabel(tr(label_key)))
+            cb = QComboBox()
+            for v in values:
+                cb.addItem(tr("anime.filter.all") if v is None else str(v), v)
+            cb.currentIndexChanged.connect(self.reload)
+            fbar.addWidget(cb)
+            return cb
+
+        self.format_filter = _combo(FORMATS, "anime.filter.format")
+        self.status_filter = _combo(STATUSES, "anime.filter.status")
+        fbar.addWidget(QLabel(tr("anime.filter.genre")))
+        self.genre_filter = QComboBox()
+        self.genre_filter.addItem(tr("anime.filter.all"), None)
+        self.genre_filter.currentIndexChanged.connect(self.reload)
+        fbar.addWidget(self.genre_filter)
+        fbar.addWidget(QLabel(tr("anime.filter.year")))
+        self.year_filter = QLineEdit()
+        self.year_filter.setPlaceholderText(tr("anime.filter.year.placeholder"))
+        self.year_filter.setMaximumWidth(80)
+        self.year_filter.textChanged.connect(self.reload)
+        fbar.addWidget(self.year_filter)
+        fbar.addWidget(QLabel(tr("anime.filter.rating")))
+        self.rating_filter = QComboBox()
+        self.rating_filter.addItem(tr("anime.filter.all"), None)
+        for note in RATING_MIN[1:]:
+            self.rating_filter.addItem(f"≥ {note:g}", note)
+        self.rating_filter.currentIndexChanged.connect(self.reload)
+        fbar.addWidget(self.rating_filter)
+        fbar.addWidget(QLabel(tr("anime.filter.sort")))
+        self.sort_filter = QComboBox()
+        for key, val in SORTS:
+            self.sort_filter.addItem(tr(key), val)
+        self.sort_filter.currentIndexChanged.connect(self.reload)
+        fbar.addWidget(self.sort_filter)
+        self.advanced_btn = QPushButton(tr("anime.filter.advanced"))
+        self.advanced_btn.setObjectName("secondary")
+        self.advanced_btn.setCheckable(True)
+        self.advanced_btn.toggled.connect(self._toggle_advanced)
+        fbar.addWidget(self.advanced_btn)
+        fbar.addStretch(1)
+        layout.addLayout(fbar)
+
+        # --- panneau avance (repliable) ---
+        self.advanced_panel = QWidget()
+        abar = QHBoxLayout(self.advanced_panel)
+        abar.setContentsMargins(0, 0, 0, 0)
+        abar.setSpacing(8)
+        abar.addWidget(QLabel(tr("anime.filter.source")))
+        self.source_filter = QComboBox()
+        for v in SOURCES:
+            self.source_filter.addItem(tr("anime.filter.all") if v is None else v, v)
+        self.source_filter.currentIndexChanged.connect(self.reload)
+        abar.addWidget(self.source_filter)
+        abar.addWidget(QLabel(tr("anime.filter.country")))
+        self.country_filter = QComboBox()
+        for v in COUNTRIES:
+            self.country_filter.addItem(tr("anime.filter.all") if v is None else v, v)
+        self.country_filter.currentIndexChanged.connect(self.reload)
+        abar.addWidget(self.country_filter)
+        abar.addWidget(QLabel(tr("anime.filter.tag")))
+        self.tag_filter = QLineEdit()
+        self.tag_filter.setPlaceholderText(tr("anime.filter.tag.placeholder"))
+        self.tag_filter.setMaximumWidth(140)
+        self.tag_filter.textChanged.connect(self.reload)
+        abar.addWidget(self.tag_filter)
+        abar.addWidget(QLabel(tr("anime.filter.duration")))
+        self.duration_filter = QSpinBox()
+        self.duration_filter.setRange(0, 1000)
+        self.duration_filter.setSpecialValueText(tr("anime.filter.all"))
+        self.duration_filter.valueChanged.connect(self.reload)
+        abar.addWidget(self.duration_filter)
+        abar.addWidget(QLabel(tr("anime.filter.episodes")))
+        self.episodes_filter = QSpinBox()
+        self.episodes_filter.setRange(0, 2000)
+        self.episodes_filter.setSpecialValueText(tr("anime.filter.all"))
+        self.episodes_filter.valueChanged.connect(self.reload)
+        abar.addWidget(self.episodes_filter)
+        self.adult_check = QCheckBox(tr("anime.filter.adult"))
+        self.adult_check.toggled.connect(self.reload)
+        abar.addWidget(self.adult_check)
+        abar.addStretch(1)
+        self.advanced_panel.setVisible(False)
+        layout.addWidget(self.advanced_panel)
+
         self.grid = QListWidget()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
@@ -143,43 +256,90 @@ class AnimeTab(QWidget):
         self.status_label.setObjectName("subtitle")
         layout.addWidget(self.status_label)
 
+        self._genre_worker: _FetchWorker | None = None
         self.reload()
+        self._start_genres()
+
+    def _start_genres(self) -> None:
+        """Charge la liste des genres AniList en arriere-plan (GenreCollection)."""
+        worker = _FetchWorker(lambda: genre_collection())
+        worker.done.connect(self._on_genres)
+        worker.failed.connect(lambda msg: None)  # sans genres, le filtre reste sur 'Tous'
+        self._genre_worker = worker
+        worker.start()
+
+    def _on_genres(self, genres: list) -> None:
+        self._genre_worker = None
+        current = self.genre_filter.currentData()
+        self.genre_filter.blockSignals(True)
+        for g in genres:
+            self.genre_filter.addItem(g, g)
+        idx = self.genre_filter.findData(current)
+        self.genre_filter.setCurrentIndex(idx if idx >= 0 else 0)
+        self.genre_filter.blockSignals(False)
 
     def stop(self) -> None:
-        """Arrete le worker en cours (appele a la fermeture de la fenetre :
+        """Arrete les workers en cours (appele a la fermeture de la fenetre :
         un QThread detruit en vol fait avorter le process)."""
-        worker, self._worker = self._worker, None
-        if worker is None:
-            return
-        try:
-            worker.done.disconnect(self._on_loaded)
-            worker.failed.disconnect(self._on_failed)
-        except (TypeError, RuntimeError):
-            pass
-        if worker.isRunning():
-            worker.terminate()
-            worker.wait(2000)
+        for attr in ("_worker", "_genre_worker"):
+            worker = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if worker is None:
+                continue
+            try:
+                worker.done.disconnect()
+                worker.failed.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            if worker.isRunning():
+                worker.terminate()
+                worker.wait(2000)
+
+    def _collect_filters(self) -> dict:
+        """Filtres actifs -> args GraphQL de Page.media (voir MEDIA_FILTER_ARGS)."""
+        filters = {
+            "format": self.format_filter.currentData(),
+            "status": self.status_filter.currentData(),
+            "genre": self.genre_filter.currentData(),
+            "source": self.source_filter.currentData(),
+            "countryOfOrigin": self.country_filter.currentData(),
+            "tag": self.tag_filter.text().strip() or None,
+            "duration_greater": self.duration_filter.value() or None,
+            "episodes_greater": self.episodes_filter.value() or None,
+            "isAdult": True if self.adult_check.isChecked() else False,
+        }
+        year = self.year_filter.text().strip()
+        if year.isdigit():
+            filters["seasonYear"] = int(year)
+        rating = self.rating_filter.currentData()
+        if rating:
+            filters["averageScore_greater"] = int(float(rating) * 10)  # AniList: score sur 0-100
+        return {k: v for k, v in filters.items() if v is not None}
+
+    def _toggle_advanced(self, checked: bool) -> None:
+        self.advanced_panel.setVisible(checked)
 
     def reload(self) -> None:
-        if self._worker is not None and self._worker.isRunning():
-            return
+        if self._worker is not None:
+            if self._worker.isRunning():
+                return
+            self._release_worker()  # worker fini mais signal pas encore traite
         self.page = 0
         _, kwargs = LISTS[self.list_filter.currentIndex()]
         kwargs = dict(kwargs)
         if kwargs.pop("current_season", False):
             year, season = _current_season()
-            kwargs["season_year"] = year
-            kwargs["season"] = season
+            kwargs["filters"] = {"seasonYear": year, "season": season}
+        sort = self.sort_filter.currentData() or kwargs.get("sort", "POPULARITY_DESC")
+        search = self.search_edit.text().strip()
+        filters = self._collect_filters()
+        if "filters" in kwargs:
+            filters.update(kwargs.pop("filters"))
         self.status_label.setText(tr("anime.loading"))
-        self._start(lambda: list_anime(page=1, per_page=100, **kwargs))
+        self._start(lambda: browse_anime(page=1, per_page=100, sort=sort, search=search, filters=filters))
 
     def _on_search(self) -> None:
-        text = self.search_edit.text().strip()
-        if not text or (self._worker is not None and self._worker.isRunning()):
-            return
-        self.page = 0
-        self.status_label.setText(tr("anime.loading"))
-        self._start(lambda: search_anime(text, page=1, per_page=50))
+        self.reload()  # la recherche texte passe aussi par browse_anime (search + filtres)
 
     def _start(self, fn) -> None:
         worker = _FetchWorker(fn)

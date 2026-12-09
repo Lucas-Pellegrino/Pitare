@@ -1,8 +1,7 @@
-"""Tests offscreen de l'onglet Anime (AniList -> grille de cards).
+"""Tests offscreen de l'onglet Anime (AniList -> grille de cards + filtres).
 
-Tous synchrones : le chargement auto de __init__ est neutralise (fixture
-autouse) et les workers sont des fakes deterministes -> aucun QThread reel,
-aucun risque d'abort 'QThread: Destroyed while running' dans la suite.
+Deterministes : browse_anime / genre_collection sont remplaces par des fakes
+qui repondent instantanement ; aucun appel reseau, aucun QThread bloquant.
 """
 
 import os
@@ -27,12 +26,41 @@ def app():
     application.quit()
 
 
-@pytest.fixture(autouse=True)
-def _no_worker_at_init(monkeypatch):
-    """Pas de worker AniList au __init__ (sinon QThread reel dans les tests)."""
-    from pitare.ui.anime_tab import AnimeTab
+def _entries(n):
+    return [AnimeEntry(anilist_id=i, title=f"Anime {i}", year=2020 + i, cover="") for i in range(1, n + 1)]
 
-    monkeypatch.setattr(AnimeTab, "reload", lambda self: None)
+
+@pytest.fixture
+def browse_calls(monkeypatch):
+    """Remplace browse_anime/genre_collection par des fakes + enregistre les appels."""
+    import pitare.ui.anime_tab as at
+
+    calls = []
+
+    def fake_browse(page=1, per_page=24, sort="POPULARITY_DESC", search="", filters=None, **k):
+        calls.append({"sort": sort, "search": search, "filters": dict(filters or {})})
+        return _entries(5)
+
+    monkeypatch.setattr(at, "browse_anime", fake_browse)
+    monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
+    return calls
+
+
+def _wait_worker(w, timeout=10.0):
+    import time
+
+    from PySide6.QtTest import QTest
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        workers = [x for x in (w._worker, getattr(w, "_genre_worker", None)) if x is not None and x.isRunning()]
+        for x in workers:
+            x.wait(100)
+        QTest.qWait(20)  # pompe les signaux done (queued) -> _on_loaded/_on_genres
+        if not workers:
+            QTest.qWait(20)
+            return True
+    return False
 
 
 class FakeClient:
@@ -42,16 +70,12 @@ class FakeClient:
         return []
 
 
-def _entries(n):
-    return [AnimeEntry(anilist_id=i, title=f"Anime {i}", year=2020 + i, cover="") for i in range(1, n + 1)]
-
-
-def test_ui_anime_tab_renders_cards(app, monkeypatch, tmp_path):
+def test_ui_anime_tab_renders_cards(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
-    monkeypatch.setattr(at, "list_anime", lambda *a, **k: _entries(5))
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    w._on_loaded(_entries(5))  # slot appele directement (test synchrone)
+    _wait_worker(w)
+    w._on_loaded(_entries(5))  # rendu synchrone
     assert w.grid.count() == 5
     r = w.grid.item(0).data(Qt.ItemDataRole.UserRole)
     assert r.extra["anime"] is True and r.extra["anilist_id"] == 1
@@ -59,36 +83,67 @@ def test_ui_anime_tab_renders_cards(app, monkeypatch, tmp_path):
     w.deleteLater()
 
 
-def test_ui_anime_tab_open_media_signal(app, monkeypatch, tmp_path):
+def test_ui_anime_tab_filters_mapped_to_graphql_args(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
-    monkeypatch.setattr(at, "list_anime", lambda *a, **k: _entries(3))
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    browse_calls.clear()
+    # on bloque les signaux : un seul reload une fois tous les filtres regles
+    for widget in (w.format_filter, w.year_filter, w.rating_filter, w.tag_filter):
+        widget.blockSignals(True)
+    w.format_filter.setCurrentIndex(w.format_filter.findData("MOVIE"))
+    w.year_filter.setText("2024")
+    w.rating_filter.setCurrentIndex(w.rating_filter.findData(8.0))
+    w.tag_filter.setText("isekai")
+    for widget in (w.format_filter, w.year_filter, w.rating_filter, w.tag_filter):
+        widget.blockSignals(False)
+    w.reload()
+    _wait_worker(w)
+    assert browse_calls, "un appel browse_anime attendu apres changement de filtre"
+    last = browse_calls[-1]
+    assert last["filters"]["format"] == "MOVIE"
+    assert last["filters"]["seasonYear"] == 2024
+    assert last["filters"]["averageScore_greater"] == 80
+    assert last["filters"]["tag"] == "isekai"
+    assert last["filters"]["isAdult"] is False  # case non cochee -> exclusion adulte
+    w.deleteLater()
+
+
+def test_ui_anime_tab_search_passes_text(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    browse_calls.clear()
+    w.search_edit.setText("naruto")
+    w._on_search()
+    _wait_worker(w)
+    assert browse_calls and browse_calls[-1]["search"] == "naruto"
+    w.deleteLater()
+
+
+def test_ui_anime_tab_genres_loaded(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    labels = [w.genre_filter.itemText(i) for i in range(w.genre_filter.count())]
+    assert "Action" in labels and "Drama" in labels
+    w.deleteLater()
+
+
+def test_ui_anime_tab_open_media_signal(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
     w._on_loaded(_entries(3))
     received = []
     w.open_media.connect(received.append)
     w.grid.setCurrentRow(1)
     w._on_open()
     assert len(received) == 1 and received[0].extra["anilist_id"] == 2
-    w.deleteLater()
-
-
-def test_ui_anime_tab_search_uses_search_anime(app, monkeypatch, tmp_path):
-    import pitare.ui.anime_tab as at
-
-    calls = []
-
-    def fake_search(text, page=1, per_page=24, **k):
-        calls.append(text)
-        return _entries(2)
-
-    monkeypatch.setattr(at, "search_anime", fake_search)
-    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    # _start synchrone : on execute la requete directement, pas de QThread
-    monkeypatch.setattr(w, "_start", lambda fn: fn())
-    w.search_edit.setText("naruto")
-    w._on_search()
-    assert calls == ["naruto"]
     w.deleteLater()
 
 
@@ -121,10 +176,10 @@ def test_ui_anime_tab_stop_ends_running_worker(app, tmp_path):
     (sinon 'QThread: Destroyed while running' -> abort du process)."""
     import pitare.ui.anime_tab as at
 
-    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    w = at.AnimeTab.__new__(at.AnimeTab)  # sans __init__ (pas de worker reel)
     worker = _FakeWorker()
     w._worker = worker
+    w._genre_worker = None
     w.stop()
     assert w._worker is None
     assert not worker.isRunning()
-    w.deleteLater()

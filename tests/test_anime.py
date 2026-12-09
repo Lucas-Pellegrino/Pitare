@@ -67,6 +67,32 @@ def test_list_query_uses_valid_graphql_enum():
     assert "$season: Season)" not in LIST_QUERY
 
 
+def test_browse_anime_maps_filters_and_skips_empty():
+    from pitare.anime import browse_anime
+
+    s = FakeSession(SAMPLE)
+    browse_anime(page=1, per_page=10, sort="SCORE_DESC", search="naruto",
+                 filters={"format": "TV", "genre": None, "seasonYear": 2024,
+                          "averageScore_greater": 80, "tag": "", "isAdult": False},
+                 session=s)
+    variables = s.calls[0][1]["variables"]
+    assert variables["search"] == "naruto"
+    assert variables["format"] == "TV"
+    assert variables["seasonYear"] == 2024
+    assert variables["averageScore_greater"] == 80
+    assert variables["isAdult"] is False
+    assert "genre" not in variables and "tag" not in variables  # vides -> ignores
+
+
+def test_browse_query_declares_all_filter_vars():
+    from pitare.anime import BROWSE_QUERY, MEDIA_FILTER_ARGS
+
+    for arg in MEDIA_FILTER_ARGS.values():
+        assert f"${arg}:" in BROWSE_QUERY
+        assert f"{arg}: ${arg}" in BROWSE_QUERY
+    assert "$search: String" in BROWSE_QUERY
+
+
 def test_parse_media_handles_missing_fields():
     e = parse_media({"id": 5, "title": {"romaji": "X"}})
     assert e.title == "X" and e.episodes == 0 and e.score == 0.0 and e.genres == []

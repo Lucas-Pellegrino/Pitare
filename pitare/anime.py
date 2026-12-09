@@ -27,6 +27,33 @@ _MEDIA_FIELDS = """
   studios(isMain: true) { nodes { name } }
 """
 
+# Requete unique : tous les filtres de Page.media sont des args optionnels
+# (null = non filtre). MEDIA_FILTER_ARGS mappe nom UI -> nom d'arg GraphQL.
+MEDIA_FILTER_ARGS = {
+    "format": "format",            # MediaFormat
+    "status": "status",            # MediaStatus
+    "source": "source",            # MediaSource
+    "genre": "genre",              # String
+    "tag": "tag",                  # String
+    "seasonYear": "seasonYear",    # Int
+    "season": "season",            # MediaSeason
+    "countryOfOrigin": "countryOfOrigin",  # CountryCode
+    "isAdult": "isAdult",          # Boolean
+    "averageScore_greater": "averageScore_greater",  # Int 0-100
+    "episodes_greater": "episodes_greater",          # Int
+    "duration_greater": "duration_greater",          # Int (minutes)
+}
+
+_FILTER_VAR_TYPES = {
+    "format": "MediaFormat", "status": "MediaStatus", "source": "MediaSource",
+    "season": "MediaSeason", "countryOfOrigin": "CountryCode",
+    "genre": "String", "tag": "String", "seasonYear": "Int", "isAdult": "Boolean",
+    "averageScore_greater": "Int", "episodes_greater": "Int", "duration_greater": "Int",
+}
+
+_BROWSE_ARGS = ", ".join(f"${k}: {_FILTER_VAR_TYPES[k]}" for k in MEDIA_FILTER_ARGS)
+_BROWSE_APPLY = ", ".join(f"{k}: ${k}" for k in MEDIA_FILTER_ARGS)
+
 SEARCH_QUERY = (
     "query ($search: String, $page: Int, $perPage: Int) {\n"
     "  Page(page: $page, perPage: $perPage) {\n"
@@ -42,6 +69,19 @@ LIST_QUERY = (
     f"      {_MEDIA_FIELDS}\n"
     "    }\n  }\n}"
 )
+
+BROWSE_QUERY = (
+    "query ($page: Int, $perPage: Int, $sort: [MediaSort], $search: String, "
+    + _BROWSE_ARGS
+    + ") {\n"
+    "  Page(page: $page, perPage: $perPage) {\n"
+    f"    media(type: ANIME, sort: $sort, search: $search, {_BROWSE_APPLY}) {{\n"
+    f"      {_MEDIA_FIELDS}\n"
+    "    }\n  }\n}"
+)
+
+GENRE_COLLECTION_QUERY = "query { GenreCollection }"
+TAG_COLLECTION_QUERY = "query { TagCollection { name category } }"
 
 
 class AniListError(Exception):
@@ -142,6 +182,46 @@ def list_anime(
         variables["season"] = season
     data = anilist_graphql(LIST_QUERY, variables, session=session)
     return _page_media(data)
+
+
+def browse_anime(
+    page: int = 1,
+    per_page: int = 24,
+    sort: str = "POPULARITY_DESC",
+    search: str = "",
+    filters: dict | None = None,
+    session=None,
+) -> list:
+    """Requete unifiee AniList : search texte + tous les filtres de Page.media.
+
+    filters : cles de MEDIA_FILTER_ARGS (format, status, genre, tag, source,
+    seasonYear, countryOfOrigin, isAdult, averageScore_greater,
+    episodes_greater, duration_greater). Valeurs vides/None ignorees.
+    """
+    variables = {"page": int(page), "perPage": int(per_page), "sort": [sort]}
+    if search:
+        variables["search"] = search
+    for key, arg in MEDIA_FILTER_ARGS.items():
+        value = (filters or {}).get(key)
+        if value is None or value == "":
+            continue
+        variables[arg] = value
+    data = anilist_graphql(BROWSE_QUERY, variables, session=session)
+    return _page_media(data)
+
+
+_genre_cache: list | None = None
+
+
+def genre_collection(session=None, refresh: bool = False) -> list:
+    """Liste des genres AniList (GenreCollection), mise en cache process."""
+    global _genre_cache
+    if _genre_cache is not None and not refresh:
+        return _genre_cache
+    data = anilist_graphql(GENRE_COLLECTION_QUERY, {}, session=session)
+    genres = data.get("GenreCollection") or []
+    _genre_cache = [str(g) for g in genres if isinstance(g, str)]
+    return _genre_cache
 
 
 class TmdbResolver:
