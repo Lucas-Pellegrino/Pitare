@@ -123,6 +123,15 @@ class CatalogueWidget(QWidget):
         self.list_filter.addItems([tr(key) for key, _, _ in LISTS])
         self.list_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(self.list_filter)
+        bar.addStretch(1)
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("subtitle")
+        bar.addWidget(self.count_label)
+        layout.addLayout(bar)
+
+        # filtres sur une seconde ligne : la barre ne tient pas en 1360px sinon
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
         self.quality_filter = QComboBox()
         self.quality_filter.addItems([tr("filter.quality.all"), "720p", "1080p", "2160p", "4K"])
         self.quality_filter.currentIndexChanged.connect(self._render_page)
@@ -158,9 +167,6 @@ class CatalogueWidget(QWidget):
         bar.addWidget(QLabel(tr("filter.sort") + " :"))
         bar.addWidget(self.sort_order)
         bar.addStretch(1)
-        self.count_label = QLabel("")
-        self.count_label.setObjectName("subtitle")
-        bar.addWidget(self.count_label)
         layout.addLayout(bar)
 
         self.stack = QStackedWidget()
