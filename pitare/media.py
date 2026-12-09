@@ -13,3 +13,11 @@ def format_size(size_bytes: int) -> str:
     if size_bytes >= 1024 ** 3:
         return f"{size_bytes / 1024 ** 3:.1f} Go"
     return f"{size_bytes / 1024 ** 2:.0f} Mo"
+
+
+def format_duration(seconds: float) -> str:
+    """Duree lisible : MM:SS, ou H:MM:SS au-dela d'une heure."""
+    s = int(seconds or 0)
+    h, rem = divmod(s, 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m:02d}:{sec:02d}"

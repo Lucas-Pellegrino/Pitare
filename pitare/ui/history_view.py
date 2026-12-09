@@ -56,8 +56,15 @@ class HistoryView(QWidget):
         from .rows import RowWidget
         from .thumbnails import placeholder_pixmap
 
+        from ..media import format_duration
+
         for entry in entries:
-            prog = entry.get("progress", 0) * 100
+            prog = float(entry.get("progress", 0))
+            dur = float(entry.get("duration") or 0)
+            if dur > 0 and 0 < prog < 1:
+                meta = f"{tr('history.resume_at')} {format_duration(prog * dur)} / {format_duration(dur)}"
+            else:
+                meta = f"{prog * 100:.0f}%"
             flags = ("vu " if self.library.is_watched(entry["uri"]) else "") + ("favori" if self.library.is_favorite(entry["uri"]) else "")
             item = QListWidgetItem()
             item.setSizeHint(QSize(0, 56))
@@ -65,7 +72,7 @@ class HistoryView(QWidget):
             row = RowWidget(
                 title=entry.get("title", entry["uri"]),
                 subtitle=flags.strip() or tr("history.previous"),
-                meta=f"{prog:.0f}%",
+                meta=meta,
                 icon=placeholder_pixmap(entry.get("title", "?"), QSize(44, 44)),
             )
             self.list.addItem(item)

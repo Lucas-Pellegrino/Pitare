@@ -39,3 +39,12 @@ def test_persistence(tmp_path):
     lib.record_play("u", "Film", 0.5)
     lib2 = Library(path)
     assert lib2.get_progress("u") == 0.5
+
+
+def test_record_play_extra_duration_persisted(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("u", "t", 0.5, extra={"duration": 120.0})
+    assert lib.history()[0]["duration"] == 120.0
+    lib2 = Library(tmp_path / "library.json")
+    assert lib2.history()[0]["duration"] == 120.0
+    assert lib2.get_progress("u") == 0.5

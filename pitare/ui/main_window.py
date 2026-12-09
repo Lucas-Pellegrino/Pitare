@@ -410,7 +410,12 @@ class MainWindow(QMainWindow):
             self.mini.set_time(pos, dur)
             self.mini.set_position(pos / dur)
         if self.current is not None:
-            self.library.record_play(self.current.uri, self.current.title, percent / 100)
+            # position reelle de lecture mpv (pos/dur), pas le buffering daemon
+            ratio = pos / dur if dur > 0 else percent / 100
+            self.library.record_play(
+                self.current.uri, self.current.title, ratio,
+                extra={"duration": dur} if dur > 0 else None,
+            )
 
     def _toggle_pause(self) -> None:
         try:
