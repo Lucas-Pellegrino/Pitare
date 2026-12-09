@@ -559,3 +559,31 @@ def test_streams_dedup_by_name_and_size_without_hash():
     by_name = [s for s in streams if s.size == 1000]
     assert len(by_name) == 1
     assert by_name[0].seeders == 9
+
+
+def test_health_aggregates_system_providers_torrents():
+    def handler(method, url, params=None, payload=None):
+        if url.endswith("/api/system/info"):
+            return make_response({"version": "0.0.1", "auth_required": False})
+        if url.endswith("/api/providers"):
+            return make_response([
+                {"id": "a", "enabled": True},
+                {"id": "b", "enabled": False},
+                {"id": "c", "enabled": True},
+            ])
+        if url.endswith("/api/torrents"):
+            return make_response({"torrents": [{"hash": "x"}, {"hash": "y"}]})
+        raise AssertionError(url)
+
+    h = client_with(handler).health()
+    assert h == {"online": True, "version": "0.0.1", "providers_enabled": 2,
+                 "providers_total": 3, "torrents_active": 2}
+
+
+def test_health_offline_when_daemon_down():
+    def handler(method, url, params=None, payload=None):
+        raise requests.ConnectionError("down")
+
+    h = client_with(handler).health()
+    assert h["online"] is False
+    assert h["providers_total"] == 0

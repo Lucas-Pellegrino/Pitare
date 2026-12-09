@@ -282,6 +282,28 @@ class ElementumClient:
     def system_info(self) -> dict:
         return self._get("api/system/info")
 
+    def health(self) -> dict:
+        """Snapshot de sante du daemon : version, providers actifs, torrents actifs.
+
+        Champs verifies en live : /api/system/info -> "version",
+        /api/providers -> "enabled", /api/torrents -> liste. online=False si
+        le daemon ne repond pas.
+        """
+        try:
+            info = self.system_info()
+            providers = self.list_providers()
+            torrents = self.status().get("torrents", [])
+        except DaemonError:
+            return {"online": False, "version": "", "providers_enabled": 0,
+                    "providers_total": 0, "torrents_active": 0}
+        return {
+            "online": True,
+            "version": str(info.get("version") or ""),
+            "providers_enabled": sum(1 for p in providers if p.get("enabled")),
+            "providers_total": len(providers),
+            "torrents_active": len(torrents) if isinstance(torrents, list) else 0,
+        }
+
     def search(self, query: str, media_type: str | None = None) -> list[TorrentResult]:
         """Recherche TMDB (/api/search) : retourne des medias (uri vide, tmdb_id dans extra)."""
         wanted = [media_type] if media_type else ["movie", "show"]
