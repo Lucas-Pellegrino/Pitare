@@ -548,3 +548,41 @@ def test_detail_streams_table_gets_vertical_space(app):
     assert page.streams_table.minimumHeight() >= 320
     assert page.streams_table.height() > 300  # la table a grandi, pas 2 lignes
     page.close()
+
+
+def test_play_failure_falls_back_to_next_stream(app):
+    """Si un stream echoue (torrent mort), on essaie automatiquement le suivant."""
+    from pitare.config import load_settings
+    from pitare.daemon.client import DaemonError
+    from pitare.player import Player
+    from pitare.ui.main_window import MainWindow
+
+    client = ElementumClient(session=FakeSession([
+        ("/api/system/info", {"version": "stub"}),
+        ("/api/search", {"items": []}),
+        ("/api/movies/lists/popular", {"items": []}),
+        ("/api/playback/s1", {"id": "s1", "state": "ready", "buffer_progress": 100.0}),
+    ]))
+
+    def fake_play(uri, *a, **k):
+        if "deadbeef" in uri:
+            raise DaemonError("the torrent could not be played")
+        return {"id": "s1", "state": "ready", "stream_url": "http://127.0.0.1:65220/api/stream/s1/0"}
+
+    client.play = fake_play
+    window = MainWindow(load_settings(), client, Player("mpv"))
+    window.player.play = lambda *a, **k: None  # pas de vrai mpv en test
+    s1 = TorrentResult(title="Stream mort", uri="magnet:?xt=urn:btih:" + "deadbeef" * 5, extra={"tmdb_id": 1})
+    s2 = TorrentResult(title="Stream ok", uri="magnet:?xt=urn:btih:" + "b" * 40, extra={"tmdb_id": 1})
+    window.detail_page.streams = [s1, s2]
+    window._play(s1, fallbacks=window._streams_after(s1))
+    # attendre la fin du worker (échec s1 -> repli s2 -> succès)
+    deadline = time.monotonic() + 5
+    while window._play_worker is not None and time.monotonic() < deadline:
+        w = window._play_worker
+        if w.isRunning():
+            w.wait(100)
+        QTest.qWait(20)
+    QTest.qWait(50)
+    assert window.current is s2  # le stream suivant a été lu
+    window._on_stop()

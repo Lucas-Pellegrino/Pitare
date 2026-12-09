@@ -66,6 +66,7 @@ class MainWindow(QMainWindow):
         self.queue: list[TorrentResult] = []
         self.current: TorrentResult | None = None
         self.session_id: str | None = None
+        self._fallbacks: list[TorrentResult] = []  # streams restants a essayer si le courant echoue
         set_language(settings.language)
 
         self._status_timer = QTimer(self)
@@ -131,7 +132,10 @@ class MainWindow(QMainWindow):
         # page detail plein ecran unique, partagee par Recherche et Catalogue
         self.detail_page = MediaDetailPage(client)
         self.detail_page.back_requested.connect(self._on_detail_back)
-        self.detail_page.play_requested.connect(self._play)
+        # a partir d'une fiche, on essaie les streams suivants si le courant echoue
+        self.detail_page.play_requested.connect(
+            lambda s: self._play(s, fallbacks=self._streams_after(s))
+        )
         self.stack.addWidget(self.detail_page)  # index 4
         self._detail_return_row = 0
 
@@ -232,8 +236,23 @@ class MainWindow(QMainWindow):
         self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),
                    start_percent=entry.get("progress", 0) * 100)
 
+    def _streams_after(self, stream: TorrentResult) -> list:
+        """Streams restants de la fiche courante, dans l'ordre de pertinence."""
+        streams = getattr(self.detail_page, "streams", []) or []
+        try:
+            idx = next(i for i, s in enumerate(streams) if s.uri == stream.uri)
+        except StopIteration:
+            return []
+        return streams[idx + 1 :]
+
     def _on_play_failed(self, message: str) -> None:
         self._play_worker = None
+        if self._fallbacks:
+            # le torrent est mort (pas de buffering) : on essaie le stream suivant
+            nxt = self._fallbacks.pop(0)
+            self.statusBar().showMessage(f"Flux indisponible, essai du suivant : {nxt.title}")
+            self._play(nxt, fallbacks=self._fallbacks)
+            return
         self._hide_busy()
         QMessageBox.warning(self, "Flux indisponible", message)
 
@@ -257,9 +276,10 @@ class MainWindow(QMainWindow):
         else:
             self.library.add_favorite(result.uri, result.title)
 
-    def _play(self, result: TorrentResult, start_percent: float | None = None) -> None:
+    def _play(self, result: TorrentResult, start_percent: float | None = None, fallbacks: list | None = None) -> None:
         if not result.uri:
             return
+        self._fallbacks = list(fallbacks or [])
         self._show_busy(tr("play.loading").format(title=result.title))
         self._start_play_worker(result, start_percent)
 
