@@ -41,7 +41,8 @@ class ProvidersDialog(QDialog):
         apply_dialog_shadow(self)
         self.settings = settings
         self.setWindowTitle("Providers")
-        self.resize(520, 420)
+        self.setMinimumWidth(620)  # sinon le tag 'legal' des lignes est rogne a droite
+        self.resize(620, 460)
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Providers preconfigures (contenu libre de droits) :"))
