@@ -522,3 +522,40 @@ def test_provider_policy_disables_only_blocked_enabled():
     c = client_with(handler)
     disabled = apply_provider_policy(c)
     assert disabled == ["leproduction"]
+
+
+def test_streams_dedup_by_info_hash_keeps_best_seeders():
+    h = "a" * 40
+
+    def handler(method, url, params=None, payload=None):
+        return make_response([
+            {"uri": f"magnet:?xt=urn:btih:{h}", "name": "Film.1080p", "provider": "A",
+             "size_bytes": 1000, "seeds": 5, "info_hash": h},
+            {"uri": f"magnet:?xt=urn:btih:{h.upper()}", "name": "Film.1080p", "provider": "B",
+             "size_bytes": 1000, "seeds": 30, "info_hash": h.upper()},
+            {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Autre.720p", "provider": "A",
+             "size_bytes": 500, "seeds": 2, "info_hash": "b" * 40},
+        ])
+
+    streams = client_with(handler).streams(603, "movie")
+    assert len(streams) == 2
+    best = next(s for s in streams if "Film" in s.title)
+    assert best.seeders == 30
+    assert best.source == "B"
+    assert "A" in best.extra["also_on"]
+
+
+def test_streams_dedup_by_name_and_size_without_hash():
+    def handler(method, url, params=None, payload=None):
+        return make_response([
+            {"uri": "magnet:?xt=1", "name": "Film.1080p.WEB-DL", "provider": "A", "size_bytes": 1000, "seeds": 3},
+            {"uri": "magnet:?xt=2", "name": "film 1080p web dl", "provider": "B", "size_bytes": 1000, "seeds": 9},
+            {"uri": "magnet:?xt=3", "name": "Film.1080p.WEB-DL", "provider": "C", "size_bytes": 2000, "seeds": 99},
+        ])
+
+    streams = client_with(handler).streams(603, "movie")
+    # meme nom normalise + meme taille -> agrege ; taille différente -> conserve
+    assert len(streams) == 2
+    by_name = [s for s in streams if s.size == 1000]
+    assert len(by_name) == 1
+    assert by_name[0].seeders == 9

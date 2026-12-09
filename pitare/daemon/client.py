@@ -139,6 +139,37 @@ def _sort_movie_streams(results: list, title: str) -> list:
     return sorted(results, key=lambda r: (-_title_score(title, r.title), -(r.seeders or 0)))
 
 
+def _norm_title(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def _dedup_streams(results: list) -> list:
+    """Agrege les doublons : le meme torrent remonte souvent par plusieurs
+    providers (Burst). Cle = info-hash btih si dispo, sinon (titre normalise,
+    taille). On garde le resultat le plus seedé et on memorise les autres
+    providers dans extra['also_on']. L'ordre d'apparition est conserve."""
+    best: dict[tuple, object] = {}
+    order: list[tuple] = []
+    for r in results:
+        ih = str(getattr(r, "extra", {}).get("info_hash") or "").lower()
+        key = ("hash", ih) if len(ih) == 40 else ("name", _norm_title(r.title), r.size)
+        if key in best:
+            cur = best[key]
+            sources = list(cur.extra.get("also_on") or [])
+            for src in (r.source, cur.source):
+                if src and src not in sources:
+                    sources.append(src)
+            if r.seeders > cur.seeders:
+                r.extra["also_on"] = [s for s in sources if s != r.source]
+                best[key] = r
+            else:
+                cur.extra["also_on"] = [s for s in sources if s != cur.source]
+        else:
+            best[key] = r
+            order.append(key)
+    return [best[k] for k in order]
+
+
 def to_magnet_uri(uri: str, info_hash: str = "", title: str = "") -> str:
     """Normalise une URI de stream en magnet:?xt=urn:btih:... (exige par POST /api/playback).
 
@@ -302,10 +333,10 @@ class ElementumClient:
                     progress_cb(int(evt.get("done") or 0), int(evt.get("total") or 1), list(evt.get("waiting") or []))
                 elif evt.get("type") == "results":
                     items = evt.get("streams") or []
-            return [self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)]
+            return _dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
         data = resp.json()
         items = data if isinstance(data, list) else data.get("streams", data.get("items", []))
-        return [self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)]
+        return _dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
 
     def list(self, media_kind: str, list_name: str, genre: int | None = None, page: int = 1) -> list[TorrentResult]:
         """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}."""
@@ -355,6 +386,7 @@ class ElementumClient:
         if not isinstance(items, list):
             raise DaemonError(f"format de reponse {path} inattendu")
         results = [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
+        results = _dedup_streams(results)
         if kind == "episode" and season is not None and episode is not None:
             results = _sort_episode_streams(results, int(season), int(episode), title)
         elif kind == "movie" and title:
