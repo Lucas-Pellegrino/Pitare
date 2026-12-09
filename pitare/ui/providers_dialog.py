@@ -45,6 +45,11 @@ class ProvidersDialog(QDialog):
         self.resize(620, 460)
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(10)
+        title = QLabel("Providers")
+        title.setObjectName("title")
+        layout.addWidget(title)
         layout.addWidget(QLabel("Providers preconfigures (contenu libre de droits) :"))
         from .rows import RowWidget
 

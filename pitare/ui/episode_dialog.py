@@ -28,6 +28,11 @@ class EpisodeDialog(QDialog):
         self.selected_index: int | None = None
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(10)
+        title = QLabel(f"Choisir un fichier — {title}")
+        title.setObjectName("title")
+        layout.addWidget(title)
         layout.addWidget(QLabel(f"{len(files)} fichier(s) video dans ce torrent :"))
         from .rows import RowWidget
 

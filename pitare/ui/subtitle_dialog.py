@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QLabel,
     QVBoxLayout,
 )
 
@@ -32,6 +33,11 @@ class SubtitleDialog(QDialog):
         apply_dialog_shadow(self)
         self.setWindowTitle(tr("subtitle.ask.title"))
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(10)
+        title = QLabel(tr("subtitle.ask.title"))
+        title.setObjectName("title")
+        layout.addWidget(title)
         form = QFormLayout()
         self.lang = QComboBox()
         for name, code in LANGS:

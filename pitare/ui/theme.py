@@ -329,6 +329,9 @@ QPushButton#toastClose {{
 QPushButton#toastClose:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 
 QDialogButtonBox {{ spacing: 8px; }}
+
+/* séparateur de dialogue */
+QFrame#separator {{ background: {t['border']}; max-height: 1px; border: none; }}
 """
 
 

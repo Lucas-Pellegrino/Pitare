@@ -8,7 +8,9 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPushButton,
     QSpinBox,
@@ -29,6 +31,15 @@ class SettingsDialog(QDialog):
         self.setWindowTitle(tr("sidebar.settings"))
 
         form = QFormLayout(self)
+        form.setContentsMargins(24, 20, 24, 20)
+        form.setSpacing(10)
+        title = QLabel(tr("sidebar.settings"))
+        title.setObjectName("title")
+        form.addRow(title)
+        sep = QFrame()
+        sep.setObjectName("separator")
+        sep.setFrameShape(QFrame.Shape.HLine)
+        form.addRow(sep)
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(settings.daemon_port)
