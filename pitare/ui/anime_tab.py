@@ -45,7 +45,8 @@ PAGE_SIZE = 24
 LISTS = [
     ("anime.list.popular", {"sort": "POPULARITY_DESC"}),
     ("anime.list.trending", {"sort": "TRENDING_DESC"}),
-    ("anime.list.season", {"sort": "POPULARITY_DESC", "current_season": True}),
+    # 'Saison en cours' = saison AniList courante + statut RELEASING (vraiment a l'antenne)
+    ("anime.list.season", {"sort": "TRENDING_DESC", "current_season": True, "status": "RELEASING"}),
     ("anime.list.top", {"sort": "SCORE_DESC"}),
 ]
 
@@ -65,18 +66,19 @@ SORTS = [
 ]
 RATING_MIN = [None, 6.0, 7.0, 8.0, 9.0]  # note /10 -> averageScore_greater = note*10
 
+# Saisons AniList : WINTER = jan-mars, SPRING = avr-juin, SUMMER = juil-sept, FALL = oct-dec.
+# Le seasonYear est toujours l'annee en cours (decembre 2026 = FALL 2026, pas WINTER 2027).
 _SEASON_BY_MONTH = {
-    1: "WINTER", 2: "WINTER", 3: "SPRING", 4: "SPRING", 5: "SPRING",
-    6: "SUMMER", 7: "SUMMER", 8: "SUMMER", 9: "FALL", 10: "FALL", 11: "FALL", 12: "WINTER",
+    1: "WINTER", 2: "WINTER", 3: "WINTER",
+    4: "SPRING", 5: "SPRING", 6: "SPRING",
+    7: "SUMMER", 8: "SUMMER", 9: "SUMMER",
+    10: "FALL", 11: "FALL", 12: "FALL",
 }
 
 
 def _current_season() -> tuple[int, str]:
     now = datetime.date.today()
-    season = _SEASON_BY_MONTH[now.month]
-    # janvier-fevrier = hiver de l'annee en cours ; decembre = hiver de l'annee suivante
-    year = now.year + 1 if now.month == 12 else now.year
-    return year, season
+    return now.year, _SEASON_BY_MONTH[now.month]
 
 
 class _FetchWorker(QThread):
@@ -113,6 +115,7 @@ class AnimeTab(QWidget):
         self.page = 0
         self._worker: _FetchWorker | None = None
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
+        self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
@@ -327,14 +330,17 @@ class AnimeTab(QWidget):
         self.page = 0
         _, kwargs = LISTS[self.list_filter.currentIndex()]
         kwargs = dict(kwargs)
+        preset_filters = {}
         if kwargs.pop("current_season", False):
             year, season = _current_season()
-            kwargs["filters"] = {"seasonYear": year, "season": season}
+            preset_filters = {"seasonYear": year, "season": season}
+        preset_status = kwargs.pop("status", None)
+        if preset_status:
+            preset_filters["status"] = preset_status
         sort = self.sort_filter.currentData() or kwargs.get("sort", "POPULARITY_DESC")
         search = self.search_edit.text().strip()
         filters = self._collect_filters()
-        if "filters" in kwargs:
-            filters.update(kwargs.pop("filters"))
+        filters.update(preset_filters)  # le preset (saison en cours) prime sur le filtre statut manuel
         self.status_label.setText(tr("anime.loading"))
         self._start(lambda: browse_anime(page=1, per_page=100, sort=sort, search=search, filters=filters))
 

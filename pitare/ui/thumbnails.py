@@ -70,7 +70,14 @@ class ThumbnailLoader(QObject):
         self._pending: set[str] = set()
         self._signals = _FetchSignals()
         self._signals.done.connect(self._on_done)
-        self._pool = QThreadPool.globalInstance()
+        # pool dédié (parenté au loader) : stop() peut attendre la fin des fetchs
+        # en vol, sinon le teardown détruit des tâches réseau en cours (segfault/abort)
+        self._pool = QThreadPool(self)
+
+    def stop(self) -> None:
+        """Annule les fetchs en attente et attend la fin des fetchs en cours."""
+        self._pool.clear()
+        self._pool.waitForDone(3000)
 
     def _on_done(self, key: str, pix) -> None:
         self._pending.discard(key)

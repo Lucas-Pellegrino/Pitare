@@ -74,6 +74,8 @@ def test_ui_anime_sans_tmdb_affiche_saisons_synthetiques(app):
     assert page.list_area.count() == 1  # une saison synthetique
     season = page.list_area.item(0).data(256)
     assert season["season_number"] == 1 and season["episode_count"] == 12
+    page._stop_worker()
+    page.loader.stop()
     page.deleteLater()
 
 
@@ -105,4 +107,6 @@ def test_ui_anime_sans_tmdb_episodes_puis_streams_texte(app):
     assert len(page.streams) == 1
     # la recherche est bien texte : 'Mon Anime S01E03'
     assert any(c[2] and c[2].get("query") == "Mon Anime S01E03" for c in sess.calls)
+    page._stop_worker()
+    page.loader.stop()
     page.deleteLater()

@@ -91,6 +91,7 @@ class MediaDetailPage(QWidget):
         self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
+        self.destroyed.connect(self.loader.stop)  # stoppe les fetchs de vignettes en vol au teardown
 
         self.setObjectName("detailPage")
 

@@ -80,6 +80,8 @@ def test_ui_anime_tab_renders_cards(app, browse_calls, tmp_path):
     r = w.grid.item(0).data(Qt.ItemDataRole.UserRole)
     assert r.extra["anime"] is True and r.extra["anilist_id"] == 1
     assert r.media_type == "show" and r.extra["tmdb_id"] == 0
+    w.stop()
+    w.loader.stop()
     w.deleteLater()
 
 
@@ -107,6 +109,8 @@ def test_ui_anime_tab_filters_mapped_to_graphql_args(app, browse_calls, tmp_path
     assert last["filters"]["averageScore_greater"] == 80
     assert last["filters"]["tag"] == "isekai"
     assert last["filters"]["isAdult"] is False  # case non cochee -> exclusion adulte
+    w.stop()
+    w.loader.stop()
     w.deleteLater()
 
 
@@ -120,6 +124,8 @@ def test_ui_anime_tab_search_passes_text(app, browse_calls, tmp_path):
     w._on_search()
     _wait_worker(w)
     assert browse_calls and browse_calls[-1]["search"] == "naruto"
+    w.stop()
+    w.loader.stop()
     w.deleteLater()
 
 
@@ -130,6 +136,8 @@ def test_ui_anime_tab_genres_loaded(app, browse_calls, tmp_path):
     _wait_worker(w)
     labels = [w.genre_filter.itemText(i) for i in range(w.genre_filter.count())]
     assert "Action" in labels and "Drama" in labels
+    w.stop()
+    w.loader.stop()
     w.deleteLater()
 
 
@@ -144,6 +152,8 @@ def test_ui_anime_tab_open_media_signal(app, browse_calls, tmp_path):
     w.grid.setCurrentRow(1)
     w._on_open()
     assert len(received) == 1 and received[0].extra["anilist_id"] == 2
+    w.stop()
+    w.loader.stop()
     w.deleteLater()
 
 
@@ -169,6 +179,22 @@ class _FakeWorker:
     def wait(self, ms):
         self._running = False
         return True
+
+
+def test_current_season_matches_anilist_convention():
+    """AniList: WINTER=jan-mars, SPRING=avr-juin, SUMMER=juil-sept, FALL=oct-dec.
+    Decembre 2026 -> FALL 2026 (pas WINTER 2027, qui ne contient que des annonces)."""
+    import datetime
+
+    from pitare.ui.anime_tab import _SEASON_BY_MONTH, _current_season
+
+    assert _SEASON_BY_MONTH[12] == "FALL"
+    assert _SEASON_BY_MONTH[1] == "WINTER"
+    assert _SEASON_BY_MONTH[7] == "SUMMER"
+    year, season = _current_season()
+    now = datetime.date.today()
+    assert year == now.year  # jamais d'annee +1
+    assert season == _SEASON_BY_MONTH[now.month]
 
 
 def test_ui_anime_tab_stop_ends_running_worker(app, tmp_path):

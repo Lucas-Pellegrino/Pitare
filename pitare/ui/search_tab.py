@@ -86,6 +86,7 @@ class SearchTab(QWidget):
         self._sort_col = -1
         self._sort_desc = False
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
 

@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
 
         # overlay loader affiche pendant le handshake de lecture (daemon lent a bufferiser)
         self._play_worker: _PlayWorker | None = None
+        self.destroyed.connect(self._stop_play_workers)  # jamais de QThread detruit en vol
         self.busy_overlay = QLabel(central)
         self.busy_overlay.setObjectName("busyOverlay")
         self.busy_overlay.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -274,12 +275,30 @@ class MainWindow(QMainWindow):
         self.sidebar.set_current(0)
         self.search_tab.run_search(query, local=local)
 
+    def _stop_play_workers(self) -> None:
+        """Termine les workers de lecture en vol (_play_worker, _auto_next_worker)."""
+        for attr in ("_play_worker", "_auto_next_worker"):
+            worker = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if worker is None:
+                continue
+            try:
+                worker.done.disconnect()
+                worker.failed.disconnect()
+                worker.progress.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            if worker.isRunning():
+                worker.terminate()
+                worker.wait(2000)
+
     def closeEvent(self, event) -> None:
         """Arrete les workers en vol avant teardown (un QThread detruit en cours
         d'execution fait avorter le process avec 'QThread: Destroyed while...')."""
         self.anime_tab.stop()
         self.catalogue.stop()
         self.detail_page._stop_worker()
+        self._stop_play_workers()
         super().closeEvent(event)
 
     def _on_section(self, row: int) -> None:

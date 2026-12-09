@@ -31,10 +31,11 @@ def app():
 @pytest.fixture(autouse=True)
 def _no_anime_network(monkeypatch):
     """MainWindow construit AnimeTab (chargement AniList en thread) : on neutralise
-    le chargement pour eviter un QThread orphelin au teardown."""
-    from pitare.ui.anime_tab import AnimeTab
+    le chargement pour eviter un QThread orphelin / un appel reseau au teardown."""
+    import pitare.ui.anime_tab as at
 
-    monkeypatch.setattr(AnimeTab, "reload", lambda self: None)
+    monkeypatch.setattr(at.AnimeTab, "reload", lambda self: None)
+    monkeypatch.setattr(at, "genre_collection", lambda **k: [])
 
 
 class FakeSession:

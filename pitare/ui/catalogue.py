@@ -112,6 +112,7 @@ class CatalogueWidget(QWidget):
         self.page = 0
         self._worker: _ListWorker | None = None
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
+        self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 8)
