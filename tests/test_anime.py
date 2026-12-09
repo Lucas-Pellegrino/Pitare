@@ -69,3 +69,64 @@ def test_anilist_graphql_raises_on_errors():
     s = FakeSession({"errors": [{"message": "boom"}]})
     with pytest.raises(AniListError):
         anilist_graphql("query { x }", {}, session=s)
+
+
+# --- Task 2 : TmdbResolver + anime_to_result ---
+
+from pitare.anime import TmdbResolver, anime_to_result
+from pitare.daemon.client import TorrentResult
+
+
+def test_resolver_picks_best_year_match(tmp_path):
+    class FakeClient:
+        def search(self, q, t):
+            assert t == "show"
+            return [
+                TorrentResult(title="One Piece (1999)", uri="", extra={"tmdb_id": 111, "year": 1999}),
+                TorrentResult(title="One Piece Film", uri="", extra={"tmdb_id": 222, "year": 2000}),
+            ]
+
+    r = TmdbResolver(FakeClient(), cache_path=tmp_path / "c.json")
+    entry = AnimeEntry(anilist_id=21, title="ONE PIECE", year=1999)
+    assert r.resolve(entry) == 111
+
+
+def test_resolver_caches_and_returns_zero_on_no_match(tmp_path):
+    class EmptyClient:
+        def search(self, q, t):
+            return []
+
+    cache = tmp_path / "c.json"
+    r = TmdbResolver(EmptyClient(), cache_path=cache)
+    assert r.resolve(AnimeEntry(anilist_id=99, title="Inconnu", year=2020)) == 0
+    assert json.loads(cache.read_text(encoding="utf-8")) == {"99": 0}
+
+    class Boom:
+        def search(self, q, t):
+            raise AssertionError("ne doit pas etre appele (cache)")
+
+    r2 = TmdbResolver(Boom(), cache_path=cache)
+    assert r2.resolve(AnimeEntry(anilist_id=99, title="Inconnu", year=2020)) == 0
+
+
+def test_resolver_survives_daemon_down(tmp_path):
+    class DownClient:
+        def search(self, q, t):
+            raise RuntimeError("daemon injoignable")
+
+    r = TmdbResolver(DownClient(), cache_path=tmp_path / "c.json")
+    assert r.resolve(AnimeEntry(anilist_id=7, title="X", year=2001)) == 0
+
+
+def test_anime_to_result_extra_compatible_detail_page():
+    e = AnimeEntry(anilist_id=21, title="ONE PIECE", year=1999, episodes=1100,
+                   format="TV", score=8.7, genres=["Action"], cover="c", banner="b",
+                   description="d", studio="Toei")
+    r = anime_to_result(e, tmdb_id=30991)
+    assert isinstance(r, TorrentResult)
+    assert r.title == "ONE PIECE" and r.media_type == "show"
+    assert r.extra["tmdb_id"] == 30991 and r.extra["anime"] is True
+    assert r.extra["anilist_id"] == 21 and r.extra["episodes_count"] == 1100
+    assert r.extra["poster"] == "c" and r.extra["backdrop"] == "b"
+    assert r.extra["rating"] == 8.7 and r.extra["year"] == 1999
+    assert r.extra["genres"] == [{"id": 0, "name": "Action"}]
