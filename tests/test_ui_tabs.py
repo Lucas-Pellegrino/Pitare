@@ -322,9 +322,7 @@ def test_page_back_at_root_emits_back_requested(app):
     assert wait_view(page, "streams")
     fired = []
     page.back_requested.connect(lambda: fired.append(True))
-    page.back()  # pile interne : streams -> media
-    assert page.view == "media"
-    page.back()  # racine -> signal vers la liste
+    page.back()  # racine 'media' (header seul) non navigable : retour direct aux resultats
     assert fired == [True]
 
 
@@ -348,6 +346,11 @@ def test_page_back_button_depiles_internal_stack(app):
     assert wait_view(page, "episodes")
     page.back()
     assert page.view == "seasons"
+    # 'seasons' est la fille directe de la racine 'media' : retour direct aux resultats
+    fired = []
+    page.back_requested.connect(lambda: fired.append(True))
+    page.back()
+    assert fired == [True]
 
 
 def test_search_tab_search_then_card_opens_detail_page(app):

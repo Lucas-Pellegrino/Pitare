@@ -350,8 +350,12 @@ class MediaDetailPage(QWidget):
         return None
 
     def back(self) -> None:
-        """Depile la vue précédente, ou revient aux resultats si on est a la racine."""
-        if len(self._stack) <= 1:
+        """Depile la vue precedente, ou revient aux resultats si on est a la racine.
+
+        La racine 'media' n'est pas un niveau de navigation (elle n'affiche que le
+        header) : retour direct aux resultats depuis sa fille (streams film, saisons serie).
+        """
+        if len(self._stack) <= 1 or (len(self._stack) == 2 and self._stack[0][0] == "media"):
             self.back_requested.emit()
             return
         self._stop_worker()
