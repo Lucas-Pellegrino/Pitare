@@ -259,3 +259,17 @@ def test_ui_anime_tab_clears_grid_while_loading(app, browse_calls, tmp_path):
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_year_filter_placeholder_and_width(app, browse_calls, tmp_path):
+    """A10 : le champ Année de la barre de filtres est lisible (placeholder
+    '2024', largeur >= 90px — il était tronqué à 'ex…')."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    assert w.year_filter.placeholderText() == "2024"
+    assert w.year_filter.maximumWidth() >= 90
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

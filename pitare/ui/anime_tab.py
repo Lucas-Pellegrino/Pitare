@@ -162,7 +162,7 @@ class AnimeTab(QWidget):
         fbar.addWidget(QLabel(tr("anime.filter.year")))
         self.year_filter = QLineEdit()
         self.year_filter.setPlaceholderText(tr("anime.filter.year.placeholder"))
-        self.year_filter.setMaximumWidth(80)
+        self.year_filter.setMaximumWidth(90)
         # debounce 400 ms : textChanged -> reload ferait 1 requete AniList par touche (rate-limit)
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
