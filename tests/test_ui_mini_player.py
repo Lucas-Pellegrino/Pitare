@@ -49,3 +49,23 @@ def test_queue_button_emits_and_count(app):
     assert mini.queue_btn.text() == "3"
     mini.queue_btn.click()
     assert received == [True]
+
+
+def test_stop_button_has_tooltip(app):
+    """m10 : tous les boutons icon-only ont un tooltip + accessibleName."""
+    from pitare.ui.mini_player import MiniPlayer
+
+    mini = MiniPlayer()
+    assert mini.stop_btn.toolTip() != ""
+    assert mini.stop_btn.accessibleName() != ""
+    mini.deleteLater()
+
+
+def test_volume_percent_label(app):
+    """p3 : le pourcentage de volume est affiche a cote du slider."""
+    from pitare.ui.mini_player import MiniPlayer
+
+    mini = MiniPlayer()
+    mini.vol.setValue(42)
+    assert mini.vol_label.text() == "42%"
+    mini.deleteLater()

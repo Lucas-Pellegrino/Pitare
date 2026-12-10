@@ -86,10 +86,15 @@ class MiniPlayer(QWidget):
         self.vol.setToolTip(tr("mini.volume"))
         self.vol.setAccessibleName(tr("mini.volume"))
         self.vol.valueChanged.connect(self.volume_changed)
+        self.vol.valueChanged.connect(lambda v: self.vol_label.setText(f"{v}%"))
         vol_icon = QLabel()
         vol_icon.setPixmap(ui_icons.pixmap("volume", 18, t["muted"]))
         layout.addWidget(vol_icon)
         layout.addWidget(self.vol)
+        self.vol_label = QLabel(f"{self.vol.value()}%")
+        self.vol_label.setObjectName("subtitle")
+        self.vol_label.setFixedWidth(38)
+        layout.addWidget(self.vol_label)
 
         self.speed = QComboBox()
         for s in (0.5, 0.75, 1.0, 1.25, 1.5, 2.0):
@@ -120,6 +125,7 @@ class MiniPlayer(QWidget):
         self.stop_btn = QPushButton(tr("stop"))
         self.stop_btn.setObjectName("danger")
         self.stop_btn.setIcon(ui_icons.icon("stop", 12, "#FFFFFF"))
+        self.stop_btn.setToolTip(tr("stop"))
         self.stop_btn.setAccessibleName(tr("stop"))
         self.stop_btn.clicked.connect(self.stop_clicked)
         layout.addWidget(self.stop_btn)
