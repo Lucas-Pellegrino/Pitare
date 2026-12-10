@@ -115,3 +115,20 @@ def test_grids_single_click_open_media(app, tmp_path, monkeypatch):
     assert played == [r_local]  # entree locale avec uri : lecture directe au simple clic
     tab.close()
     tab.deleteLater()
+
+
+def test_section_headers_have_no_count(app, tmp_path, monkeypatch):
+    """m3 : le compteur de resultats n'apparait qu'une fois (barre de resume),
+    pas en double dans chaque header de section."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    tab.tmdb_results = [TorrentResult(title="Film", uri="", media_type="movie", extra={"tmdb_id": 1})]
+    tab.results = [TorrentResult(title="T", uri="magnet:?t", seeders=3)]
+    tab._loading = False
+    tab._render()
+    assert "1" not in tab.sec_media_header.text()  # header = titre de section seul
+    assert "resultat" not in tab.sec_raw_header.text().lower()
+    assert "1" in tab.count_label.text()  # le resume global garde le compteur
+    tab.close()
+    tab.deleteLater()

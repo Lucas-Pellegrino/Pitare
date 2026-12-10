@@ -521,7 +521,7 @@ class SearchTab(QWidget):
         sec.setVisible(bool(items))
         if not items:
             return
-        header.setText(f"{tr(title_key)} — {tr('search.count').format(n=len(items))}")
+        header.setText(tr(title_key))  # le compteur global (count_label) suffit
         grid.clear()
         thumb_map.clear()
         for r in items:
@@ -547,7 +547,7 @@ class SearchTab(QWidget):
         if not has:
             self.pager_widget.setVisible(False)
             return
-        self.sec_raw_header.setText(f"{tr('search.section.torrents')} — {tr('search.count').format(n=len(self.results))}")
+        self.sec_raw_header.setText(tr("search.section.torrents"))
         self._render_table()
         self.pager_widget.setVisible(True)
 
