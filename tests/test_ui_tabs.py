@@ -464,12 +464,13 @@ def test_main_window_builds_with_tabs(app):
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))
     window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
-    assert window.stack.count() == 7  # 6 vues (search, films, series, anime, downloads, history) + page detail (index 6)
+    assert window.stack.count() == 8  # 7 vues nav + page detail (index 6) + onglet paramètres (index 7)
     assert window.stack.widget(0) is window.search_tab
     assert window.stack.widget(1) is window.films
     assert window.stack.widget(2) is window.series
     assert window.stack.widget(3) is window.anime_tab
     assert window.stack.widget(6) is window.detail_page
+    assert window.stack.widget(7) is window.settings_view
     # recherche globale : top bar -> onglet recherche
     window.global_search.setText("matrix")
     window._on_global_search()

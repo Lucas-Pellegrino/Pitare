@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -23,12 +22,12 @@ NAV = [
     ("nav.anime", "sparkles"),
     ("nav.downloads", "download"),
     ("nav.library", "bookmark"),
+    ("nav.settings", "settings"),
 ]
 
 
 class NavSidebar(QWidget):
     section_changed = Signal(int)
-    settings_requested = Signal()
 
     def __init__(self, tr, theme: str = "dark") -> None:
         super().__init__()
@@ -78,17 +77,6 @@ class NavSidebar(QWidget):
         self.list.currentRowChanged.connect(lambda _row: self._refresh_icons())
         layout.addWidget(self.list, 1)  # la liste prend tout l'espace libre restant
         self._refresh_icons()
-
-        foot = QHBoxLayout()
-        foot.setContentsMargins(16, 0, 16, 0)
-        foot.addStretch(1)
-        gear = QPushButton(tr("sidebar.settings"))
-        gear.setObjectName("ghost")
-        gear.setIcon(icons.icon("settings", 16, tokens(theme)["muted"]))
-        gear.setToolTip(tr("sidebar.settings"))
-        gear.clicked.connect(self.settings_requested)
-        foot.addWidget(gear)
-        layout.addLayout(foot)
 
         self.list.setCurrentRow(0)
 

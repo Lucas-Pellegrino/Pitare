@@ -137,7 +137,6 @@ class MainWindow(QMainWindow):
         root.addWidget(body, 1)
 
         self.sidebar = NavSidebar(tr, settings.theme)
-        self.sidebar.settings_requested.connect(self.open_settings_dialog)
         body.addWidget(self.sidebar)
 
         self.stack = QStackedWidget()
@@ -181,6 +180,12 @@ class MainWindow(QMainWindow):
         self.detail_page.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.detail_page)  # index 6
         self._detail_return_row = 0
+
+        from .settings_view import SettingsView
+
+        self.settings_view = SettingsView(settings, client)
+        self.settings_view.settings_applied.connect(self._apply_settings)
+        self.stack.addWidget(self.settings_view)  # index 7
 
         self.search_tab.open_media.connect(self._show_detail)
         self.films.open_media.connect(self._show_detail)
@@ -415,8 +420,10 @@ class MainWindow(QMainWindow):
         super().closeEvent(event)
 
     def _on_section(self, row: int) -> None:
-        self.stack.setCurrentIndex(row)
-        titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library")]
+        # row 6 de la sidebar = onglet Paramètres, stocké à l'index 7 du stack
+        # (l'index 6 reste la page détail plein écran, hors navigation)
+        self.stack.setCurrentIndex(7 if row == 6 else row)
+        titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library"), tr("nav.settings")]
         if 0 <= row < len(titles):
             self.page_title.setText(titles[row])
         if row == 1:
@@ -831,26 +838,21 @@ class MainWindow(QMainWindow):
             self.library.mark_watched(self.current.uri)
             self.current = None
 
-    def open_providers_dialog(self) -> None:
-        from .providers_dialog import ProvidersDialog
+    def _apply_settings(self) -> None:
+        """Applique les réglages modifiés dans l'onglet Paramètres à la volée."""
 
-        dialog = ProvidersDialog(self.settings, self)
-        dialog.exec()
+        from ..i18n import set_language
+        from .theme import stylesheet
 
-    def open_settings_dialog(self) -> None:
-        from .settings_dialog import SettingsDialog
-
-        dialog = SettingsDialog(self.settings, self)
-        if dialog.exec():
-            self.settings = dialog.settings
-            from ..i18n import set_language
-            from .theme import stylesheet
-
-            set_language(self.settings.language)
-            QApplication.instance().setStyleSheet(
-                stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
-            )
-            self.sidebar.set_theme(self.settings.theme)
-            self.sidebar.retranslate(tr)
-            self.mini.set_theme(self.settings.theme)
-            self.toasts.set_theme(self.settings.theme)
+        set_language(self.settings.language)
+        QApplication.instance().setStyleSheet(
+            stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
+        )
+        self.sidebar.set_theme(self.settings.theme)
+        self.sidebar.retranslate(tr)
+        self.mini.set_theme(self.settings.theme)
+        self.toasts.set_theme(self.settings.theme)
+        try:
+            save_settings(self.settings, default_config_dir() / "settings.json")
+        except OSError:
+            pass
