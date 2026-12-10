@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..i18n import tr, tr_plural
 from ..media import format_size, video_files
 
 __all__ = ["EpisodeDialog", "format_size", "video_files"]
@@ -23,17 +24,17 @@ class EpisodeDialog(QDialog):
         from .theme import apply_dialog_shadow
 
         apply_dialog_shadow(self)
-        self.setWindowTitle(f"Choisir un fichier - {title}")
+        self.setWindowTitle(tr("episode.dialog.title").format(title=title))
         self.resize(640, 420)
         self.selected_index: int | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(10)
-        title = QLabel(f"Choisir un fichier — {title}")
+        title = QLabel(tr("episode.dialog.title").format(title=title))
         title.setObjectName("title")
         layout.addWidget(title)
-        layout.addWidget(QLabel(f"{len(files)} fichier(s) video dans ce torrent :"))
+        layout.addWidget(QLabel(tr_plural("episode.files_count", len(files))))
         from .rows import RowWidget
 
         self.list = QListWidget()
@@ -44,7 +45,7 @@ class EpisodeDialog(QDialog):
             item.setSizeHint(QSize(0, 56))
             item.setData(Qt.ItemDataRole.UserRole, i)
             self.list.addItem(item)
-            self.list.setItemWidget(item, RowWidget(title=name, subtitle="fichier video", meta=size, icon_size=40))
+            self.list.setItemWidget(item, RowWidget(title=name, subtitle=tr("episode.file_kind"), meta=size, icon_size=40))
         if self.list.count():
             self.list.setCurrentRow(0)
         self.list.doubleClicked.connect(self.accept)
