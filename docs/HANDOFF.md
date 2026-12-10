@@ -44,8 +44,7 @@ dezipper, lancer `pitare.exe`.
 buildÃ© depuis master (seule version avec l'API `/api`). En dev, recuperer ce
 binaire via l'artefact CI du dernier run :
 `gh run list --workflow build-packages` puis `gh run download <id> -n elementum-windows-x64`,
-copier `elementum.exe` dans `%APPDATA%\pitare\bin\`. (Le `fetch_elementum.py`
-telecharge la v0.1.119 publiee qui N'A PAS l'API `/api` â€” ne pas l'utiliser.)
+copier `elementum.exe` dans `%APPDATA%\pitare\bin\`. Plus de mise à jour automatique du daemon : les binaires officiels publiés (v0.1.x) n'ont pas l'API `/api`.
 
 ## 4. Etat actuel (v0.2.0)
 
