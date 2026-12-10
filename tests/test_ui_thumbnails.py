@@ -30,6 +30,40 @@ def test_compose_card_size_and_content(app):
     assert opaque > CARD_SIZE.width() * CARD_SIZE.height() * 0.9  # carte pleine
 
 
+def test_compose_card_progress_bar(app):
+    from PySide6.QtGui import QColor
+    card = compose_card(QPixmap(), "Film", "1080p", progress=0.42)
+    img = card.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    # barre de progression en bas de la carte : pixels accent (#4F46E5) sur ~42% de la largeur
+    y = img.height() - 3
+    accent = QColor("#4F46E5")
+    filled = sum(
+        1 for x in range(img.width())
+        if img.pixelColor(x, y).alpha() > 200
+        and abs(img.pixelColor(x, y).red() - accent.red()) < 40
+        and abs(img.pixelColor(x, y).green() - accent.green()) < 40
+        and abs(img.pixelColor(x, y).blue() - accent.blue()) < 40
+    )
+    ratio = filled / img.width()
+    assert 0.30 < ratio < 0.55  # ~42% de la largeur coloriés
+
+
+def test_compose_card_no_progress_by_default(app):
+    from PySide6.QtGui import QColor
+    card = compose_card(QPixmap(), "Film", "1080p")
+    img = card.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    y = img.height() - 3
+    accent = QColor("#4F46E5")
+    filled = sum(
+        1 for x in range(img.width())
+        if img.pixelColor(x, y).alpha() > 200
+        and abs(img.pixelColor(x, y).red() - accent.red()) < 40
+        and abs(img.pixelColor(x, y).green() - accent.green()) < 40
+        and abs(img.pixelColor(x, y).blue() - accent.blue()) < 40
+    )
+    assert filled < img.width() * 0.05  # pas de barre sans progress
+
+
 def _zone_blanc(img, x0, y0, x1, y1) -> int:
     """Compte les pixels blanc pur (alpha 255) dans une zone — le texte du chip."""
     n = 0

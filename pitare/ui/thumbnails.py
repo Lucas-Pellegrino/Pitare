@@ -145,7 +145,7 @@ def rounded_pixmap(pix: QPixmap, width: int, height: int, radius: int = 16) -> Q
     return out
 
 
-def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5") -> QPixmap:
+def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0) -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
     chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte."""
     card = QPixmap(CARD_SIZE)
@@ -186,5 +186,14 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
     p.drawText(10, ty + 1, CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
     p.setPen(QColor(255, 255, 255))
     p.drawText(10, ty, CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
+    # barre de progression (reprise) : piste sombre + remplissage accent en bas de carte
+    if 0.0 <= progress < 1.0:
+        bar_h = 5
+        by = CARD_SIZE.height() - bar_h
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(10, 12, 16, 140))
+        p.drawRect(0, by, CARD_SIZE.width(), bar_h)
+        p.setBrush(QColor(accent))
+        p.drawRect(0, by, int(CARD_SIZE.width() * max(0.0, min(1.0, progress))), bar_h)
     p.end()
     return card

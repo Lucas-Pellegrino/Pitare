@@ -55,6 +55,43 @@ def test_ongoing_card_emits_play(app, tmp_path):
     view.deleteLater()
 
 
+def test_ongoing_card_click_resumes(app, tmp_path):
+    """Un clic sur une carte 'En cours' lance la reprise (pas la fiche)."""
+    lib = Library(tmp_path / "lib.json")
+    _work(lib, last_uri="magnet:e1", last_title="GoT S01E03", last_progress=0.42,
+          last_season=1, last_episode=3, last_updated=100.0)
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["ongoing"]
+    grid.setCurrentItem(grid.item(0))
+    played, opened = [], []
+    view.play_requested.connect(played.append)
+    view.open_media.connect(opened.append)
+    view._on_card_clicked(grid)
+    assert len(played) == 1 and played[0].uri == "magnet:e1"
+    assert not opened
+    view.close()
+    view.deleteLater()
+
+
+def test_favorite_card_click_opens_detail(app, tmp_path):
+    """Une carte sans URI (favori jamais joué) ouvre la fiche média."""
+    lib = Library(tmp_path / "lib.json")
+    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["favorites"]
+    grid.setCurrentItem(grid.item(0))
+    played, opened = [], []
+    view.play_requested.connect(played.append)
+    view.open_media.connect(opened.append)
+    view._on_card_clicked(grid)
+    assert not played and len(opened) == 1
+    assert opened[0]["media_key"] == "tmdb:movie:550"
+    view.close()
+    view.deleteLater()
+
+
 def test_favorites_and_tracking_sections(app, tmp_path):
     lib = Library(tmp_path / "lib.json")
     lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)

@@ -105,7 +105,7 @@ class LibraryView(QWidget):
         grid.setSpacing(16)
         grid.setWordWrap(True)
         grid.setFixedHeight(CARD_SIZE.height() + 24)
-        grid.clicked.connect(self._on_open_card)
+        grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
         bl.addWidget(grid)
         return block, grid
 
@@ -146,12 +146,16 @@ class LibraryView(QWidget):
         key = w.get("media_key") or title
         self._thumb_items[key] = item
         badge = ""
+        progress = -1.0
         if w.get("kind") == "history":
             prog = float(w.get("progress") or 0)
             badge = f"{prog * 100:.0f}%"
+            if 0 < prog < 1:
+                progress = prog
         elif 0 < float(w.get("last_progress") or 0) < 1:
-            badge = f"{float(w['last_progress']) * 100:.0f}%"
-        item.setIcon(compose_card(placeholder_pixmap(title), title, badge))
+            progress = float(w["last_progress"])
+            badge = f"{progress * 100:.0f}%"
+        item.setIcon(compose_card(placeholder_pixmap(title), title, badge, progress=progress))
         url = w.get("poster") or w.get("image")
         if url:
             self.loader.request(key, url, title)
@@ -181,12 +185,14 @@ class LibraryView(QWidget):
         else:
             self.open_media.emit(w)
 
-    def _on_open_card(self) -> None:
-        grid = self.sender()
-        if not isinstance(grid, QListWidget):
-            return
+    def _on_card_clicked(self, grid: QListWidget) -> None:
+        """Clic carte : reprise si l'œuvre a une lecture en cours, sinon fiche média."""
         w = self._current_work(grid)
-        if w and not (w.get("last_uri") or w.get("uri")):
+        if not w:
+            return
+        if w.get("last_uri") or w.get("uri"):
+            self.play_requested.emit(self._work_torrent(w))
+        else:
             self.open_media.emit(w)
 
     def _on_thumbnail(self, key: str, pix) -> None:
