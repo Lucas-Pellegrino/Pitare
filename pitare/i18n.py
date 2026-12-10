@@ -4,6 +4,8 @@ STRINGS = {
     "fr": {
         "app.title": "Pitare",
         "nav.search": "Recherche",
+        "nav.films": "Films",
+        "nav.series": "Séries",
         "nav.catalog": "Catalogue",
         "nav.anime": "Anime",
         "nav.downloads": "Telechargements",
@@ -238,6 +240,8 @@ STRINGS = {
     "en": {
         "app.title": "Pitare",
         "nav.search": "Search",
+        "nav.films": "Movies",
+        "nav.series": "TV Shows",
         "nav.catalog": "Catalog",
         "nav.anime": "Anime",
         "nav.downloads": "Downloads",

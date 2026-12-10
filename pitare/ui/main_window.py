@@ -143,9 +143,13 @@ class MainWindow(QMainWindow):
         self.search_tab.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.search_tab)
 
-        self.catalogue = CatalogueWidget(client)
-        self.catalogue.play_requested.connect(self._play)
-        self.stack.addWidget(self.catalogue)
+        self.films = CatalogueWidget(client, "movies")
+        self.films.play_requested.connect(self._play)
+        self.stack.addWidget(self.films)  # index 1
+
+        self.series = CatalogueWidget(client, "shows")
+        self.series.play_requested.connect(self._play)
+        self.stack.addWidget(self.series)  # index 2
 
         self.anime_tab = AnimeTab(client)
         self.stack.addWidget(self.anime_tab)
@@ -165,11 +169,12 @@ class MainWindow(QMainWindow):
             lambda s: self._play(s, fallbacks=self._streams_after(s))
         )
         self.detail_page.enqueue_requested.connect(self._enqueue)
-        self.stack.addWidget(self.detail_page)  # index 5
+        self.stack.addWidget(self.detail_page)  # index 6
         self._detail_return_row = 0
 
         self.search_tab.open_media.connect(self._show_detail)
-        self.catalogue.open_media.connect(self._show_detail)
+        self.films.open_media.connect(self._show_detail)
+        self.series.open_media.connect(self._show_detail)
         self.anime_tab.open_media.connect(self._show_detail)
 
         self.sidebar.section_changed.connect(self._on_section)
@@ -228,8 +233,8 @@ class MainWindow(QMainWindow):
 
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_tab.focus_search)
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
-        QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(2))
-        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(3))
+        QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(3))  # anime
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(4))  # téléchargements
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_escape)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
 
@@ -279,7 +284,7 @@ class MainWindow(QMainWindow):
     def _show_detail(self, result) -> None:
         self._detail_return_row = self.stack.currentIndex()
         self.detail_page.show_media(result)
-        self.stack.setCurrentIndex(5)
+        self.stack.setCurrentIndex(6)
 
     def _on_detail_back(self) -> None:
         self.stack.setCurrentIndex(self._detail_return_row)
@@ -322,21 +327,22 @@ class MainWindow(QMainWindow):
         """Arrete les workers en vol avant teardown (un QThread detruit en cours
         d'execution fait avorter le process avec 'QThread: Destroyed while...')."""
         self.anime_tab.stop()
-        self.catalogue.stop()
+        self.films.stop()
+        self.series.stop()
         self.detail_page._stop_worker()
         self._stop_play_workers()
         super().closeEvent(event)
 
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
-        titles = [tr("nav.search"), tr("nav.catalog"), tr("nav.anime"), tr("nav.downloads"), tr("nav.history")]
+        titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.history")]
         if 0 <= row < len(titles):
             self.page_title.setText(titles[row])
-        if row == 3:
+        if row == 4:
             self.downloads.start()
         else:
             self.downloads.stop()
-        if row == 4:
+        if row == 5:
             self.history_view.refresh()
 
     def _refresh_daemon_label(self) -> None:

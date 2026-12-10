@@ -202,11 +202,19 @@ def main() -> int:
     app.setStyleSheet(stylesheet("dark"))
 
     window.sidebar.set_current(1)
-    wait_worker(window.catalogue._worker)
+    wait_worker(window.films._worker)
     pump(app, 120)
-    window.grab().save(str(OUT / "07-catalogue.png"))
+    window.grab().save(str(OUT / "07-films.png"))
 
-    # 07b: catalogue, fiche serie -> saisons plein ecran
+    # 07e: onglet Séries (shows TMDB)
+    window.sidebar.set_current(2)
+    wait_worker(window.series._worker)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07e-series.png"))
+    window.sidebar.set_current(1)
+    pump(app)
+
+    # 07b: films, fiche serie -> saisons plein ecran
     from pitare.daemon.client import TorrentResult
     show = TorrentResult(title="Serie demo", uri="", media_type="show", extra={"tmdb_id": 1})
     window._show_detail(show)
@@ -223,7 +231,7 @@ def main() -> int:
     pump(app)
 
     # 07c: onglet anime (AniList stubbe)
-    window.sidebar.set_current(2)
+    window.sidebar.set_current(3)
     wait_worker(window.anime_tab._worker, 8000)
     pump(app, 120)
     window.grab().save(str(OUT / "07c-anime.png"))
@@ -248,13 +256,13 @@ def main() -> int:
     window.mini.setVisible(False)
 
     # 11: telechargements
-    window.sidebar.set_current(3)
+    window.sidebar.set_current(4)
     pump(app, 10)
     window.grab().save(str(OUT / "11-downloads.png"))
 
     # 12: historique
     window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42)
-    window.sidebar.set_current(4)
+    window.sidebar.set_current(5)
     pump(app, 10)
     window.grab().save(str(OUT / "12-history.png"))
 
@@ -300,7 +308,7 @@ def main() -> int:
     pump(app)
 
     # 18: onglet anime, panneau avancé ouvert
-    window.sidebar.set_current(2)
+    window.sidebar.set_current(3)
     wait_worker(window.anime_tab._worker, 8000)
     window.anime_tab.advanced_btn.setChecked(True)
     pump(app, 60)

@@ -18,7 +18,8 @@ from .tokens import tokens
 
 NAV = [
     ("nav.search", "search"),
-    ("nav.catalog", "film"),
+    ("nav.films", "film"),
+    ("nav.series", "tv"),
     ("nav.anime", "sparkles"),
     ("nav.downloads", "download"),
     ("nav.history", "clock"),

@@ -22,15 +22,21 @@ from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
-LISTS = [
-    ("catalog.list.movies.popular", "movies", "popular"),
-    ("catalog.list.movies.top_rated", "movies", "top_rated"),
-    ("catalog.list.movies.now_playing", "movies", "now_playing"),
-    ("catalog.list.movies.upcoming", "movies", "upcoming"),
-    ("catalog.list.shows.popular", "shows", "popular"),
-    ("catalog.list.shows.top_rated", "shows", "top_rated"),
-    ("catalog.list.shows.on_the_air", "shows", "on_the_air"),
-]
+# Listes TMDB par onglet : "movies" (Films) et "shows" (Séries / TV) — le daemon
+# ne connaît que ces deux kinds (api/movies/lists, api/shows/lists).
+LISTS_BY_KIND = {
+    "movies": [
+        ("catalog.list.movies.popular", "popular"),
+        ("catalog.list.movies.top_rated", "top_rated"),
+        ("catalog.list.movies.now_playing", "now_playing"),
+        ("catalog.list.movies.upcoming", "upcoming"),
+    ],
+    "shows": [
+        ("catalog.list.shows.popular", "popular"),
+        ("catalog.list.shows.top_rated", "top_rated"),
+        ("catalog.list.shows.on_the_air", "on_the_air"),
+    ],
+}
 
 PAGE_SIZE = 24
 
@@ -102,9 +108,10 @@ class CatalogueWidget(QWidget):
     play_requested = Signal(object)
     open_media = Signal(object)  # fiche media -> page detail partagee de MainWindow
 
-    def __init__(self, client: ElementumClient) -> None:
+    def __init__(self, client: ElementumClient, kind: str = "movies") -> None:
         super().__init__()
         self.client = client
+        self.kind = kind if kind in LISTS_BY_KIND else "movies"
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
@@ -122,7 +129,7 @@ class CatalogueWidget(QWidget):
         bar.setSpacing(8)
         bar.addWidget(QLabel(tr("catalog.list")))
         self.list_filter = QComboBox()
-        self.list_filter.addItems([tr(key) for key, _, _ in LISTS])
+        self.list_filter.addItems([tr(key) for key, _ in LISTS_BY_KIND[self.kind]])
         self.list_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(self.list_filter)
         bar.addStretch(1)
@@ -232,10 +239,10 @@ class CatalogueWidget(QWidget):
         if self._worker is not None and self._worker.isRunning():
             return
         self.page = 0
-        _, kind, list_name = LISTS[self.list_filter.currentIndex()]
+        _, list_name = LISTS_BY_KIND[self.kind][self.list_filter.currentIndex()]
         self.count_label.setText(tr("catalog.loading"))
         self.list_filter.setEnabled(False)
-        worker = _ListWorker(lambda: self.client.list(kind, list_name))
+        worker = _ListWorker(lambda: self.client.list(self.kind, list_name))
         worker.done.connect(self._on_list_done)
         worker.failed.connect(self._on_list_failed)
         self._worker = worker

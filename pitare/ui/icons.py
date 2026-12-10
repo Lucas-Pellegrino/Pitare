@@ -16,6 +16,7 @@ from PySide6.QtSvg import QSvgRenderer
 ICONS: dict[str, tuple[bool, str]] = {
     "search": (False, '<circle cx="11" cy="11" r="7"/><path d="m20.5 20.5-4.2-4.2"/>'),
     "film": (False, '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>'),
+    "tv": (False, '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M9 21h6M12 18v3"/>'),
     "star": (False, '<path d="m12 3 2.7 5.8 6.3.8-4.6 4.3 1.2 6.1L12 17l-5.6 3 1.2-6.1L3 9.6l6.3-.8Z"/>'),
     "sparkles": (False, '<path d="M12 3.5 13.9 8.6 19 10.5l-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9Z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/>'),
     "download": (False, '<path d="M12 3v12"/><path d="m7 10.5 5 5 5-5"/><path d="M4 21h16"/>'),

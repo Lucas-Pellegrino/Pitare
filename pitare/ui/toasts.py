@@ -89,7 +89,9 @@ class ToastStack(QWidget):
         self._anims.append(anim)
 
     def _fade_out(self, outer: QWidget) -> None:
-        if outer is None or outer.parent() is None:
+        from PySide6 import Shiboken
+
+        if outer is None or not Shiboken.isValid(outer) or outer.parent() is None:
             return
         toast = outer.findChild(QWidget, "toast")
         if toast is None:
