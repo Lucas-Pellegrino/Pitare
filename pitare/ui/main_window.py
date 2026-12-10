@@ -371,7 +371,7 @@ class MainWindow(QMainWindow):
         self._stop_play_workers()
         self.settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
         try:
-            save_settings(self.settings)
+            save_settings(self.settings, default_config_dir() / "settings.json")
         except OSError:
             pass
         super().closeEvent(event)
