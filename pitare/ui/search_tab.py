@@ -651,9 +651,8 @@ class SearchTab(QWidget):
     def _load_resume(self) -> None:
         if self.library is None:
             return
-        hist = self.library.data.get("history", {})
-        entries = sorted(hist.items(), key=lambda kv: kv[1].get("last_played", 0), reverse=True)
-        entries = [(u, e) for u, e in entries if float(e.get("progress", 0) or 0) > 0][:4]
+        # lectures en cours uniquement (0.02 < progress < 0.98) : jamais les terminées à 100 %
+        entries = [(e["uri"], e) for e in self.library.resumable_entries()][:4]
         self.sec_resume.setVisible(bool(entries))
         if entries:
             self.sec_resume.set_collapsed(self._collapsed.get("home_resume", False))

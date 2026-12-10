@@ -35,14 +35,23 @@ class FakeClient:
 
 
 class FakeLibrary:
+    """Library factice avec la même surface que Library pour la home."""
+
     def __init__(self):
         self.data = {
             "history": {
                 "magnet:?xt=9": {"title": "Film test", "progress": 0.4, "last_played": 100},
                 "magnet:?xt=8": {"title": "Serie test", "progress": 0.8, "last_played": 200},
                 "magnet:?xt=7": {"title": "Non commence", "progress": 0.0, "last_played": 300},
+                "magnet:?xt=6": {"title": "Film fini", "progress": 1.0, "last_played": 400},
             }
         }
+
+    def resumable_entries(self):
+        out = [{"uri": u, **e} for u, e in self.data["history"].items()
+               if 0.02 < float(e.get("progress") or 0) < 0.98]
+        out.sort(key=lambda e: e.get("last_played") or 0, reverse=True)
+        return out
 
 
 def test_home_visible_at_start(app):
@@ -80,7 +89,7 @@ def test_trend_click_emits_open_media(app):
 def test_resume_click_emits_play(app):
     tab = SearchTab(FakeClient(), FakeLibrary())
     tab._load_resume()
-    assert tab.resume_list.count() == 2  # l'entrée à 0% est exclue
+    assert tab.resume_list.count() == 2  # 0% et 100% exclus
     assert tab.resume_list.item(0).text().startswith("Serie test")  # tri last_played desc
     got = []
     tab.play_requested.connect(lambda r: got.append(r))
