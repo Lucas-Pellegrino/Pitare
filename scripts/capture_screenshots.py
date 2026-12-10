@@ -30,8 +30,6 @@ from pitare.media import video_files  # noqa: E402
 from pitare.player import Player  # noqa: E402
 from pitare.ui.episode_dialog import EpisodeDialog  # noqa: E402
 from pitare.ui.main_window import MainWindow  # noqa: E402
-from pitare.ui.providers_dialog import ProvidersDialog  # noqa: E402
-from pitare.ui.settings_dialog import SettingsDialog  # noqa: E402
 from pitare.ui.theme import stylesheet  # noqa: E402
 
 MEDIA = {"items": [
@@ -200,17 +198,12 @@ def main() -> int:
     window._on_detail_back()
     pump(app)
 
-    d = ProvidersDialog(settings)
-    d.show()
-    pump(app, 10)
-    d.grab().save(str(OUT / "04-providers.png"))
-    d.close()
-
-    d = SettingsDialog(settings)
-    d.show()
-    pump(app, 10)
-    d.grab().save(str(OUT / "05-settings.png"))
-    d.close()
+    # 04/05 : onglet Paramètres (index 7 du stack, row 6 de la sidebar)
+    window.sidebar.set_current(6)
+    pump(app, 30)
+    window.grab().save(str(OUT / "04-settings.png"))
+    window.sidebar.set_current(0)
+    pump(app)
 
     app.setStyleSheet(stylesheet("light"))
     pump(app, 10)
