@@ -412,6 +412,10 @@ class MainWindow(QMainWindow):
         self.series.stop()
         self.detail_page._stop_worker()
         self._stop_play_workers()
+        try:
+            self._on_stop()  # arrête le lecteur mpv/VLC + stop_playback côté daemon
+        except Exception:
+            pass
         self.settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
         try:
             save_settings(self.settings, default_config_dir() / "settings.json")
