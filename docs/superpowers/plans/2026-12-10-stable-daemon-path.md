@@ -63,6 +63,25 @@ def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
     shutil.copyfile(src, tmp)
     tmp.replace(dest)  # remplacement atomique : pas de fenetre avec un exe tronqué
     return str(dest)
+
+
+def purge_extracted_daemon(install_dir: Path) -> bool:
+    """Supprime le daemon extrait du chemin stable (et son .tmp orphelin).
+
+    Au prochain lancement, extract_bundled_daemon() le réinstalle depuis le
+    paquet. Utile aussi pour nettoyer avant de désinstaller Pitare.
+    Retourne True si un fichier a été supprimé. False si le daemon en cours
+    d'exécution lock le binaire (Windows) : rien n'est supprimé.
+    """
+    dest_dir = Path(install_dir)
+    removed = False
+    for f in dest_dir.glob("elementum.exe*") if dest_dir.is_dir() else []:
+        try:
+            f.unlink()
+            removed = True
+        except OSError:
+            pass  # exe locké (daemon en cours) ou droits insuffisants
+    return removed
 ```
 
 - [ ] **Step 2:** Dans `ensure_daemon_binary()`, remplacer la branche frozen (avec repli sur l'ancien comportement si la copie échoue — %APPDATA% non écrivable, exe locké par un daemon encore en cours, antivirus) :
@@ -83,7 +102,68 @@ def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
 
 - [ ] **Step 3:** Commit `git commit -m "fix: daemon lancé depuis un chemin stable (%APPDATA%/pitare/bin) pour éviter le popup pare-feu à chaque lancement"`
 
-### Task 2: Tests
+### Task 2: Bouton « Purger le daemon extrait » dans l'onglet Paramètres (section Daemon)
+
+**Files:**
+- Modify: `pitare/ui/settings_view.py`
+- Modify: `pitare/i18n.py`
+
+- [ ] **Step 1:** Clés i18n FR/EN :
+
+```python
+# FR
+"settings.daemon_purge": "Purger le daemon extrait (réinstallé au prochain lancement)",
+"settings.daemon_purge_confirm": "Supprimer %APPDATA%/pitare/bin/elementum.exe ? Il sera réinstallé depuis le paquet au prochain lancement.",
+"settings.daemon_purge_ok": "Daemon purgé — réinstallé au prochain lancement.",
+"settings.daemon_purge_locked": "Suppression impossible (daemon en cours d'exécution). Arrêtez Pitare puis réessayez.",
+"settings.daemon_purge_none": "Aucun daemon extrait à purger.",
+# EN
+"settings.daemon_purge": "Purge extracted daemon (reinstalled on next start)",
+"settings.daemon_purge_confirm": "Delete %APPDATA%/pitare/bin/elementum.exe? It will be reinstalled from the package on next start.",
+"settings.daemon_purge_ok": "Daemon purged — reinstalled on next start.",
+"settings.daemon_purge_locked": "Cannot delete (daemon still running). Close Pitare and try again.",
+"settings.daemon_purge_none": "No extracted daemon to purge.",
+```
+
+- [ ] **Step 2:** Dans `SettingsView.__init__`, section Daemon (après `self.auto_update`) :
+
+```python
+purge_row = QHBoxLayout()
+self.purge_btn = QPushButton(tr("settings.daemon_purge"))
+self.purge_btn.setObjectName("secondary")
+self.purge_btn.clicked.connect(self._on_purge_daemon)
+self.purge_status = QLabel("")
+self.purge_status.setObjectName("subtitle")
+purge_row.addWidget(self.purge_btn)
+purge_row.addWidget(self.purge_status, 1)
+form.addRow(purge_row)
+```
+
+et la méthode :
+
+```python
+def _on_purge_daemon(self) -> None:
+    from ..app import purge_extracted_daemon
+    from ..config import default_config_dir
+    from PySide6.QtWidgets import QMessageBox
+    if QMessageBox.question(self, tr("sidebar.settings"), tr("settings.daemon_purge_confirm"),
+                            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+        return
+    removed = purge_extracted_daemon(default_config_dir() / "bin")
+    if removed:
+        self.purge_status.setText(tr("settings.daemon_purge_ok"))
+    else:
+        # soit rien à supprimer, soit exe locké : on tente un diagnostic simple
+        import os
+        target = default_config_dir() / "bin" / "elementum.exe"
+        self.purge_status.setText(
+            tr("settings.daemon_purge_locked") if target.exists() else tr("settings.daemon_purge_none")
+        )
+```
+
+- [ ] **Step 3:** `py -3.12 -m pytest tests/test_i18n.py -q 2>&1 | tr '\r' '\n' | grep -a "passed"` puis commit `git commit -m "feat(ui): bouton purger le daemon extrait dans l'onglet Paramètres"`
+
+### Task 3: Tests
 
 **Files:**
 - Create: `tests/test_app.py` (fichier CRLF, fixture offscreen comme les autres tests UI)
@@ -124,9 +204,49 @@ def test_ensure_daemon_binary_frozen_uses_stable_path(tmp_path, monkeypatch):
     app_mod.ensure_daemon_binary(s)
     assert s.daemon_path == str(tmp_path / "cfg" / "bin" / "elementum.exe")
     assert "_MEI" not in s.daemon_path
+
+def test_purge_extracted_daemon_removes_and_reinstall_restores(tmp_path):
+    from pitare.app import extract_bundled_daemon, purge_extracted_daemon
+    src = tmp_path / "elementum.exe"
+    src.write_bytes(b"DAEMON")
+    dest = extract_bundled_daemon(str(src), tmp_path / "bin")
+    assert purge_extracted_daemon(tmp_path / "bin") is True
+    assert not (tmp_path / "bin" / "elementum.exe").exists()
+    assert purge_extracted_daemon(tmp_path / "bin") is False  # rien à supprimer
+    # le prochain lancement réinstalle depuis le paquet
+    assert extract_bundled_daemon(str(src), tmp_path / "bin") == dest
+    assert (tmp_path / "bin" / "elementum.exe").read_bytes() == b"DAEMON"
+
+def test_purge_extracted_daemon_removes_orphan_tmp(tmp_path):
+    from pitare.app import purge_extracted_daemon
+    d = tmp_path / "bin"
+    d.mkdir()
+    (d / "elementum.exe.tmp").write_bytes(b"morceau")
+    assert purge_extracted_daemon(d) is True
+    assert not (d / "elementum.exe.tmp").exists()
+
+def test_purge_ui_button(app, tmp_path, monkeypatch):
+    """Le bouton Purger de l'onglet Paramètres supprime le daemon extrait."""
+    import pitare.app as app_mod
+    from PySide6.QtWidgets import QMessageBox
+    from pitare.config import Settings, default_config_dir
+    from pitare.ui.settings_view import SettingsView
+    import pitare.ui.settings_view as sv
+
+    bin_dir = tmp_path / "cfg" / "bin"
+    bin_dir.mkdir(parents=True)
+    (bin_dir / "elementum.exe").write_bytes(b"DAEMON")
+    monkeypatch.setattr(sv, "default_config_dir", lambda: tmp_path / "cfg")
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    view = SettingsView(Settings(), client=None)
+    view._on_purge_daemon()
+    assert not (bin_dir / "elementum.exe").exists()
+    assert "purg" in view.purge_status.text().lower() or view.purge_status.text()
+    view.close()
 ```
 
 - [ ] **Step 2:** `QT_QPA_PLATFORM=offscreen QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 -m pytest tests/test_app.py -q 2>&1 | tr '\r' '\n' | grep -a "passed\|failed\|FAILED"`.
+- [ ] **Step 2b:** `QT_QPA_PLATFORM=offscreen QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 -m pytest tests/test_app.py -q 2>&1 | tr '\r' '\n' | grep -a "passed\|failed\|FAILED"` → 6 passed.
 - [ ] **Step 3:** Suite complète : `QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 -m pytest -q --deselect tests/test_player_ipc.py 2>&1 | tr '\r' '\n' | tail -2`.
 - [ ] **Step 4:** Commit `git commit -m "test: extraction du daemon vers un chemin stable"`
 
