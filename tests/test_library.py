@@ -111,6 +111,39 @@ def test_record_play_updates_work(tmp_path):
     assert w["last_title"] == "GoT S01E03"
 
 
+def test_remove_history_entry(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:a", "Film A", 0.5)
+    lib.record_play("magnet:b", "Film B", 0.1)
+    lib.remove_history_entry("magnet:a")
+    assert [e["uri"] for e in lib.history()] == ["magnet:b"]
+    lib.remove_history_entry("magnet:inconnu")  # no-op sans erreur
+    assert len(lib.history()) == 1
+
+
+def test_remove_work_cascades_history(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:e1", "GoT S01E01", 1.0, extra={"media_key": "tmdb:tv:1399", "season": 1, "episode": 1})
+    lib.record_play("magnet:x", "Autre film", 0.3, extra={"media_key": "tmdb:movie:9"})
+    lib.set_favorite("tmdb:tv:1399", True, title="GoT")
+    lib.mark_episode_watched("tmdb:tv:1399", 1, 1)
+    lib.remove_work("tmdb:tv:1399")
+    assert "tmdb:tv:1399" not in lib.data["works"]
+    # les entrées d'historique liées à l'œuvre sont supprimées aussi
+    assert all(e.get("media_key") != "tmdb:tv:1399" for e in lib.history())
+    assert len(lib.history()) == 1  # l'autre œuvre est conservée
+    lib2 = Library(tmp_path / "library.json")
+    assert not lib2.is_favorite_key("tmdb:tv:1399")
+
+
+def test_remove_work_keeps_history_if_asked(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:e1", "GoT S01E01", 0.5, extra={"media_key": "tmdb:tv:1399"})
+    lib.remove_work("tmdb:tv:1399", with_history=False)
+    assert "tmdb:tv:1399" not in lib.data["works"]
+    assert len(lib.history()) == 1
+
+
 def test_next_unwatched_episode(tmp_path):
     lib = Library(tmp_path / "library.json")
     lib.data["works"]["tmdb:tv:1"] = {"watched_episodes": ["S01E01", "S01E02"]}

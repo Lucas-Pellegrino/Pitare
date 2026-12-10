@@ -226,6 +226,17 @@ class LibraryView(QWidget):
             self.library.set_tracking(w.get("media_key", ""), False)
             self.refresh()
 
+    def _delete_card(self, grid: QListWidget) -> None:
+        """Supprime la carte : l'œuvre (+ son historique) ou l'entrée d'historique seule."""
+        w = self._current_work(grid)
+        if not w:
+            return
+        if w.get("kind") == "history" and w.get("uri"):
+            self.library.remove_history_entry(w["uri"])
+        else:
+            self.library.remove_work(w.get("media_key", ""))
+        self.refresh()
+
     def _show_context_menu(self, grid: QListWidget, pos) -> None:
         w = self._current_work(grid)
         if not w:
@@ -240,6 +251,8 @@ class LibraryView(QWidget):
             menu.addAction(tr("library.ctx.remove_fav"), lambda: self._remove_favorite(grid))
         if w.get("tracking"):
             menu.addAction(tr("library.ctx.untrack"), lambda: self._untrack(grid))
+        menu.addSeparator()
+        menu.addAction(tr("library.ctx.delete"), lambda: self._delete_card(grid))
         menu.exec(grid.viewport().mapToGlobal(pos))
 
     def _on_thumbnail(self, key: str, pix) -> None:

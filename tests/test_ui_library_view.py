@@ -173,3 +173,41 @@ def test_context_menu_remove_favorite(app, tmp_path):
     assert view.sections["favorites"].count() == 0
     view.close()
     view.deleteLater()
+
+
+def test_delete_work_card_removes_everything(app, tmp_path):
+    """Supprimer une carte œuvre retire l'œuvre ET son historique, puis rafraîchit."""
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("magnet:e1", "GoT S01E03", 0.42, extra={
+        "media_key": "tmdb:tv:1399", "season": 1, "episode": 3})
+    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["ongoing"]
+    assert grid.count() == 1
+    grid.setCurrentItem(grid.item(0))
+    view._delete_card(grid)
+    assert "tmdb:tv:1399" not in lib.data["works"]
+    assert lib.history() == []
+    assert view.sections["ongoing"].count() == 0
+    assert view.empty_wrap.isVisible()  # plus rien -> état vide
+    view.close()
+    view.deleteLater()
+
+
+def test_delete_history_card_keeps_work(app, tmp_path):
+    """Supprimer une carte de la section Historique ne supprime que l'entrée URI."""
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("magnet:a", "Film A", 0.9, extra={"media_key": "tmdb:movie:1"})
+    lib.set_favorite("tmdb:movie:1", True, title="Film A", kind="movie", tmdb_id=1)
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["history"]
+    assert grid.count() == 1
+    grid.setCurrentItem(grid.item(0))
+    view._delete_card(grid)
+    assert lib.history() == []
+    assert lib.is_favorite_key("tmdb:movie:1")  # l'œuvre favori reste
+    assert view.sections["favorites"].count() == 1
+    view.close()
+    view.deleteLater()

@@ -128,6 +128,21 @@ class Library:
     def is_episode_watched(self, media_key: str, season: int, episode: int) -> bool:
         return _episode_tag(season, episode) in self.data["works"].get(media_key, {}).get("watched_episodes", [])
 
+    def remove_history_entry(self, uri: str) -> None:
+        """Supprime une entrée d'historique (une seule lecture)."""
+        if uri in self.data["history"]:
+            del self.data["history"][uri]
+            self.save()
+
+    def remove_work(self, media_key: str, with_history: bool = True) -> None:
+        """Supprime une œuvre de la bibliothèque, et par défaut son historique lié."""
+        self.data["works"].pop(media_key, None)
+        if with_history:
+            self.data["history"] = {
+                u: e for u, e in self.data["history"].items() if e.get("media_key") != media_key
+            }
+        self.save()
+
     def next_unwatched_episode(self, media_key: str, seasons: list[dict]) -> tuple[int, int] | None:
         """Premier episode non vu en parcourant les saisons (specials S00 ignores)."""
         watched = set(self.data["works"].get(media_key, {}).get("watched_episodes", []))
