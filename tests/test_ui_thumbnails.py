@@ -106,3 +106,34 @@ def test_allowed_thumb_url_whitelist():
     assert not allowed_thumb_url("file:///etc/passwd")
     assert not allowed_thumb_url("https://127.0.0.1:65220/api/stream/x")  # pas le daemon en interne
     assert not allowed_thumb_url("not a url")
+
+
+def _luminance(rgb):
+    def chan(c):
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = rgb
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
+def test_card_title_contrast_on_lightest_placeholder(app):
+    """A13 : contraste du titre blanc >= 4.5:1 sur le pire placeholder (le plus clair)."""
+    from pitare.ui.thumbnails import CARD_SIZE, compose_card, placeholder_pixmap
+
+    worst = 99.0
+    for i in range(200):
+        title = f"Test {i}"
+        card = compose_card(placeholder_pixmap(title), title, "")
+        img = card.toImage()
+        # fond derrière le titre : bande juste au-dessus du texte (40..70 px du bas)
+        tot = 0.0
+        n = 0
+        for y in range(CARD_SIZE.height() - 70, CARD_SIZE.height() - 45):
+            for x in range(0, CARD_SIZE.width(), 4):
+                c = img.pixelColor(x, y)
+                tot += _luminance((c.red(), c.green(), c.blue()))
+                n += 1
+        lum = tot / max(1, n)
+        contrast = (1.0 + 0.05) / (lum + 0.05)
+        worst = min(worst, contrast)
+    assert worst >= 4.5, f"contraste titre le plus faible: {worst:.2f}"
