@@ -175,3 +175,22 @@ def test_daemon_health_button_shows_summary(app, window):
     texts = window._daemon_health_menu_texts()
     assert any("2" in t for t in texts)  # torrents actifs
     assert window.client.base_url in texts
+
+
+def test_window_geometry_persisted_and_restored(app, tmp_path, monkeypatch):
+    """m11 : taille/position de la fenetre persistées (saveGeometry/restoreGeometry)."""
+    import json
+
+    from pitare.config import Settings, load_settings
+
+    monkeypatch.setattr("pitare.ui.main_window.default_config_dir", lambda: tmp_path)
+    w = MainWindow(Settings(), FakeClient(), FakePlayer())
+    w.resize(1000, 650)
+    w.close()  # closeEvent persiste la geometrie dans settings.json
+    w.deleteLater()
+    s = load_settings(tmp_path / "settings.json")
+    assert s.window_geometry, "la geometrie doit etre sauvee a la fermeture"
+    w2 = MainWindow(s, FakeClient(), FakePlayer())
+    assert w2.size().width() == 1000 and w2.size().height() == 650
+    w2.close()
+    w2.deleteLater()

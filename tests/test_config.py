@@ -44,3 +44,12 @@ def test_disabled_providers_roundtrip(tmp_path):
     s.disabled_providers = ["internet_archive"]
     save_settings(s, tmp_path / "settings.json")
     assert load_settings(tmp_path / "settings.json").disabled_providers == ["internet_archive"]
+
+
+def test_window_geometry_roundtrip(tmp_path):
+    from pitare.config import Settings, load_settings, save_settings
+
+    s = Settings()
+    s.window_geometry = "QUJDREVG"
+    save_settings(s, tmp_path / "settings.json")
+    assert load_settings(tmp_path / "settings.json").window_geometry == "QUJDREVG"

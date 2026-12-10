@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QByteArray, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import Settings, default_config_dir
+from ..config import Settings, default_config_dir, save_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import set_language, tr
 from ..library import Library, make_media_key
@@ -94,7 +94,10 @@ class MainWindow(QMainWindow):
         self._daemon_timer.start()
 
         self.setWindowTitle(tr("app.title"))
-        self.resize(1280, 720)
+        if settings.window_geometry:
+            self.restoreGeometry(QByteArray.fromBase64(settings.window_geometry.encode("ascii")))
+        else:
+            self.resize(1280, 720)
 
         central = QWidget(self)
         root = QVBoxLayout(central)
@@ -366,6 +369,11 @@ class MainWindow(QMainWindow):
         self.series.stop()
         self.detail_page._stop_worker()
         self._stop_play_workers()
+        self.settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
         super().closeEvent(event)
 
     def _on_section(self, row: int) -> None:
