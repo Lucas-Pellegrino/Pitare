@@ -156,3 +156,18 @@ def test_next_unwatched_episode(tmp_path):
     lib.mark_episode_watched("tmdb:tv:1", 2, 1)
     lib.mark_episode_watched("tmdb:tv:1", 2, 2)
     assert lib.next_unwatched_episode("tmdb:tv:1", seasons) is None
+
+
+def test_set_tmdb_id_persisted(tmp_path):
+    from pitare.library import Library, make_media_key
+
+    lib = Library(tmp_path / "lib.json")
+    key = make_media_key("tv", 0, 21)  # anime AniList sans tmdb
+    assert key == "anilist:21"
+    lib.set_tmdb_id(key, 20)
+    assert lib.work(key)["tmdb_id"] == 20
+    lib2 = Library(tmp_path / "lib.json")
+    lib2.load()
+    assert lib2.work(key)["tmdb_id"] == 20
+    lib.set_tmdb_id(key, 0)  # 0 = no-op
+    assert lib.work(key)["tmdb_id"] == 20

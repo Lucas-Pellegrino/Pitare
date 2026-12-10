@@ -107,6 +107,15 @@ class Library:
     def set_tracking(self, media_key: str, on: bool, **meta) -> None:
         self._set_work_flag(media_key, "tracking", on, **meta)
 
+    def set_tmdb_id(self, media_key: str, tmdb_id: int) -> None:
+        """Persiste le tmdb_id résolu d'une œuvre (anime AniList -> TMDB)."""
+        if not tmdb_id:
+            return
+        w = self.work(media_key)
+        if int(w.get("tmdb_id") or 0) != tmdb_id:
+            w["tmdb_id"] = int(tmdb_id)
+            self.save()
+
     def is_tracking(self, media_key: str) -> bool:
         return bool(self.data["works"].get(media_key, {}).get("tracking"))
 

@@ -164,3 +164,44 @@ def test_anime_to_result_extra_compatible_detail_page():
     assert r.extra["poster"] == "c" and r.extra["backdrop"] == "b"
     assert r.extra["rating"] == 8.7 and r.extra["year"] == 1999
     assert r.extra["genres"] == [{"id": 0, "name": "Action"}]
+
+
+def test_resolver_resolve_by_title(tmp_path):
+    """Lot B : resolution TMDB par titre (pour les oeuvres AniList sans tmdb_id)."""
+    from pitare.anime import TmdbResolver
+    from pitare.daemon.client import TorrentResult
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def search(self, q, t):
+            self.calls.append((q, t))
+            return [
+                TorrentResult(title="Naruto (2002)", uri="", extra={"tmdb_id": 20, "year": 2002}),
+                TorrentResult(title="Naruto Shippuden", uri="", extra={"tmdb_id": 30, "year": 2007}),
+            ]
+
+    client = FakeClient()
+    cache = tmp_path / "c.json"
+    r = TmdbResolver(client, cache_path=cache)
+    assert r.resolve_by_title("Naruto", 2002) == 20
+    assert client.calls == [("Naruto", "show")]
+    # cache disque : second appel sans requete
+    assert r.resolve_by_title("Naruto", 2002) == 20
+    assert len(client.calls) == 1
+    # reload depuis le disque
+    r2 = TmdbResolver(client, cache_path=cache)
+    assert r2.resolve_by_title("Naruto", 2002) == 20
+    assert len(client.calls) == 1
+
+
+def test_resolver_resolve_by_title_no_match(tmp_path):
+    from pitare.anime import TmdbResolver
+
+    class EmptyClient:
+        def search(self, q, t):
+            return []
+
+    r = TmdbResolver(EmptyClient(), cache_path=tmp_path / "c.json")
+    assert r.resolve_by_title("Inconnu", 2020) == 0

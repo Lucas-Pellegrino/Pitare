@@ -279,6 +279,44 @@ class TmdbResolver:
             pass
         return tmdb_id
 
+    def resolve_by_title(self, title: str, year: int = 0) -> int:
+        """Resout un tmdb_id par titre seul (oeuvre AniList sans tmdb_id connu).
+
+        Cache disque sur la cle 'title:<titre>' : une oeuvre n'est resolue qu'une fois.
+        """
+        key = f"title:{title.strip().lower()}"
+        if key in self._cache:
+            return int(self._cache[key])
+        tmdb_id = 0
+        try:
+            hits = self.client.search(title, "show")
+        except Exception as exc:  # daemon down : pas de resolution
+            log.warning("tmdb resolve_by_title: %s", exc)
+            hits = []
+        best = 0
+        for h in hits:
+            extra = h.extra if isinstance(h.extra, dict) else {}
+            y = extra.get("year") or str(extra.get("first_air_date") or "")[:4]
+            try:
+                y = int(y)
+            except (TypeError, ValueError):
+                y = 0
+            candidate = int(extra.get("tmdb_id") or 0)
+            if not candidate:
+                continue
+            if year and y and abs(y - year) <= 1:
+                best = candidate
+                break
+            if not best:
+                best = candidate
+        tmdb_id = best
+        self._cache[key] = tmdb_id
+        try:
+            self.cache_path.write_text(json.dumps(self._cache), encoding="utf-8")
+        except OSError:
+            pass
+        return tmdb_id
+
 
 def anime_to_result(entry: AnimeEntry, tmdb_id: int = 0) -> "TorrentResult":
     """Convertit une entree AniList en TorrentResult compatible MediaDetailPage."""

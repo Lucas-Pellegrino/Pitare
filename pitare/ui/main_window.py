@@ -693,22 +693,37 @@ class MainWindow(QMainWindow):
         title = work.get("title") or ""
 
         def fn(progress_cb=lambda s: None):
+            nonlocal tmdb_id
+            if not tmdb_id and work.get("anilist_id"):
+                # anime AniList sans tmdb_id : resolution TMDB par titre (cache disque)
+                tmdb_id = self.anime_tab.resolver.resolve_by_title(title, int(work.get("year") or 0))
+                if tmdb_id:
+                    self.library.set_tmdb_id(key, tmdb_id)  # persisté pour la prochaine fois
+            if not tmdb_id:
+                return {"error": "no_tmdb"}
             show = self.client.show(tmdb_id)
             seasons = show.get("seasons", []) if isinstance(show, dict) else []
             self.library_view._seasons_cache[key] = seasons
             nxt = self.library.next_unwatched_episode(key, seasons)
-            if nxt is None or not tmdb_id:
+            if nxt is None:
                 return None
             season, episode = nxt
             streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
             return streams[0] if streams else None
 
         worker = _PlayWorker(fn)
-        worker.done.connect(lambda result: self._play(result) if result is not None
-                            else self.notify(tr("library.toast.all_watched").format(title), "info"))
+        worker.done.connect(lambda result: self._on_next_episode_result(result, title))
         worker.failed.connect(lambda msg: self.notify(tr("toast.play_failed").format(message=msg), "error"))
         self._auto_next_worker = worker  # réutilise le slot d'arrêt des workers de lecture
         worker.start()
+
+    def _on_next_episode_result(self, result, title: str) -> None:
+        if isinstance(result, dict) and result.get("error") == "no_tmdb":
+            self.notify(tr("library.toast.no_tmdb").format(title), "info")
+        elif result is not None:
+            self._play(result)
+        else:
+            self.notify(tr("library.toast.all_watched").format(title), "info")
 
     def _try_auto_next_episode(self) -> None:
         """Lance le premier stream de l'épisode suivant (si la fiche en a un)."""
