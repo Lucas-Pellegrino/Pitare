@@ -137,7 +137,7 @@ def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow
     player = make_player(settings.player_choice, player_path)
     if splash is not None:
         splash.show_message(tr("splash.ui"))
-    window = MainWindow(settings, client, player)
+    window = MainWindow(settings, client, player, manager=manager)
     return qt_app, window, manager
 
 

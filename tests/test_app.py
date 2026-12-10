@@ -80,6 +80,18 @@ def test_purge_extracted_daemon_removes_orphan_tmp(tmp_path):
     assert not (d / "elementum.exe.tmp").exists()
 
 
+def test_ensure_daemon_binary_source_keeps_path(monkeypatch):
+    """Mode source (non gelé) : pas de téléchargement, daemon_path = PATH."""
+    import pitare.app as app_mod
+    from pitare.config import Settings
+
+    monkeypatch.setattr(app_mod.sys, "frozen", False, raising=False)
+    monkeypatch.setattr(app_mod, "_bundled_daemon", lambda: None)
+    s = Settings()
+    app_mod.ensure_daemon_binary(s)
+    assert s.daemon_path == "elementum"
+
+
 def test_purge_ui_button(app, tmp_path, monkeypatch):
     """Le bouton Purger de l'onglet Paramètres supprime le daemon extrait."""
     from PySide6.QtWidgets import QMessageBox

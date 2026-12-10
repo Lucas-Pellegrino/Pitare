@@ -41,11 +41,13 @@ def load_legal_providers() -> list[dict]:
 
 class SettingsView(QWidget):
     settings_applied = Signal()
+    daemon_restarted = Signal(bool)  # ok -> MainWindow rafraîchit le pill de santé
 
-    def __init__(self, settings: Settings, client, parent=None) -> None:
+    def __init__(self, settings: Settings, client, manager=None, parent=None) -> None:
         super().__init__(parent)
         self.settings = settings
         self.client = client
+        self.manager = manager
         self._apply_btn: QPushButton | None = None  # renseigne apres creation
 
         outer = QVBoxLayout(self)
@@ -89,9 +91,15 @@ class SettingsView(QWidget):
         self.autostart.setChecked(settings.autostart_daemon)
         form.addRow(self.autostart)
 
-        self.auto_update = QCheckBox(tr("settings.auto_update"))
-        self.auto_update.setChecked(settings.auto_update_daemon)
-        form.addRow(self.auto_update)
+        restart_row = QHBoxLayout()
+        self.restart_btn = QPushButton(tr("settings.daemon_restart"))
+        self.restart_btn.setObjectName("secondary")
+        self.restart_btn.clicked.connect(self._on_restart_daemon)
+        self.restart_status = QLabel("")
+        self.restart_status.setObjectName("subtitle")
+        restart_row.addWidget(self.restart_btn)
+        restart_row.addWidget(self.restart_status, 1)
+        form.addRow(restart_row)
 
         purge_row = QHBoxLayout()
         self.purge_btn = QPushButton(tr("settings.daemon_purge"))
@@ -450,6 +458,34 @@ class SettingsView(QWidget):
         else:
             subprocess.Popen(["xdg-open", str(ref)])
 
+    def _on_restart_daemon(self) -> None:
+        """Kill + start du daemon via le DaemonManager, dans un QThread (bloque jusqu'à 30 s)."""
+        if self.manager is None:
+            return
+        from PySide6.QtCore import QThread
+
+        class _RestartWorker(QThread):
+            done = Signal(bool)
+
+            def run(self_inner) -> None:
+                self.manager.stop()
+                self_inner.done.emit(bool(self.manager.ensure_running()))
+
+        self.restart_btn.setEnabled(False)
+        self.restart_status.setText(tr("settings.daemon_restarting"))
+        self._restart_worker = _RestartWorker(self)  # ref gardée : jamais de QThread détruit en vol
+        self._restart_worker.done.connect(self._on_restart_done)
+        self._restart_worker.start()
+
+    def _on_restart_done(self, ok: bool) -> None:
+        self.restart_btn.setEnabled(True)
+        if ok:
+            h = self.client.health()
+            self.restart_status.setText(tr("settings.daemon_restart_ok").format(version=h.get("version") or "?"))
+        else:
+            self.restart_status.setText(tr("settings.daemon_restart_fail"))
+        self.daemon_restarted.emit(ok)
+
     def _on_purge_daemon(self) -> None:
         from ..app import purge_extracted_daemon
 
@@ -478,7 +514,6 @@ class SettingsView(QWidget):
         self.settings.daemon_path = self.daemon_path.text().strip() or "elementum"
         self.settings.autostart_daemon = self.autostart.isChecked()
         self.settings.auto_next_episode = self.auto_next_ep.isChecked()
-        self.settings.auto_update_daemon = self.auto_update.isChecked()
         self.settings.ask_subtitle_language = self.ask_subtitles.isChecked()
         self.settings.daemon_install_dir = self.install_dir.text().strip()
         self.settings.torrent_cache_path = self.cache_path.text().strip()

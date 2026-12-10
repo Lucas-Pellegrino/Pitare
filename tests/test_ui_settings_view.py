@@ -144,6 +144,39 @@ def test_path_browse_buttons(app):
     view.close()
 
 
+def test_restart_button_uses_manager(app):
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    class FakeManager:
+        def __init__(self):
+            self.stopped = False
+            self.started = False
+
+        def stop(self):
+            self.stopped = True
+
+        def ensure_running(self):
+            self.started = True
+            return True
+
+    class FakeClient2(FakeClient):
+        def health(self):
+            return {"online": True, "version": "0.2.0-patch"}
+
+    m = FakeManager()
+    view = SettingsView(Settings(), FakeClient2(), manager=m)
+    fired = []
+    view.daemon_restarted.connect(lambda ok: fired.append(ok))
+    view._on_restart_daemon()
+    view._restart_worker.wait(5000)
+    app.processEvents()  # délivre le signal émis depuis le QThread
+    assert m.stopped and m.started
+    assert fired == [True]
+    assert "0.2.0-patch" in view.restart_status.text()
+    view.close()
+
+
 def test_custom_files_listed_and_removable(app, tmp_path, monkeypatch):
     import pitare.providers_custom as pc
     from pitare.config import Settings

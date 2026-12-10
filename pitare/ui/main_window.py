@@ -70,7 +70,7 @@ class _PlayWorker(QThread):
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, settings: Settings, client: ElementumClient, player: Player) -> None:
+    def __init__(self, settings: Settings, client: ElementumClient, player: Player, manager=None) -> None:
         super().__init__()
         self.settings = settings
         self.client = client
@@ -183,8 +183,9 @@ class MainWindow(QMainWindow):
 
         from .settings_view import SettingsView
 
-        self.settings_view = SettingsView(settings, client)
+        self.settings_view = SettingsView(settings, client, manager=manager)
         self.settings_view.settings_applied.connect(self._apply_settings)
+        self.settings_view.daemon_restarted.connect(lambda _ok: self._refresh_daemon_label())
         self.stack.addWidget(self.settings_view)  # index 7
 
         self.search_tab.open_media.connect(self._show_detail)
