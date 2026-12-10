@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -199,6 +201,22 @@ class SearchTab(QWidget):
         self.raw_warning.setObjectName("subtitle")
         self.raw_warning.setWordWrap(True)
         raw_v.addWidget(self.raw_warning)
+
+        # filtres client-side de la section Torrents (qualite, seeders min)
+        raw_filters = QHBoxLayout()
+        raw_filters.addWidget(QLabel(tr("filter.quality") + " :"))
+        self.quality_box = QComboBox()
+        self.quality_box.addItems([tr("filter.quality.all"), "720p", "1080p", "2160p", "4K"])
+        self.quality_box.currentIndexChanged.connect(self._render)
+        raw_filters.addWidget(self.quality_box)
+        raw_filters.addWidget(QLabel(tr("raw.filter.seeders") + " :"))
+        self.seeders_box = QSpinBox()
+        self.seeders_box.setRange(0, 99999)
+        self.seeders_box.setSpecialValueText(tr("filter.quality.all"))
+        self.seeders_box.valueChanged.connect(self._render)
+        raw_filters.addWidget(self.seeders_box)
+        raw_filters.addStretch(1)
+        raw_v.addLayout(raw_filters)
 
         self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
         self.table.setObjectName("rawTable")
@@ -458,6 +476,12 @@ class SearchTab(QWidget):
 
     def _sorted(self) -> list[TorrentResult]:
         items = list(self.results)
+        q = self.quality_box.currentText()
+        if q and q != tr("filter.quality.all"):
+            items = [r for r in items if q.lower() in (r.quality or "").lower()]
+        min_seeds = self.seeders_box.value()
+        if min_seeds:
+            items = [r for r in items if (r.seeders or 0) >= min_seeds]
         if self._sort_col in RAW_SORT_KEYS:
             key = RAW_SORT_KEYS[self._sort_col][0]
             items.sort(key=lambda r: (getattr(r, key) or "").lower() if isinstance(getattr(r, key), str) else (getattr(r, key) or 0), reverse=self._sort_desc)
@@ -502,7 +526,7 @@ class SearchTab(QWidget):
             if self.anime_results:
                 parts.append(tr("search.summary.anime").format(n=len(self.anime_results)))
             if self.results:
-                parts.append(tr("search.summary.torrents").format(n=len(self.results)))
+                parts.append(tr("search.summary.torrents").format(n=len(self._sorted())))  # compte apres filtres
             self.count_label.setText(" · ".join(parts))
         self._adjust_heights()
 

@@ -132,3 +132,24 @@ def test_section_headers_have_no_count(app, tmp_path, monkeypatch):
     assert "1" in tab.count_label.text()  # le resume global garde le compteur
     tab.close()
     tab.deleteLater()
+
+
+def test_raw_filters_quality_and_seeders(app, tmp_path, monkeypatch):
+    """Lot C : filtres client-side de la section Torrents (qualite + seeders min)."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    tab.results = [
+        TorrentResult(title="A", uri="u1", quality="1080p", seeders=50),
+        TorrentResult(title="B", uri="u2", quality="720p", seeders=500),
+        TorrentResult(title="C", uri="u3", quality="1080p", seeders=2),
+    ]
+    tab.quality_box.setCurrentText("1080p")
+    tab.seeders_box.setValue(10)
+    assert [r.title for r in tab._sorted()] == ["A"]
+    tab.quality_box.setCurrentText(tab.quality_box.itemText(0))  # Tous
+    assert [r.title for r in tab._sorted()] == ["A", "B", "C"]
+    tab.seeders_box.setValue(100)
+    assert [r.title for r in tab._sorted()] == ["B"]
+    tab.close()
+    tab.deleteLater()
