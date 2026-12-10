@@ -171,3 +171,18 @@ def test_set_tmdb_id_persisted(tmp_path):
     assert lib2.work(key)["tmdb_id"] == 20
     lib.set_tmdb_id(key, 0)  # 0 = no-op
     assert lib.work(key)["tmdb_id"] == 20
+
+
+def test_last_resumable(tmp_path):
+    """Lot B : dernière lecture en cours (0.02 < progress < 0.98), la plus récente."""
+    from pitare.library import Library
+
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("uri://a", "Film A", 0.5)
+    lib.record_play("uri://b", "Film B", 0.99)   # quasi termine = pas repris
+    lib.record_play("uri://c", "Film C", 0.0)    # jamais avance = pas repris
+    lib.record_play("uri://d", "Film D", 0.30)
+    r = lib.last_resumable()
+    assert r is not None and r["uri"] == "uri://d"  # le plus récent en cours
+    lib.record_play("uri://d", "Film D", 1.0)        # termine entre-temps
+    assert lib.last_resumable()["uri"] == "uri://a"

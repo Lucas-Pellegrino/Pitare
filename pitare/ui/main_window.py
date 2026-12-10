@@ -247,6 +247,15 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_escape)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
 
+        # si une lecture etait en cours a la fermeture, proposer de la reprendre
+        QTimer.singleShot(1200, self._offer_resume)
+
+    def _offer_resume(self) -> None:
+        """Notification 'reprendre la lecture' au demarrage si une lecture est en cours."""
+        entry = self.library.last_resumable()
+        if entry:
+            self.notify(tr("toast.resume").format(title=entry.get("title", "")), "info")
+
     def _on_escape(self) -> None:
         """Echap : annule le chargement en cours, ou revient en arriere depuis la
         fiche detail. N'arrete JAMAIS la lecture (trop dangereux) : le bouton

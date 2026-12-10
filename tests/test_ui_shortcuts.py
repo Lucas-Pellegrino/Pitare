@@ -198,3 +198,22 @@ def test_window_geometry_persisted_and_restored(app, tmp_path, monkeypatch):
     assert calls == [s.window_geometry]
     w2.close()
     w2.deleteLater()
+
+
+def test_offer_resume_notifies_when_play_in_progress(app, window):
+    """Lot B : au demarrage, si une lecture est en cours, une notification
+    'reprendre' est emise (le toast mene a la Bibliotheque > En cours)."""
+    window.library.record_play("magnet:?r=1", "Film En Cours", 0.4)
+    notified = []
+    window.notify = lambda msg, kind="info": notified.append((msg, kind))
+    window._offer_resume()
+    assert len(notified) == 1
+    assert "Film En Cours" in notified[0][0]
+
+
+def test_offer_resume_silent_when_nothing_resumable(app, window):
+    window.library.record_play("magnet:?x=1", "Film Fini", 1.0)
+    notified = []
+    window.notify = lambda msg, kind="info": notified.append(msg)
+    window._offer_resume()
+    assert notified == []

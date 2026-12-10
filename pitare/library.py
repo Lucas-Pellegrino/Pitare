@@ -171,6 +171,14 @@ class Library:
         items = [{"uri": k, **v} for k, v in self.data["history"].items()]
         return sorted(items, key=lambda e: e.get("updated", 0), reverse=True)
 
+    def last_resumable(self) -> dict | None:
+        """Dernière lecture en cours (0.02 < progress < 0.98), la plus récente."""
+        for entry in self.history():
+            p = float(entry.get("progress") or 0)
+            if 0.02 < p < 0.98 and entry.get("uri"):
+                return entry
+        return None
+
     def add_favorite(self, uri: str, title: str) -> None:
         if not any(f.get("uri") == uri for f in self.data["favorites"]):
             self.data["favorites"].append({"uri": uri, "title": title, "added": time.time()})
