@@ -63,7 +63,16 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
 
 
 class _FetchSignals(QObject):
-    done = Signal(str, object)
+    done = Signal(str, bytes)  # bytes bruts : AUCUN QPixmap dans le thread pool (crash natif sinon)
+
+
+def scale_card(data: bytes):
+    """Construit le QPixmap de carte — à appeler UNIQUEMENT dans le thread GUI."""
+    pix = QPixmap()
+    pix.loadFromData(data)
+    if pix.isNull():
+        return None
+    return pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
 
 
 class _FetchTask(QRunnable):
@@ -79,14 +88,11 @@ class _FetchTask(QRunnable):
             resp = requests.get(self.url, timeout=15)
             if resp.status_code == 200 and resp.content:
                 self.cache_path.write_bytes(resp.content)
-                pix = QPixmap()
-                pix.loadFromData(resp.content)
-                if not pix.isNull():
-                    self.signals.done.emit(self.key, pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
-                    return
+                self.signals.done.emit(self.key, resp.content)  # bytes, pas de QPixmap ici
+                return
         except Exception:
             pass
-        self.signals.done.emit(self.key, None)
+        self.signals.done.emit(self.key, b"")
 
 
 class ThumbnailLoader(QObject):
@@ -108,8 +114,10 @@ class ThumbnailLoader(QObject):
         self._pool.clear()
         self._pool.waitForDone(3000)
 
-    def _on_done(self, key: str, pix) -> None:
+    def _on_done(self, key: str, data: bytes) -> None:
+        # thread GUI : c'est ici qu'on construit le QPixmap
         self._pending.discard(key)
+        pix = scale_card(data) if data else None
         self.loaded.emit(key, pix)
 
     def request(self, key: str, url: str | None, title: str) -> None:
