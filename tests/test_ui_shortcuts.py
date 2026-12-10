@@ -142,10 +142,11 @@ def test_enqueue_updates_queue_button_and_entries(app, window):
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
     assert window.mini.queue_btn.text() == "2"
-    assert window._queue_menu_entries() == [("A", 0), ("B", 1)]
+    assert [window.queue_panel.list.item(i).text() for i in range(window.queue_panel.list.count())] == ["A", "B"]
     window._clear_queue()
     assert window.queue == []
     assert window.mini.queue_btn.text() == "0"
+    assert window.queue_panel.list.count() == 0
 
 
 def test_auto_next_episode_plays_next_stream(app, window, monkeypatch):
@@ -217,3 +218,18 @@ def test_offer_resume_silent_when_nothing_resumable(app, window):
     window.notify = lambda msg, kind="info": notified.append(msg)
     window._offer_resume()
     assert notified == []
+
+
+def test_queue_panel_syncs_with_main_window_queue(app, window):
+    """Lot D : le panneau file d'attente reflete self.queue (ajout/lecture/retrait)."""
+    window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
+    window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
+    assert window.queue_panel.list.count() == 2
+    assert window.mini.queue_btn.text() == "2"
+    window._play_queued(0)
+    assert window.queue_panel.list.count() == 1
+    assert window.queue_panel.list.item(0).text() == "B"
+    window.queue_panel.remove_at(0)  # retrait depuis le panneau -> self.queue aussi
+    assert window.queue == []
+    assert window.queue_panel.list.count() == 0
+    assert window.mini.queue_btn.text() == "0"

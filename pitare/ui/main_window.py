@@ -40,6 +40,7 @@ from .downloads_view import DownloadsView
 from .library_view import LibraryView
 from .media_detail_page import MediaDetailPage
 from .mini_player import MiniPlayer
+from .queue_panel import QueuePanel
 from .search_tab import SearchTab
 from .sidebar import NavSidebar
 from .theme import shadow
@@ -199,8 +200,14 @@ class MainWindow(QMainWindow):
         self.mini.volume_changed.connect(self._on_volume)
         self.mini.speed_changed.connect(self._on_speed)
         self.mini.fullscreen_clicked.connect(self._on_fullscreen)
-        self.mini.queue_clicked.connect(self._show_queue_menu)
+        self.mini.queue_clicked.connect(self._toggle_queue_panel)
         root.addWidget(self.mini)
+
+        # panneau file d'attente flottant (bas droite, au-dessus du mini-lecteur)
+        self.queue_panel = QueuePanel(self.centralWidget() or central)
+        self.queue_panel.play_at.connect(self._play_queued)
+        self.queue_panel.removed.connect(self._remove_queued)
+        self.queue_panel.cleared.connect(self._clear_queue)
 
         self.setCentralWidget(central)
         self.statusBar().showMessage("")
@@ -284,6 +291,28 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._layout_busy()
         self.toasts.resize_to_parent()
+        self._layout_queue_panel()
+
+    def _layout_queue_panel(self) -> None:
+        """Ancre le panneau file d'attente en bas a droite, au-dessus du mini-lecteur."""
+        central = self.centralWidget()
+        if central is None or self.queue_panel is None:
+            return
+        r = central.rect()
+        hint = self.queue_panel.sizeHint()
+        pw = max(hint.width(), 340)
+        ph = min(hint.height(), 320)
+        self.queue_panel.setGeometry(r.right() - pw - 16, r.bottom() - self.mini.height() - ph - 12, pw, ph)
+
+    def _toggle_queue_panel(self) -> None:
+        panel = self.queue_panel
+        if panel.isVisible():
+            panel.setVisible(False)
+            return
+        panel.set_queue(self.queue)
+        self._layout_queue_panel()
+        panel.setVisible(True)
+        panel.raise_()
 
     def notify(self, message: str, kind: str = "info") -> None:
         self.toasts.push(message, kind)
@@ -466,43 +495,36 @@ class MainWindow(QMainWindow):
         self.notify(tr("toast.play_failed").format(message=message), "error")
         QMessageBox.warning(self, "Flux indisponible", message)
 
+    def _sync_queue(self) -> None:
+        """Pousse l'état de self.queue vers le panneau + le compteur du mini-lecteur."""
+        self.queue_panel.set_queue(self.queue)
+        self.mini.set_queue_count(len(self.queue))
+
     def _enqueue(self, result: TorrentResult) -> None:
         self.queue.append(result)
-        self.mini.set_queue_count(len(self.queue))
+        self._sync_queue()
         self.statusBar().showMessage(f"+ file d'attente ({len(self.queue)}) : {result.title}")
         self.notify(tr("toast.queued").format(title=result.title), "info")
 
     def _play_next(self) -> None:
         if self.queue:
             self._play(self.queue.pop(0))
-        self.mini.set_queue_count(len(self.queue))
-
-    def _queue_menu_entries(self) -> list[tuple[str, int]]:
-        """(titre, index) de la file — testable sans ouvrir le menu modal."""
-        return [(item.title, i) for i, item in enumerate(self.queue)]
+        self._sync_queue()
 
     def _play_queued(self, i: int) -> None:
         if 0 <= i < len(self.queue):
             self._play(self.queue.pop(i))
-        self.mini.set_queue_count(len(self.queue))
+        self._sync_queue()
+
+    def _remove_queued(self, i: int) -> None:
+        """Retrait depuis le panneau file d'attente."""
+        if 0 <= i < len(self.queue):
+            self.queue.pop(i)
+        self._sync_queue()
 
     def _clear_queue(self) -> None:
         self.queue.clear()
-        self.mini.set_queue_count(0)
-
-    def _show_queue_menu(self) -> None:
-        menu = QMenu(self)
-        entries = self._queue_menu_entries()
-        if not entries:
-            menu.addAction(tr("queue.empty")).setEnabled(False)
-        for title, i in entries:
-            act = menu.addAction(f"▶ {title}")
-            act.triggered.connect(lambda _=False, i=i: self._play_queued(i))
-        if entries:
-            menu.addSeparator()
-            clear = menu.addAction(tr("queue.clear"))
-            clear.triggered.connect(self._clear_queue)
-        menu.exec(self.mini.queue_btn.mapToGlobal(self.mini.queue_btn.rect().bottomLeft()))
+        self._sync_queue()
 
     def _play_prev(self) -> None:
         """Bouton precedent : rejoue la lecture precedente de l'historique."""
