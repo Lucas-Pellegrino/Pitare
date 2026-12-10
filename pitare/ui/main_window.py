@@ -58,15 +58,19 @@ class _PlayWorker(QThread):
     def __init__(self, fn) -> None:
         super().__init__()
         self._fn = fn  # fn(progress_cb) -> (session, sub_path)
+        self.cancelled = False
 
     def run(self) -> None:
         try:
             session, sub_path = self._fn(progress_cb=lambda s: self.progress.emit(s))
-            self.done.emit(session, sub_path)
+            if not self.cancelled:
+                self.done.emit(session, sub_path)
         except DaemonError as exc:
-            self.failed.emit(str(exc))
+            if not self.cancelled:
+                self.failed.emit(str(exc))
         except Exception as exc:  # sous-titres : jamais bloquant
-            self.failed.emit(str(exc))
+            if not self.cancelled:
+                self.failed.emit(str(exc))
 
 
 class MainWindow(QMainWindow):
@@ -222,6 +226,7 @@ class MainWindow(QMainWindow):
         # overlay loader affiche pendant le handshake de lecture (daemon lent a bufferiser) :
         # voile sombre plein écran + carte centrée (spinner + titre + stats live)
         self._play_worker: _PlayWorker | None = None
+        self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
         self.destroyed.connect(self._stop_play_workers)  # jamais de QThread detruit en vol
         self.busy_overlay = QWidget(central)
         self.busy_overlay.setObjectName("busyOverlay")
@@ -389,21 +394,13 @@ class MainWindow(QMainWindow):
         self.search_tab.run_search(query, local=local)
 
     def _stop_play_workers(self) -> None:
-        """Termine les workers de lecture en vol (_play_worker, _auto_next_worker)."""
+        """Annule coopérativement les workers de lecture en vol (jamais terminate())."""
+        from .workers import cancel_worker
+
         for attr in ("_play_worker", "_auto_next_worker"):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)
-            if worker is None:
-                continue
-            try:
-                worker.done.disconnect()
-                worker.failed.disconnect()
-                worker.progress.disconnect()
-            except (TypeError, RuntimeError):
-                pass
-            if worker.isRunning():
-                worker.terminate()
-                worker.wait(2000)
+            cancel_worker(worker, self._graveyard)
 
     def closeEvent(self, event) -> None:
         """Arrete les workers en vol avant teardown (un QThread detruit en cours

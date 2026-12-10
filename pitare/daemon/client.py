@@ -480,11 +480,19 @@ class ElementumClient:
     def streams_progressive_multi(self, title: str, season: int, episode: int,
                                     alt_titles: list[str] | None = None,
                                     absolute: int | None = None,
-                                    progress_cb=None, streams_cb=None) -> list[TorrentResult]:
+                                    progress_cb=None, streams_cb=None,
+                                    cancel_event: "threading.Event | None" = None) -> list[TorrentResult]:
         """Lance build_episode_queries(...) en parallèle (un thread par query),
         merge au fur et à mesure via streams_cb, dedup + tri épisode au final.
-        La query SxxEyy est toujours incluse (première)."""
+        La query SxxEyy est toujours incluse (première).
+
+        cancel_event : si posé, aucun streams_cb n'est émis après annulation et
+        les threads sont rejoints sans timeout (ils ont leur propre timeout HTTP),
+        pour ne jamais émettre sur un QThread terminé côté UI."""
         from ..episode_queries import build_episode_queries
+
+        def _cancelled() -> bool:
+            return cancel_event is not None and cancel_event.is_set()
 
         queries = build_episode_queries(title, season, episode, alt_titles=alt_titles, absolute=absolute)
         if not queries:
@@ -492,29 +500,34 @@ class ElementumClient:
         lock = threading.Lock()
         seen: list = []
         errors: list[str] = []
+        answered = 0  # queries ayant répondu (même vide) : une query qui plante ne fait pas échouer les autres
 
         def _sort_current() -> list:
             return _sort_episode_streams(dedup_streams(list(seen)), int(season), int(episode), title, absolute=absolute)
 
         def _run(q: str) -> None:
+            nonlocal answered
             try:
                 res = self.search_torrents(q)
-            except DaemonError as exc:
+            except Exception as exc:  # DaemonError ou autre : cette query échoue, les autres continuent
                 with lock:
                     errors.append(str(exc))
                 return
             with lock:
+                if _cancelled():
+                    return  # ne rien émettre ni accumuler après annulation
+                answered += 1
                 seen.extend(res)
-                if streams_cb is not None:
+                if streams_cb is not None and not _cancelled():
                     streams_cb(_sort_current())
 
         threads = [threading.Thread(target=_run, args=(q,), daemon=True) for q in queries]
         for t in threads:
             t.start()
         for t in threads:
-            t.join(timeout=200.0)  # search_torrents a son propre timeout (180 s)
-        if not seen and errors:
-            raise DaemonError(errors[0])
+            t.join()  # sans timeout : search_torrents a son propre timeout (180 s)
+        if answered == 0 and errors:
+            raise DaemonError(errors[0])  # aucune query n'a répondu
         return _sort_current()
 
     def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:

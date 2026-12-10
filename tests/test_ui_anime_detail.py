@@ -122,7 +122,7 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
             return {"seasons": [{"season_number": 1, "episode_count": 12}]}
         def streams_progressive(self, *a, **k):
             return []
-        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None, progress_cb=None, streams_cb=None):
+        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None, progress_cb=None, streams_cb=None, cancel_event=None):
             calls.append({"title": title, "season": season, "episode": episode,
                           "alt_titles": alt_titles, "absolute": absolute})
             return []

@@ -13,6 +13,7 @@ de la pile de navigation.
 
 from __future__ import annotations
 
+import threading
 from typing import Callable
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
@@ -57,6 +58,7 @@ class _FetchWorker(QThread):
         super().__init__()
         self._fn = fn
         self._streaming = streaming
+        self.cancelled = False
 
     def run(self) -> None:
         try:
@@ -67,9 +69,11 @@ class _FetchWorker(QThread):
                 )
             else:
                 result = self._fn()
-            self.done.emit(result)
-        except DaemonError as exc:
-            self.failed.emit(str(exc))
+            if not self.cancelled:
+                self.done.emit(result)
+        except Exception as exc:  # toute erreur -> failed (sinon l'UI reste bloquée sur "chargement")
+            if not self.cancelled:
+                self.failed.emit(str(exc))
 
 
 class MediaDetailPage(QWidget):
@@ -83,6 +87,8 @@ class MediaDetailPage(QWidget):
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
+        self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
+        self._cancel_event = threading.Event()  # annulation coopérative des recherches multi-query
         self.client = client
         self._stack: list[tuple[str, object]] = []  # (view_name, payload mis en cache)
         self._view = "empty"
@@ -362,7 +368,7 @@ class MediaDetailPage(QWidget):
             "streams",
             lambda progress_cb=None, streams_cb=None: self.client.streams_progressive_multi(
                 title, int(season), int(episode), alt_titles=alt_titles, absolute=absolute,
-                progress_cb=progress_cb, streams_cb=streams_cb,
+                progress_cb=progress_cb, streams_cb=streams_cb, cancel_event=self._cancel_event,
             ),
             streaming=True,
         )
@@ -420,20 +426,13 @@ class MediaDetailPage(QWidget):
         worker.start()
 
     def _stop_worker(self) -> None:
-        """Termine un éventuel worker en cours (évite les fetch qui se chevauchent)."""
+        """Annule coopérativement un éventuel worker en cours (jamais terminate())."""
+        from .workers import cancel_worker
+
+        self._cancel_event.set()  # stoppe aussi les émissions des threads internes multi-query
         worker, self._worker = self._worker, None
-        if worker is None:
-            return
-        try:
-            worker.done.disconnect(self._on_fetch_done)
-            worker.failed.disconnect(self._on_fetch_failed)
-            worker.partial.disconnect(self._on_partial)
-            worker.progress.disconnect(self._on_progress)
-        except (TypeError, RuntimeError):
-            pass
-        if worker.isRunning():
-            worker.terminate()
-            worker.wait(2000)
+        cancel_worker(worker, self._graveyard)
+        self._cancel_event = threading.Event()  # nouvel event pour la prochaine recherche
 
     def _on_fetch_done(self, payload: object) -> None:
         if self._intent is None:

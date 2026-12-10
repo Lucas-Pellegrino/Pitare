@@ -163,17 +163,18 @@ class _FakeSignal:
 
 
 class _FakeWorker:
-    """Worker factice : stop() doit le terminer sans abort."""
+    """Worker factice : stop() doit l'annuler coopérativement (cancelled=True), sans abort."""
 
     def __init__(self):
         self.done = _FakeSignal()
         self.failed = _FakeSignal()
         self._running = True
+        self.cancelled = False
 
     def isRunning(self):
         return self._running
 
-    def terminate(self):
+    def wait(self, ms):
         self._running = False
 
     def wait(self, ms):
@@ -208,7 +209,7 @@ def test_ui_anime_tab_stop_ends_running_worker(app, tmp_path):
     w._genre_worker = None
     w.stop()
     assert w._worker is None
-    assert not worker.isRunning()
+    assert worker.cancelled is True  # annulation coopérative, jamais terminate()
 
 
 def test_ui_anime_tab_year_filter_debounced(app, browse_calls, tmp_path):

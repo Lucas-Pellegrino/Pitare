@@ -96,12 +96,16 @@ class _ListWorker(QThread):
     def __init__(self, fn) -> None:
         super().__init__()
         self._fn = fn
+        self.cancelled = False
 
     def run(self) -> None:
         try:
-            self.done.emit(self._fn())
-        except DaemonError as exc:
-            self.failed.emit(str(exc))
+            result = self._fn()
+            if not self.cancelled:
+                self.done.emit(result)
+        except Exception as exc:  # toute erreur -> failed (sinon l'UI reste bloquée sur "chargement")
+            if not self.cancelled:
+                self.failed.emit(str(exc))
 
 
 class CatalogueWidget(QWidget):
@@ -110,6 +114,7 @@ class CatalogueWidget(QWidget):
 
     def __init__(self, client: ElementumClient, kind: str = "movies") -> None:
         super().__init__()
+        self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
         self.client = client
         self.kind = kind if kind in LISTS_BY_KIND else "movies"
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
@@ -232,17 +237,10 @@ class CatalogueWidget(QWidget):
     def stop(self) -> None:
         """Arrete le worker en cours (appele a la fermeture de la fenetre :
         un QThread detruit en vol fait avorter le process)."""
+        from .workers import cancel_worker
+
         worker, self._worker = self._worker, None
-        if worker is None:
-            return
-        try:
-            worker.done.disconnect(self._on_list_done)
-            worker.failed.disconnect(self._on_list_failed)
-        except (TypeError, RuntimeError):
-            pass
-        if worker.isRunning():
-            worker.terminate()
-            worker.wait(2000)
+        cancel_worker(worker, self._graveyard)
 
     def reload(self) -> None:
         if self._worker is not None and self._worker.isRunning():

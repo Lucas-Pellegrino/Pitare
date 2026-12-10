@@ -700,6 +700,45 @@ def test_streams_progressive_multi_merges_parallel_queries():
     assert out[0].uri == "magnet:?a"
 
 
+def test_streams_progressive_multi_cancel_event_emits_nothing():
+    """cancel_event posé : aucun streams_cb émis après annulation, retour propre."""
+    import threading
+
+    def handler(method, url, params=None, payload=None):
+        return make_response({"streams": [{"title": "x", "seeders": 1, "size_bytes": 1, "uri": "magnet:?z"}]})
+
+    c = client_with(handler)
+    ev = threading.Event()
+    ev.set()  # déjà annulé avant le lancement
+    emitted = []
+    out = c.streams_progressive_multi("Naruto", 1, 2, streams_cb=emitted.append, cancel_event=ev)
+    assert out == []
+    assert emitted == []
+
+
+def test_streams_progressive_multi_one_query_failing_does_not_fail_others():
+    """Une query qui plante (exception non DaemonError) ne fait pas échouer les autres."""
+    def handler(method, url, params=None, payload=None):
+        q = params["query"]
+        if "S01E02" in q:
+            return make_response({"streams": [{"title": "Naruto S01E02", "seeders": 9, "size_bytes": 1, "uri": "magnet:?ok"}]})
+        raise AssertionError("route inconnue simulée")
+
+    c = client_with(handler)
+    out = c.streams_progressive_multi("Naruto", 1, 2)
+    assert [r.uri for r in out] == ["magnet:?ok"]
+
+
+def test_streams_progressive_multi_all_fail_raises():
+    """Si aucune query ne répond, DaemonError est levée."""
+    def handler(method, url, params=None, payload=None):
+        raise AssertionError("tout plante")
+
+    c = client_with(handler)
+    with pytest.raises(DaemonError):
+        c.streams_progressive_multi("Naruto", 1, 2)
+
+
 def test_streams_progressive_multi_alt_titles():
     def handler(method, url, params=None, payload=None):
         q = params["query"]

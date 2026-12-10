@@ -90,14 +90,18 @@ class _FetchWorker(QThread):
     def __init__(self, fn) -> None:
         super().__init__()
         self._fn = fn
+        self.cancelled = False
 
     def run(self) -> None:
         try:
-            self.done.emit(self._fn())
+            result = self._fn()
+            if not self.cancelled:
+                self.done.emit(result)
         except Exception as exc:  # toute erreur -> failed (sinon l'UI reste bloquee sur "Chargement...")
-            if not isinstance(exc, AniListError):
-                log.exception("fetch anime")
-            self.failed.emit(str(exc))
+            if not self.cancelled:
+                if not isinstance(exc, AniListError):
+                    log.exception("fetch anime")
+                self.failed.emit(str(exc))
 
 
 class AnimeTab(QWidget):
@@ -105,6 +109,7 @@ class AnimeTab(QWidget):
 
     def __init__(self, client: ElementumClient, cache_dir=None) -> None:
         super().__init__()
+        self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
         self.client = client
         cache_dir = Path(cache_dir) if cache_dir else default_config_dir() / "anime"
         self.resolver = TmdbResolver(client, cache_dir / "tmdb_cache.json")
@@ -289,21 +294,17 @@ class AnimeTab(QWidget):
         self.genre_filter.blockSignals(False)
 
     def stop(self) -> None:
-        """Arrete les workers en cours (appele a la fermeture de la fenetre :
-        un QThread detruit en vol fait avorter le process)."""
+        """Annule coopérativement les workers en cours (jamais terminate() :
+        un QThread détruit en vol fait avorter le process)."""
+        from .workers import cancel_worker
+
+        graveyard = getattr(self, "_graveyard", None)
+        if graveyard is None:
+            graveyard = self._graveyard = []
         for attr in ("_worker", "_genre_worker"):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)
-            if worker is None:
-                continue
-            try:
-                worker.done.disconnect()
-                worker.failed.disconnect()
-            except (TypeError, RuntimeError):
-                pass
-            if worker.isRunning():
-                worker.terminate()
-                worker.wait(2000)
+            cancel_worker(worker, graveyard)
 
     def _collect_filters(self) -> dict:
         """Filtres actifs -> args GraphQL de Page.media (voir MEDIA_FILTER_ARGS)."""
