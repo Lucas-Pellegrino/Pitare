@@ -1,6 +1,6 @@
 from unittest import mock
 
-from pitare.player import Player
+from pitare.player import Player, VlcPlayer
 
 
 def test_play_builds_mpv_args():
@@ -119,3 +119,37 @@ def test_vlc_set_speed_and_fullscreen():
         player.toggle_fullscreen()
     assert send.call_args_list[0].args[0] == "rate 0.5"
     assert send.call_args_list[1].args[0] == "fullscreen"
+
+
+def test_play_passes_slang_to_mpv():
+    """Task 2 : la langue de sous-titres configuree est passee a mpv (--slang)
+    pour selectionner automatiquement la bonne piste."""
+    with mock.patch("pitare.player.subprocess.Popen") as popen, \
+         mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"):
+        popen.return_value.poll.return_value = 0
+        player = Player("mpv")
+        player.play("http://x/v.mp4", "/tmp/sub.fr.srt", 10.0, subtitle_lang="fr")
+    args = popen.call_args[0][0]
+    assert "--slang=fr" in args
+    assert any(a.startswith("--sub-file=/tmp/sub.fr.srt") for a in args)
+
+
+def test_play_no_slang_without_lang():
+    with mock.patch("pitare.player.subprocess.Popen") as popen, \
+         mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"):
+        popen.return_value.poll.return_value = 0
+        player = Player("mpv")
+        player.play("http://x/v.mp4")
+    args = popen.call_args[0][0]
+    assert not any(a.startswith("--slang") for a in args)
+
+
+def test_vlc_play_passes_sub_language():
+    """VLC : --sub-language=<lang> pour activer le sous-titre dans la langue voulue."""
+    with mock.patch("pitare.player.subprocess.Popen") as popen, \
+         mock.patch("pitare.player.shutil.which", return_value="/usr/bin/vlc"):
+        popen.return_value.poll.return_value = 0
+        player = VlcPlayer("vlc")
+        player.play("http://x/v.mp4", "/tmp/sub.fr.srt", None, subtitle_lang="fr")
+    args = popen.call_args[0][0]
+    assert "--sub-language" in args and "fr" in args

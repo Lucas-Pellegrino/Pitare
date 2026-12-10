@@ -32,7 +32,8 @@ class Player:
         self.ipc_path = ipc_path or _default_ipc_path()
         self._process: subprocess.Popen | None = None
 
-    def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None) -> subprocess.Popen:
+    def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None,
+             subtitle_lang: str | None = None) -> subprocess.Popen:
         self.stop()
         binary = shutil.which(self.player_path) or self.player_path
         args = [
@@ -43,6 +44,9 @@ class Player:
         ]
         if subtitle_path:
             args.append(f"--sub-file={subtitle_path}")
+        if subtitle_lang:
+            # mpv selectionne automatiquement la piste de sous-titres de cette langue
+            args.append(f"--slang={subtitle_lang}")
         if start_percent:
             args.append(f"--start={start_percent:.1f}%")
         try:
@@ -154,7 +158,8 @@ class VlcPlayer:
         self.rc_port = rc_port
         self._process: subprocess.Popen | None = None
 
-    def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None) -> subprocess.Popen:
+    def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None,
+             subtitle_lang: str | None = None) -> subprocess.Popen:
         self.stop()
         binary = shutil.which(self.player_path) or self.player_path
         args = [
@@ -167,6 +172,8 @@ class VlcPlayer:
         ]
         if subtitle_path:
             args += ["--sub-file", subtitle_path]
+        if subtitle_lang:
+            args += ["--sub-language", subtitle_lang]  # VLC active la piste de cette langue
         if start_percent:
             args += ["--start-time", str(start_percent)]
         try:
