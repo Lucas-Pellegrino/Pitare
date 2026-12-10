@@ -40,6 +40,8 @@ ICONS: dict[str, tuple[bool, str]] = {
     "arrow-right": (False, '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
     "chevron-left": (False, '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>'),
     "chevron-right": (False, '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>'),
+    "chevron-down": (False, '<path d="m5.5 9.5 6.5 6.5 6.5-6.5"/>'),
+    "grid": (False, '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
     "loader": (False, '<path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/>'),
 }
 

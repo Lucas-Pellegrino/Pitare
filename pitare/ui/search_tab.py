@@ -14,6 +14,8 @@ l'UI ne doit pas geler) ; les torrents s'affichent au fur et à mesure.
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -39,6 +41,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams
 from ..i18n import tr
 from ..media import format_size
+from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.seeds", "raw.col.source"]
@@ -98,6 +101,9 @@ class SearchTab(QWidget):
         self._local_results: list[TorrentResult] = []  # entrees bibliothèque (recherche globale)
         self._workers: dict[str, _SearchWorker] = {}  # source -> worker en cours
         self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
+        self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
+        self._collapsed: dict[str, bool] = {}  # cle de section -> repliee
+        self._grid_mode: dict[str, bool] = {}  # cle de section catalogue -> grille complete (sinon carrousel)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self._loading = False
         self.page = 0
@@ -158,43 +164,44 @@ class SearchTab(QWidget):
             grid.setObjectName("cardGrid")
             grid.setViewMode(QListWidget.ViewMode.IconMode)
             grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
-            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            # carrousel par défaut : une ligne horizontale scrollable (voir _apply_grid_flow)
+            grid.setFlow(QListWidget.Flow.LeftToRight)
+            grid.setWrapping(False)
+            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             grid.setResizeMode(QListWidget.ResizeMode.Adjust)
             grid.setIconSize(CARD_SIZE)
             grid.setSpacing(16)
             grid.setWordWrap(True)
             return grid
 
-        def _make_section(title_key: str):
-            sec = QWidget()
-            v = QVBoxLayout(sec)
-            v.setContentsMargins(0, 0, 0, 0)
-            v.setSpacing(6)
-            header = QLabel("")
-            header.setObjectName("sectionTitle")
-            v.addWidget(header)
-            self.sections_layout.addWidget(sec)
-            return sec, header, v
+        def _make_section(title_key: str, key: str, allow_grid: bool = False, container=None):
+            sec = CollapsibleSection(tr(title_key), allow_grid=allow_grid)
+            (container or self.sections_layout).addWidget(sec)
+            sec.header.toggled.connect(lambda expanded, k=key: self._on_section_toggled(k, expanded))
+            if allow_grid:
+                sec.header.grid_toggled.connect(lambda g, k=key: self._on_grid_toggled(k, g))
+            return sec, sec.header.title_label, sec.body_layout
 
-        self.sec_local, self.sec_local_header, local_v = _make_section("search.section.local")
+        self.sec_local, self.sec_local_header, local_v = _make_section("search.section.local", "local", allow_grid=True)
         self.local_grid = _make_grid()
         self.local_grid.clicked.connect(self._on_open_local)  # simple clic, comme Catalogue/Anime
         self.local_grid.itemActivated.connect(self._on_open_local)  # Entrée clavier
         local_v.addWidget(self.local_grid)
 
-        self.sec_media, self.sec_media_header, media_v = _make_section("search.section.media")
+        self.sec_media, self.sec_media_header, media_v = _make_section("search.section.media", "media", allow_grid=True)
         self.grid = _make_grid()
         self.grid.clicked.connect(self._on_open_media)  # simple clic = ouvrir la fiche
         self.grid.itemActivated.connect(self._on_open_media)  # Entrée clavier
         media_v.addWidget(self.grid)
 
-        self.sec_anime, self.sec_anime_header, anime_v = _make_section("search.section.anime")
+        self.sec_anime, self.sec_anime_header, anime_v = _make_section("search.section.anime", "anime", allow_grid=True)
         self.anime_grid = _make_grid()
         self.anime_grid.clicked.connect(self._on_open_anime)
         self.anime_grid.itemActivated.connect(self._on_open_anime)  # Entrée clavier
         anime_v.addWidget(self.anime_grid)
 
-        self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents")
+        self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents", "raw")
         self.raw_warning = QLabel(tr("search.raw.warning"))
         self.raw_warning.setObjectName("subtitle")
         self.raw_warning.setWordWrap(True)
@@ -231,8 +238,9 @@ class SearchTab(QWidget):
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c in (1, 2, 3, 4):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.doubleClicked.connect(self._on_open_raw)  # double-clic = lire
-        self.table.cellActivated.connect(self._on_open_raw)  # Entrée = lire aussi
+        # NB: cellActivated couvre double-clic ET Entrée ; ne PAS connecter aussi
+        # doubleClicked (un double-clic émettrait les deux signaux -> lecture x2)
+        self.table.cellActivated.connect(self._on_open_raw)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_raw_context_menu)
         raw_v.addWidget(self.table)
@@ -269,6 +277,7 @@ class SearchTab(QWidget):
         empty_box.layout().addWidget(self.retry_btn)
         layout.addWidget(empty_box, 1)
         self.empty_box = empty_box
+        self.empty_box.setVisible(False)  # affiche seulement après une recherche sans résultat
         self.scroll.setVisible(False)
 
         # écran d'accueil affiché tant qu'aucune recherche n'a été lancée
@@ -501,6 +510,7 @@ class SearchTab(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.home_scroll = scroll
         content = QWidget()
         v = QVBoxLayout(content)
         v.setContentsMargins(24, 24, 24, 24)
@@ -530,38 +540,39 @@ class SearchTab(QWidget):
         chips_row.addStretch(1)
         v.addLayout(chips_row)
 
-        self.trend_title = QLabel(tr("home.trending"))
-        self.trend_title.setObjectName("sectionTitle")
-        self.trend_title.setVisible(False)
-        v.addWidget(self.trend_title)
+        self.sec_trends = CollapsibleSection(tr("home.trending"), allow_grid=True)
+        self.sec_trends.setVisible(False)
+        self.sec_trends.header.toggled.connect(lambda e: self._on_section_toggled("home_trends", e))
+        self.sec_trends.header.grid_toggled.connect(lambda g: self._on_grid_toggled("home_trends", g))
+        v.addWidget(self.sec_trends)
+        self.trend_title = self.sec_trends.header.title_label  # compat (titre seul, pas de compteur)
         self.trend_grid = QListWidget()
         self.trend_grid.setObjectName("cardGrid")
         self.trend_grid.setViewMode(QListWidget.ViewMode.IconMode)
         self.trend_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
+        self.trend_grid.setFlow(QListWidget.Flow.LeftToRight)  # carrousel : une ligne horizontale
+        self.trend_grid.setWrapping(False)
         self.trend_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.trend_grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.trend_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.trend_grid.setIconSize(CARD_SIZE)
-        self.trend_grid.setGridSize(QSize(210, 310))
         self.trend_grid.setSpacing(16)
         self.trend_grid.setWordWrap(True)
-        self.trend_grid.setFixedHeight(320)
-        self.trend_grid.setVisible(False)
         self.trend_grid.clicked.connect(self._on_trend_clicked)
         self.trend_grid.itemActivated.connect(self._on_trend_clicked)  # Entrée clavier
-        v.addWidget(self.trend_grid)
+        self.sec_trends.add_body(self.trend_grid)
 
-        self.resume_title = QLabel(tr("home.resume"))
-        self.resume_title.setObjectName("sectionTitle")
-        self.resume_title.setVisible(False)
-        v.addWidget(self.resume_title)
+        self.sec_resume = CollapsibleSection(tr("home.resume"))
+        self.sec_resume.setVisible(False)
+        self.sec_resume.header.toggled.connect(lambda e: self._on_section_toggled("home_resume", e))
+        v.addWidget(self.sec_resume)
+        self.resume_title = self.sec_resume.header.title_label  # compat
         self.resume_list = QListWidget()
         self.resume_list.setObjectName("resumeList")
         self.resume_list.setFixedHeight(4 * 40 + 8)
-        self.resume_list.setVisible(False)
         self.resume_list.clicked.connect(self._on_resume_clicked)
         self.resume_list.itemActivated.connect(self._on_resume_clicked)  # Entrée clavier
-        v.addWidget(self.resume_list)
+        self.sec_resume.add_body(self.resume_list)
 
         v.addStretch(1)
         scroll.setWidget(content)
@@ -597,8 +608,12 @@ class SearchTab(QWidget):
 
     def _on_trends_done(self, results: list) -> None:
         results = [r for r in results if isinstance(r, TorrentResult)]
-        self.trend_title.setVisible(bool(results))
-        self.trend_grid.setVisible(bool(results))
+        self.sec_trends.setVisible(bool(results))
+        if not results:
+            return
+        self.sec_trends.set_collapsed(self._collapsed.get("home_trends", False))
+        self.sec_trends.set_grid_mode(self._grid_mode.get("home_trends", False))
+        self._apply_grid_flow("home_trends")
         self.trend_grid.clear()
         self._home_thumb_items.clear()
         for r in results:
@@ -621,8 +636,11 @@ class SearchTab(QWidget):
             )
             if url:
                 self.loader.request(key, url, r.title)
+        self._adjust_heights()
 
     def _on_trend_clicked(self) -> None:
+        if not self._claim_open("home_trends"):
+            return
         item = self.trend_grid.currentItem()
         if item is None:
             return
@@ -636,8 +654,9 @@ class SearchTab(QWidget):
         hist = self.library.data.get("history", {})
         entries = sorted(hist.items(), key=lambda kv: kv[1].get("last_played", 0), reverse=True)
         entries = [(u, e) for u, e in entries if float(e.get("progress", 0) or 0) > 0][:4]
-        self.resume_title.setVisible(bool(entries))
-        self.resume_list.setVisible(bool(entries))
+        self.sec_resume.setVisible(bool(entries))
+        if entries:
+            self.sec_resume.set_collapsed(self._collapsed.get("home_resume", False))
         self.resume_list.clear()
         for uri, e in entries:
             pct = int(round(float(e.get("progress", 0) or 0) * 100))
@@ -646,6 +665,8 @@ class SearchTab(QWidget):
             self.resume_list.addItem(item)
 
     def _on_resume_clicked(self) -> None:
+        if not self._claim_open("home_resume"):
+            return
         item = self.resume_list.currentItem()
         if item is None:
             return
@@ -704,19 +725,20 @@ class SearchTab(QWidget):
     def _render(self) -> None:
         has = self._any_results()
         self.scroll.setVisible(has)
-        self.empty_box.setVisible(not has)
+        # l'empty state n'apparait qu'après une recherche : avant, c'est l'accueil (home)
+        self.empty_box.setVisible(not has and self._searched)
         if not has and not self._loading:
             self.empty_label.setText(tr("search.empty_results"))
         self._render_grid_section(
-            self.sec_local, self.sec_local_header, self.local_grid, self._local_results,
+            "local", self.sec_local, self.local_grid, self._local_results,
             self._local_thumb_items, "search.section.local", lambda r: tr("search.local.chip"),
         )
         self._render_grid_section(
-            self.sec_media, self.sec_media_header, self.grid, self.tmdb_results,
+            "media", self.sec_media, self.grid, self.tmdb_results,
             self._thumb_items, "search.section.media", self._media_chip,
         )
         self._render_grid_section(
-            self.sec_anime, self.sec_anime_header, self.anime_grid, self.anime_results,
+            "anime", self.sec_anime, self.anime_grid, self.anime_results,
             self._anime_thumb_items, "search.section.anime", self._anime_chip,
         )
         self._render_raw()
@@ -744,11 +766,14 @@ class SearchTab(QWidget):
             return str(r.extra.get("format") or r.extra.get("year") or "")
         return ""
 
-    def _render_grid_section(self, sec, header, grid, items, thumb_map, title_key, chip_fn) -> None:
+    def _render_grid_section(self, key, sec, grid, items, thumb_map, title_key, chip_fn) -> None:
         sec.setVisible(bool(items))
         if not items:
             return
-        header.setText(tr(title_key))  # le compteur global (count_label) suffit
+        sec.header.set_title(tr(title_key))  # le compteur global (count_label) suffit
+        sec.set_collapsed(self._collapsed.get(key, False))
+        sec.set_grid_mode(self._grid_mode.get(key, False))
+        self._apply_grid_flow(key)
         grid.clear()
         thumb_map.clear()
         for r in items:
@@ -775,6 +800,7 @@ class SearchTab(QWidget):
             self.pager_widget.setVisible(False)
             return
         self.sec_raw_header.setText(tr("search.section.torrents"))
+        self.sec_raw.set_collapsed(self._collapsed.get("raw", False))
         self._render_table()
         self.pager_widget.setVisible(True)
 
@@ -804,20 +830,74 @@ class SearchTab(QWidget):
         self.table.horizontalHeader().setSortIndicator(self._sort_col if self._sort_col >= 0 else -1,
                                                         Qt.SortOrder.DescendingOrder if self._sort_desc else Qt.SortOrder.AscendingOrder)
 
+    # --- état des sections (repli / carrousel vs grille) ----------------------
+
+    def _on_section_toggled(self, key: str, expanded: bool) -> None:
+        self._collapsed[key] = not expanded
+
+    def _on_grid_toggled(self, key: str, grid: bool) -> None:
+        self._grid_mode[key] = grid
+        self._apply_grid_flow(key)
+        self._adjust_heights()
+
+    def _apply_grid_flow(self, key: str) -> None:
+        """Carrousel (défaut) = une ligne horizontale scrollable ; grille = wrap vertical."""
+        grid = {
+            "local": self.local_grid,
+            "media": self.grid,
+            "anime": self.anime_grid,
+            "home_trends": self.trend_grid,
+        }.get(key)
+        if grid is None:
+            return
+        if self._grid_mode.get(key, False):
+            grid.setFlow(QListWidget.Flow.TopToBottom)
+            grid.setWrapping(True)
+            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        else:
+            grid.setFlow(QListWidget.Flow.LeftToRight)
+            grid.setWrapping(False)
+            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+    def _claim_open(self, key: str, delay: float = 0.5) -> bool:
+        """Debounce : un double-clic émet 2-3 signaux (clicked x2 + activated) -> 1 ouverture."""
+        now = time.monotonic()
+        if now - self._last_open.get(key, 0.0) < delay:
+            return False
+        self._last_open[key] = now
+        return True
+
     def _adjust_heights(self) -> None:
-        """Grilles/tables dans un QScrollArea : hauteur fixe calculee (cols selon largeur)."""
+        """Grilles/tables dans un QScrollArea : hauteur fixe calculee (cols selon largeur).
+
+        Carrousel = hauteur d'une seule carte ; grille complète = lignes selon largeur.
+        """
         cols = max(1, (self.scroll.viewport().width() - 8) // (CARD_SIZE.width() + 16))
-        for grid, items in (
-            (self.local_grid, self._local_results),
-            (self.grid, self.tmdb_results),
-            (self.anime_grid, self.anime_results),
+        for key, grid, items in (
+            ("local", self.local_grid, self._local_results),
+            ("media", self.grid, self.tmdb_results),
+            ("anime", self.anime_grid, self.anime_results),
         ):
             n = len(items)
-            if not n:
+            if not n or self._collapsed.get(key):
                 continue
-            rows = -(-n // cols)
-            grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
-        self.table.setFixedHeight(min(self.table.rowCount(), RAW_MAX_ROWS) * 30 + 36)
+            if self._grid_mode.get(key):
+                rows = -(-n // cols)
+                grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
+            else:
+                grid.setFixedHeight(CARD_SIZE.height() + 4 + 8)  # carrousel : une ligne
+        if not self._collapsed.get("raw"):
+            self.table.setFixedHeight(min(self.table.rowCount(), RAW_MAX_ROWS) * 30 + 36)
+        # accueil : grille des tendances
+        n_trends = self.trend_grid.count()
+        if n_trends and not self._collapsed.get("home_trends"):
+            if self._grid_mode.get("home_trends"):
+                hcols = max(1, (self.home_scroll.viewport().width() - 56) // (CARD_SIZE.width() + 16))
+                rows = -(-n_trends // hcols)
+                self.trend_grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
+            else:
+                self.trend_grid.setFixedHeight(CARD_SIZE.height() + 4 + 8)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -863,6 +943,8 @@ class SearchTab(QWidget):
             self.enqueue_requested.emit(result)
 
     def _on_open_local(self) -> None:
+        if not self._claim_open("local"):
+            return
         item = self.local_grid.currentItem()
         if item is None:
             return
@@ -874,6 +956,8 @@ class SearchTab(QWidget):
                 self.open_media.emit(result)  # œuvre sans lecture en cours : ouvrir la fiche
 
     def _on_open_media(self) -> None:
+        if not self._claim_open("media"):
+            return
         item = self.grid.currentItem()
         if item is None:
             return
@@ -882,6 +966,8 @@ class SearchTab(QWidget):
             self.open_media.emit(result)  # la page detail appartient a MainWindow
 
     def _on_open_anime(self) -> None:
+        if not self._claim_open("anime"):
+            return
         item = self.anime_grid.currentItem()
         if item is None:
             return
@@ -890,6 +976,8 @@ class SearchTab(QWidget):
             self.open_media.emit(result)
 
     def _on_open_raw(self) -> None:
+        if not self._claim_open("raw"):
+            return
         item = self.table.item(self.table.currentRow(), 0)
         result = item.data(Qt.ItemDataRole.UserRole) if item else None
         if isinstance(result, TorrentResult):

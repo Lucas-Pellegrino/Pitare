@@ -267,6 +267,19 @@ QListWidget#cardGrid::item:selected {{
     background: {t['accent_soft']};
 }}
 
+/* --- header de section repliable --- */
+QWidget#sectionHeader {{ border-radius: {r['sm']}px; }}
+QToolButton#sectionChevron, QToolButton#sectionGridBtn {{
+    border: none;
+    background: transparent;
+    border-radius: {r['sm']}px;
+    padding: 2px;
+    color: {t['muted']};
+}}
+QToolButton#sectionChevron:hover, QToolButton#sectionGridBtn:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
+QToolButton#sectionChevron:checked, QToolButton#sectionGridBtn:checked {{ background: {t['accent_soft']}; color: {t['accent_text']}; }}
+QToolButton#sectionChevron:focus, QToolButton#sectionGridBtn:focus {{ border: 2px solid {t['accent']}; }}
+
 /* --- onglets --- */
 QTabWidget::pane {{ border: none; background: transparent; }}
 QTabBar::tab {{

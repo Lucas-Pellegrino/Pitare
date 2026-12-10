@@ -596,6 +596,8 @@ class MainWindow(QMainWindow):
     def _play(self, result: TorrentResult, start_percent: float | None = None, fallbacks: list | None = None, ask_sub: bool = True) -> None:
         if not result.uri:
             return
+        if self._play_worker is not None and self._play_worker.isRunning():
+            return  # un lancement est déjà en cours (double-clic = double signal) : on ignore
         self._fallbacks = list(fallbacks or [])
         sub_lang: str | None = None
         if ask_sub and self.settings.ask_subtitle_language:
