@@ -160,6 +160,7 @@ class SearchTab(QWidget):
             grid = QListWidget()
             grid.setObjectName("cardGrid")
             grid.setViewMode(QListWidget.ViewMode.IconMode)
+            grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
             grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             grid.setResizeMode(QListWidget.ResizeMode.Adjust)
             grid.setIconSize(CARD_SIZE)

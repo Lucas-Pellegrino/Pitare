@@ -166,6 +166,7 @@ class MediaDetailPage(QWidget):
         # liste de contenu (seasons / episodes) — lignes riches, grande zone cliquable
         self.list_area = QListWidget()
         self.list_area.setObjectName("detailList")
+        self.list_area.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les lignes ne se deplacent pas
         self.list_area.setMinimumHeight(280)
         self.list_area.itemClicked.connect(self._on_item_clicked)
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)

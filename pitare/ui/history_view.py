@@ -37,6 +37,7 @@ class HistoryView(QWidget):
         self.lists: dict[str, QListWidget] = {}
         for key in _TAB_KEYS:
             lst = QListWidget()
+            lst.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les entrees ne se deplacent pas
             lst.doubleClicked.connect(self._on_play)
             self.lists[key] = lst
             self.tabs.addTab(lst, tr(f"history.tab.{key}"))

@@ -974,3 +974,30 @@ def test_stop_keeps_worker_reference_until_thread_ends(app):
     while tab._graveyard and _time.monotonic() < deadline:
         QTest.qWait(50)
     assert tab._graveyard == []  # le worker annule a bien termine son thread
+
+
+def test_all_card_grids_have_dragdrop_disabled(app, tmp_path, monkeypatch):
+    """Un clic-glisse sur une carte ne doit jamais la deplacer (NoDragDrop partout)."""
+    from PySide6.QtWidgets import QListWidget
+
+    import pitare.ui.search_tab as st
+    from pitare.ui.anime_tab import AnimeTab
+    from pitare.ui.catalogue import CatalogueWidget
+    from pitare.ui.media_detail_page import MediaDetailPage
+    from pitare.ui.search_tab import SearchTab
+
+    monkeypatch.setattr(st, "default_config_dir", lambda: tmp_path)
+    client = ElementumClient(session=FakeSession([("/api/search", {"items": []})]))
+    no_drag = QListWidget.DragDropMode.NoDragDrop
+    tab = SearchTab(client)
+    for g in (tab.local_grid, tab.grid, tab.anime_grid):
+        assert g.dragDropMode() == no_drag
+    cat = CatalogueWidget(client, "movies")
+    assert cat.grid.dragDropMode() == no_drag
+    an = AnimeTab(client, cache_dir=tmp_path / "anime")
+    assert an.grid.dragDropMode() == no_drag
+    page = MediaDetailPage(client)
+    assert page.list_area.dragDropMode() == no_drag
+    cat.stop()
+    an.stop()
+
