@@ -35,6 +35,7 @@ class Settings:
     opensubtitles_username: str = ""
     opensubtitles_password: str = ""
     extra_providers: list = field(default_factory=list)
+    disabled_providers: list = field(default_factory=list)  # ids des providers legaux decoches
 
 
 def default_config_dir() -> Path:

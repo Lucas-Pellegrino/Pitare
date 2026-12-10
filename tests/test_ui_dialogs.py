@@ -66,3 +66,49 @@ def test_settings_dialog_scrollable_with_buttons_reachable(app):
     # les boutons OK/Annuler restent dans la zone visible du dialogue (hors scroll)
     assert 0 <= btns.y() and btns.y() + btns.height() <= dlg.height()
     dlg.close()
+
+
+def test_providers_legal_row_click_toggles(app):
+    """M2 : la ligne legal est recouverte par le RowWidget -> le clic sur la
+    ligne elle-meme doit toggler la case."""
+    from pitare.config import Settings
+    from pitare.ui.providers_dialog import ProvidersDialog
+
+    dlg = ProvidersDialog(Settings())
+    item = dlg.legal_list.item(0)
+    before = item.checkState()
+    dlg.legal_list.itemClicked.emit(item)
+    assert item.checkState() != before
+    dlg.legal_list.itemClicked.emit(item)
+    assert item.checkState() == before
+    dlg.close()
+
+
+def test_providers_legal_disabled_persisted(app, tmp_path):
+    """Un provider legal decoche est persiste dans settings.disabled_providers."""
+    from pitare.config import Settings, save_settings
+    from pitare.ui.providers_dialog import ProvidersDialog
+
+    s = Settings()
+    s.disabled_providers = ["internet_archive"]
+    save_settings(s, tmp_path / "s.json")
+    dlg = ProvidersDialog(s)
+    item = dlg.legal_list.item(0)
+    assert item.data(Qt.ItemDataRole.UserRole) == "internet_archive"
+    assert item.checkState() == Qt.CheckState.Unchecked
+    dlg.close()
+
+
+def test_providers_remove_custom(app):
+    """M3 : un provider custom peut etre supprime depuis l'UI."""
+    from pitare.config import Settings
+    from pitare.ui.providers_dialog import ProvidersDialog
+
+    s = Settings()
+    s.extra_providers.append("http://x.example")
+    dlg = ProvidersDialog(s)
+    assert dlg.custom_list.count() == 1
+    dlg._remove_custom(0)
+    assert dlg.custom_list.count() == 0
+    assert s.extra_providers == []
+    dlg.close()

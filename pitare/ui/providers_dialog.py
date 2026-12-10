@@ -15,12 +15,14 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
 )
 
 from ..config import Settings
+from ..i18n import tr
 
 LEGAL_WARNING = (
     "Les sources ajoutees le sont sous votre seule responsabilite. "
@@ -57,18 +59,25 @@ class ProvidersDialog(QDialog):
         for provider in load_legal_providers():
             item = QListWidgetItem()
             item.setSizeHint(QSize(0, 56))
-            item.setCheckState(Qt.CheckState.Checked if provider.get("enabled", True) else Qt.CheckState.Unchecked)
+            pid = str(provider.get("id") or provider["name"])
+            item.setData(Qt.ItemDataRole.UserRole, pid)
+            enabled = provider.get("enabled", True) and pid not in self.settings.disabled_providers
+            item.setCheckState(Qt.CheckState.Checked if enabled else Qt.CheckState.Unchecked)
             self.legal_list.addItem(item)
             self.legal_list.setItemWidget(
                 item,
                 RowWidget(title=provider["name"], subtitle=provider["description"], meta="legal"),
             )
+        # la case est recouverte par le RowWidget : le clic sur la ligne toggle
+        self.legal_list.itemClicked.connect(self._toggle_legal)
         layout.addWidget(self.legal_list)
 
         layout.addWidget(QLabel("Providers tiers ajoutes par l'utilisateur :"))
         self.custom_list = QListWidget()
         for name in self.settings.extra_providers:
             self.custom_list.addItem(QListWidgetItem(str(name)))
+        self.custom_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.custom_list.customContextMenuRequested.connect(self._on_custom_context_menu)
         layout.addWidget(self.custom_list)
 
         burst_row = QHBoxLayout()
@@ -100,8 +109,43 @@ class ProvidersDialog(QDialog):
         layout.addLayout(add_row)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
+        buttons.accepted.connect(self._save_legal_state)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
+
+    def _toggle_legal(self, item) -> None:
+        """Clic sur une ligne legal (la case est recouverte par le RowWidget)."""
+        item.setCheckState(
+            Qt.CheckState.Unchecked if item.checkState() == Qt.CheckState.Checked else Qt.CheckState.Checked
+        )
+
+    def _save_legal_state(self) -> None:
+        """Persiste les providers legaux decoches (appliques au prochain lancement)."""
+        disabled = []
+        for i in range(self.legal_list.count()):
+            item = self.legal_list.item(i)
+            if item.checkState() != Qt.CheckState.Checked:
+                pid = item.data(Qt.ItemDataRole.UserRole)
+                if pid:
+                    disabled.append(str(pid))
+        self.settings.disabled_providers = disabled
+
+    def _on_custom_context_menu(self, pos) -> None:
+        item = self.custom_list.itemAt(pos)
+        if item is None:
+            return
+        row = self.custom_list.row(item)
+        menu = QMenu(self)
+        act = menu.addAction(tr("providers.remove"))
+        if menu.exec(self.custom_list.viewport().mapToGlobal(pos)) is act:
+            self._remove_custom(row)
+
+    def _remove_custom(self, row: int) -> None:
+        if 0 <= row < self.custom_list.count():
+            name = self.custom_list.item(row).text()
+            if name in self.settings.extra_providers:
+                self.settings.extra_providers.remove(name)
+            self.custom_list.takeItem(row)
 
     def _on_burst(self) -> None:
         from ..burst import BurstError, ensure_burst
