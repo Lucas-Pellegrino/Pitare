@@ -79,6 +79,7 @@ class MainWindow(QMainWindow):
         self.current: TorrentResult | None = None
         self.session_id: str | None = None
         self._auto_next_fired = False  # une seule relance auto par lecture
+        self._watched_marked = False  # épisode marqué vu une seule fois par lecture
         self._auto_next_worker: _PlayWorker | None = None  # reference pour eviter un thread orphelin
         self._fallbacks: list[TorrentResult] = []  # streams restants a essayer si le courant echoue
         set_language(settings.language)
@@ -613,6 +614,7 @@ class MainWindow(QMainWindow):
         self._hide_busy()
         self.current = result
         self._auto_next_fired = False
+        self._watched_marked = False
         self.mini.show_track(result.title)
         self.mini.set_playing(True)
         self.statusBar().showMessage(f"Lecture : {result.title}")
@@ -636,6 +638,14 @@ class MainWindow(QMainWindow):
         if dur > 0:
             self.mini.set_time(pos, dur)
             self.mini.set_position(pos / dur)
+            if pos / dur >= 0.98 and self.current is not None and not self._watched_marked:
+                # épisode terminé : marqué vu au niveau œuvre (une seule fois par lecture)
+                key = self._media_key_of(self.current)
+                season = self.current.extra.get("season")
+                episode = self.current.extra.get("episode")
+                if key and season is not None and episode is not None:
+                    self.library.mark_episode_watched(key, int(season), int(episode))
+                self._watched_marked = True
             if (self.settings.auto_next_episode and pos / dur >= 0.98
                     and self.current is not None and not self._auto_next_fired):
                 self._auto_next_fired = True
