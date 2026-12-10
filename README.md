@@ -1,6 +1,6 @@
 # Pitare
 
-Version 0.2.1 — UI v3 (sidebar, listes pro, catalogue filtres/tri/pagination/fiche), lecteur mpv + fallback VLC, Burst auto.
+Version 0.3.0 — recherche unifiée (TMDB + AniList + providers) à sections, onglets Films/Séries/Anime, design « Nocturne », lecteur mpv + fallback VLC.
 
 Client desktop **natif** de recherche et lecture de torrents, base sur le daemon
 [Elementum](https://github.com/elgatito/elementum) (GPL v3). Aucune web app, aucun
@@ -75,14 +75,19 @@ OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
 ## Fonctionnalites
 
-- Sidebar de navigation : **Recherche unifiée** (TMDB films/séries + AniList anime + providers de torrents lancés en parallèle ; les sections s'affichent au fur et à mesure des résultats : carte média/anime -> page detail plein ecran film -> streams / serie -> saisons -> episodes -> streams, torrent ou entrée de la bibliothèque -> lecture directe, contenu libre de droits uniquement), **Films** et **Séries** (listes TMDB officielles en grille de cartes, même page detail plein ecran), **Anime**, Telechargements, Historique
-- Page detail plein ecran : banniere backdrop, poster, metadonnees, synopsis, fil d'Ariane, Lecture / File d'attente / Favori / copier le magnet
-- Mini-lecteur persistant pilote par IPC mpv : pause, seek, volume, episode suivant
-- File d'attente, historique avec reprise (--start=%), favoris, marquer vu
-- Recherche avancee : filtre SxxEyy, type, qualite, tri
-- Selecteur d'episode pour packs/series, sous-titres auto (subliminal) + manuel
-- Mode TV (gros caracteres), theme sombre/clair, couleur d'accent et densite configurables, i18n FR/EN
-- Providers 100% legaux preinstalles, test de connexion, export JSON, ajout tiers avec avertissement
+- **Recherche unifiée** (onglet Recherche) : TMDB films/séries + AniList anime + providers de torrents lancés **en parallèle** ; les sections (« Ma bibliothèque », « Films & séries », « Anime », « Torrents ») s'affichent au fur et à mesure des résultats, les torrents arrivant provider par provider. Carte média/anime -> page detail plein ecran (film -> streams ; série -> saisons -> episodes -> streams), torrent ou entrée locale -> lecture directe. La barre de recherche globale (haut de fenêtre) lance la même recherche et inclut historique et favoris locaux.
+- **Films** et **Séries** : listes TMDB officielles en grille de cartes, filtres (qualité, genre, année, note min.) et tri, chargement à l'ouverture de l'onglet.
+- **Anime** : catalogue AniList avec filtres avancés (format, statut, genre, source, pays, tag, durée, épisodes, note min., tri) ; résolution TMDB (cache disque) pour les streams.
+- **Page detail plein ecran** : bannière backdrop, poster, métadonnées, synopsis, fil d'Ariane ; retour direct aux résultats. Streams affichés au fur et à mesure (NDJSON), triés par pertinence ; lecture / file d'attente par double-clic ou menu contextuel.
+- **Mini-lecteur** persistant (IPC mpv) : pause, seek, volume, **vitesse de lecture (0,5x–2x)**, **plein écran**, file d'attente, épisode suivant.
+- **Téléchargements** : suivi des torrents en cours (progression, vitesse, seeds, ETA).
+- **Historique** avec reprise de lecture, favoris, marquer vu.
+- **Raccourcis clavier** : Ctrl+F (focus recherche), Ctrl+L / Ctrl+D / Ctrl+H (Recherche / Anime / Téléchargements), Espace (play/pause), Échap (annuler le chargement / arrêter).
+- **Notifications toast** non modales (lecture lancée, file d'attente, erreurs, mises à jour).
+- **Overlay de chargement** avec stats live pendant le buffering (buffer %, vitesse de téléchargement, peers, seeds).
+- Recherche de type `S01E02` comprise ; selecteur d'épisode pour packs/séries ; sous-titres auto (subliminal) + choix de la langue au lancement.
+- Mode TV (gros caractères), theme sombre/clair, couleur d'accent et densité configurables, i18n FR/EN.
+- Providers 100% legaux préinstallés, activation/désactivation, test de connexion, export JSON, ajout tiers avec avertissement.
 
 ## Packaging (un seul fichier installable)
 
@@ -92,8 +97,8 @@ lancement si la machine est hors ligne (le binaire embarque sert alors de repli 
 en ligne, la mise a jour auto vers la derniere release reste active).
 
 - **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
-  `pitare_0.2.1_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
-  binaire `elementum` officiel). Installation : `sudo dpkg -i pitare_0.2.1_arm64.deb`
+  `pitare_0.3.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
+  binaire `elementum` officiel, version lue depuis `pyproject.toml`). Installation : `sudo dpkg -i pitare_0.3.0_arm64.deb`
   (`mpv`, `libgl1`, `libegl1`, `libxkbcommon0` sont tires automatiquement via les
   dependances `apt` declarees). Lancement : `pitare` ou l'entree de bureau.
   Les .deb amd64 et arm64 sont aussi construits automatiquement par la CI
@@ -111,7 +116,7 @@ Pour embarquer manuellement le daemon dans un autre paquet :
 
 ```bash
 pip install -e ".[test]"
-pytest
+python -m pytest -q --deselect tests/test_player_ipc.py   # test_player_ipc exige un vrai mpv
 ```
 
 ## Licence
@@ -128,18 +133,26 @@ Voir [`docs/screenshots/`](docs/screenshots/) — **régénérées automatiqueme
 
 | Capture | Vue |
 |---|---|
-| `01-main-window.png` | Fenetre principale (onglet Recherche, etat vide) |
-| `02-search-results.png` | Resultats de recherche (onglet Recherche) |
-| `03-search-detail.png` | Recherche : panneau droit (streams du film) |
-| `04-providers.png` | Providers (sources legales + ajout tiers) |
-| `05-settings.png` | Parametres |
-| `06-theme-light.png` | Theme clair |
-| `07-catalogue.png` | Catalogue (grille de cartes, listes TMDB) |
-| `07b-catalogue-seasons.png` | Catalogue : fiche serie -> saisons (panneau droit) |
-| `08-episode-picker.png` | Selecteur d'episode (packs/series) |
-| `09-search-panel.png` | Onglet Recherche + panneau de detail |
-| `10-mini-player.png` | Mini-lecteur (seek, pause, volume, suivant) |
-| `11-downloads.png` | Vue Telechargements |
-| `12-history.png` | Historique / reprise / favoris |
-| `13-tv-accent.png` | Mode TV + accent personnalise |
+| `01-main-window.png` | Fenêtre principale (onglet Recherche, état vide) |
+| `02-search-results.png` | Recherche unifiée : sections Films & séries + Anime (+ Torrents en dessous) |
+| `03-search-detail.png` | Fiche plein écran : streams du film |
+| `04-providers.png` | Providers (sources légales + ajout tiers) |
+| `05-settings.png` | Paramètres (contenu scrollable, boutons toujours visibles) |
+| `06-theme-light.png` | Thème clair |
+| `07-films.png` | Onglet Films (listes TMDB, filtres qualité/genre/année/note/tri) |
+| `07e-series.png` | Onglet Séries |
+| `07b-catalogue-seasons.png` | Fiche série : saisons |
+| `07d-detail-episodes.png` | Fiche série : épisodes |
+| `07c-anime.png` | Onglet Anime |
+| `08-episode-picker.png` | Sélecteur d'épisode (packs/séries) |
+| `09-search-panel.png` | Onglet Recherche (panneau de recherche) |
+| `10-mini-player.png` | Mini-lecteur (seek, pause, volume, vitesse, plein écran, file) |
+| `11-downloads.png` | Téléchargements |
+| `12-history.png` | Historique |
+| `13-tv-accent.png` | Mode TV + accent personnalisé |
 | `14-catalogue-panel.png` | Catalogue : panneau de navigation (saisons) |
+| `15-search-raw.png` | Recherche unifiée : section Torrents (table triable/paginée) |
+| `16-busy-overlay.png` | Overlay de chargement (spinner + stats live) |
+| `17-toasts.png` | Notifications toast |
+| `18-anime-advanced.png` | Onglet Anime, filtres avancés ouverts |
+| `19-card-hover.png` | Survol d'une carte |
