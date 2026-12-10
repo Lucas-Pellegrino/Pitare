@@ -1,4 +1,6 @@
-from pitare.library import Library
+import json
+
+from pitare.library import Library, make_media_key
 
 
 def test_record_and_progress(tmp_path):
@@ -48,3 +50,76 @@ def test_record_play_extra_duration_persisted(tmp_path):
     lib2 = Library(tmp_path / "library.json")
     assert lib2.history()[0]["duration"] == 120.0
     assert lib2.get_progress("u") == 0.5
+
+
+def test_make_media_key():
+    assert make_media_key("movie", 550, 0) == "tmdb:movie:550"
+    assert make_media_key("tv", 1399, 0) == "tmdb:tv:1399"
+    assert make_media_key("episode", 1399, 0) == "tmdb:tv:1399"
+    assert make_media_key("anime", 0, 21) == "anilist:21"
+    assert make_media_key("torrent", 0, 0) is None
+
+
+def test_load_v1_migrates_to_v2(tmp_path):
+    p = tmp_path / "library.json"
+    p.write_text(json.dumps({
+        "history": {"magnet:x": {"title": "Old", "progress": 0.5, "updated": 1}},
+        "favorites": [{"uri": "magnet:x", "title": "Old", "added": 1}],
+        "watched": ["magnet:x"],
+    }), encoding="utf-8")
+    lib = Library(p)
+    assert lib.data["version"] == 2
+    assert "works" in lib.data
+    assert lib.data["history"]["magnet:x"]["title"] == "Old"
+    assert lib.is_favorite("magnet:x")  # favori legacy toujours lisible
+
+
+def test_work_favorite_tracking_roundtrip(tmp_path):
+    path = tmp_path / "library.json"
+    lib = Library(path)
+    lib.set_favorite("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
+    lib.set_tracking("tmdb:tv:1399", True)
+    assert lib.is_favorite_key("tmdb:tv:1399")
+    assert lib.is_tracking("tmdb:tv:1399")
+    lib2 = Library(path)
+    w = lib2.work("tmdb:tv:1399")
+    assert w["favorite"] is True and w["tracking"] is True
+    assert w["title"] == "GoT" and w["kind"] == "tv" and w["tmdb_id"] == 1399
+    lib2.set_favorite("tmdb:tv:1399", False)
+    assert not lib2.is_favorite_key("tmdb:tv:1399")
+
+
+def test_episode_watched_marks(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.mark_episode_watched("tmdb:tv:1399", 1, 3)
+    lib.mark_episode_watched("tmdb:tv:1399", 1, 3)  # idempotent
+    assert lib.is_episode_watched("tmdb:tv:1399", 1, 3)
+    assert lib.work("tmdb:tv:1399")["watched_episodes"] == ["S01E03"]
+    lib.mark_episode_unwatched("tmdb:tv:1399", 1, 3)
+    assert not lib.is_episode_watched("tmdb:tv:1399", 1, 3)
+    assert lib.work("tmdb:tv:1399")["watched_episodes"] == []
+
+
+def test_record_play_updates_work(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:e1", "GoT S01E03", 0.42, extra={
+        "media_key": "tmdb:tv:1399", "season": 1, "episode": 3, "duration": 3600.0})
+    w = lib.work("tmdb:tv:1399")
+    assert w["last_uri"] == "magnet:e1"
+    assert w["last_progress"] == 0.42
+    assert w["last_season"] == 1 and w["last_episode"] == 3
+    assert w["last_title"] == "GoT S01E03"
+
+
+def test_next_unwatched_episode(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.data["works"]["tmdb:tv:1"] = {"watched_episodes": ["S01E01", "S01E02"]}
+    seasons = [{"season_number": 0, "episode_count": 3},  # specials ignores
+               {"season_number": 1, "episode_count": 4},
+               {"season_number": 2, "episode_count": 2}]
+    assert lib.next_unwatched_episode("tmdb:tv:1", seasons) == (1, 3)
+    lib.mark_episode_watched("tmdb:tv:1", 1, 3)
+    lib.mark_episode_watched("tmdb:tv:1", 1, 4)
+    lib.mark_episode_watched("tmdb:tv:1", 2, 1)
+    lib.mark_episode_watched("tmdb:tv:1", 2, 2)
+    assert lib.next_unwatched_episode("tmdb:tv:1", seasons) is None
