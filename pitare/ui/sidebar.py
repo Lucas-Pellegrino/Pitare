@@ -65,6 +65,9 @@ class NavSidebar(QWidget):
         self.list.setObjectName("sidebar")
         self.list.setIconSize(QSize(18, 18))
         self.list.setSpacing(2)
+        # jamais de barre de scroll dans la sidebar : 6 entrées tiennent dans la hauteur
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._nav_items = []
         for key, icon_name in NAV:
             item = QListWidgetItem(tr(key))

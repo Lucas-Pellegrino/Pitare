@@ -31,7 +31,11 @@ RESULTS = [
 class FakeClient:
     base_url = "http://127.0.0.1:65220"
 
+    def __init__(self):
+        self.calls = 0
+
     def list(self, kind, list_name, genre=None, page=1):
+        self.calls += 1
         return RESULTS
 
 
@@ -47,6 +51,7 @@ def _wait_loaded(w, timeout=5.0):
 def catalogue(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     w = CatalogueWidget(FakeClient())
+    w.ensure_loaded()  # chargement lazy à l'ouverture de l'onglet
     w.show()
     _wait_loaded(w)
     yield w
@@ -60,6 +65,25 @@ def _titles(w):
 
 def test_no_filter_returns_all(app, catalogue):
     assert sorted(_titles(catalogue)) == ["Alpha", "Beta", "Gamma"]
+
+
+def test_lazy_loading_no_request_until_tab_opened(app, tmp_path, monkeypatch):
+    """Aucun chargement à la création du widget : la requête part à l'ouverture
+    de l'onglet (ensure_loaded), une seule fois."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    client = FakeClient()
+    w = CatalogueWidget(client)
+    assert w._worker is None and not w._loaded and client.calls == 0  # rien au démarrage
+    w.ensure_loaded()
+    _wait_loaded(w)
+    QTest.qWait(50)
+    assert w._loaded and client.calls == 1 and len(w.all_results) == 3
+    w.ensure_loaded()  # onglet rouvert : déjà chargé, pas de nouvelle requête
+    QTest.qWait(50)
+    assert client.calls == 1
+    w.stop()
+    w.close()
+    w.deleteLater()
 
 
 def test_genre_filter(app, catalogue):

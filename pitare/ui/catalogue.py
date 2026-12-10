@@ -118,6 +118,7 @@ class CatalogueWidget(QWidget):
         self.all_results: list[TorrentResult] = []
         self.page = 0
         self._worker: _ListWorker | None = None
+        self._loaded = False  # chargement lazy : au premier affichage de l'onglet
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
 
@@ -217,7 +218,13 @@ class CatalogueWidget(QWidget):
         pager.addStretch(1)
         llayout.addLayout(pager)
         self.stack.addWidget(left)
+        # pas de reload() ici : le chargement est lazy (ensure_loaded à l'ouverture de l'onglet)
 
+    def ensure_loaded(self) -> None:
+        """Charge la liste courante une seule fois, à l'ouverture de l'onglet.
+        En cas d'échec, _loaded reste False : la prochaine ouverture retente."""
+        if self._loaded:
+            return
         self.reload()
 
     def stop(self) -> None:
@@ -257,6 +264,7 @@ class CatalogueWidget(QWidget):
 
     def _on_list_done(self, results: list) -> None:
         self._release_worker()
+        self._loaded = True
         self.list_filter.setEnabled(True)
         self.all_results = results
         self._render_page()

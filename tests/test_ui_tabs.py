@@ -399,6 +399,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
 
     client = ElementumClient(session=FakeSession(routes))
     tab = CatalogueWidget(client)
+    tab.ensure_loaded()  # chargement lazy à l'ouverture de l'onglet
     assert wait_catalogue(tab)  # chargement asynchrone
     assert len(tab.all_results) == 1
     assert tab.grid.count() == 1
@@ -412,6 +413,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
         {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011},
     ]}))
     tab_series = CatalogueWidget(client, "shows")
+    tab_series.ensure_loaded()
     assert wait_catalogue(tab_series)
     assert tab_series.grid.count() == 1
     tab_series.grid.setCurrentRow(0)

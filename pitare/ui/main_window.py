@@ -338,6 +338,10 @@ class MainWindow(QMainWindow):
         titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.history")]
         if 0 <= row < len(titles):
             self.page_title.setText(titles[row])
+        if row == 1:
+            self.films.ensure_loaded()  # chargement lazy à l'ouverture de l'onglet
+        elif row == 2:
+            self.series.ensure_loaded()
         if row == 4:
             self.downloads.start()
         else:
