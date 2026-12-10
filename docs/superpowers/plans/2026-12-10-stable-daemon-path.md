@@ -10,16 +10,16 @@
 
 ## Contexte (vérifié)
 
-- `pitare/app.py:22-37` : `_bundled_daemon()` → `bundled_resource("elementum.exe")` = `sys._MEIPASS/elementum.exe` (chemin temporaire unique par lancement en onefile) ; branche frozen pose `settings.daemon_path = bundled`.
+- `pitare/app.py:33-38` : branche frozen pose `settings.daemon_path = bundled` où `bundled = _bundled_daemon()` → `bundled_resource("elementum.exe")` = `sys._MEIPASS/elementum.exe` (chemin temporaire unique par lancement, `resources.py:16-18`).
 - `pitare/resources.py` : `bundled_resource(name)`.
 - `pitare/daemon/manager.py` : lance `shutil.which(self.daemon_path) or self.daemon_path` — inchangé.
-- Pattern de destination stable déjà utilisé pour mpv : `default_config_dir()/"bin"` (`app.py:46`, `ensure_portable_mpv`).
-- Tests existants : `tests/test_app.py`? (vérifier) — chercher les tests couvrant `ensure_daemon_binary`.
+- Pattern de destination stable déjà utilisé : `default_config_dir()/"bin"` pour l'updater (`app.py:46`) et le mpv portable (`app.py:88`, `ensure_portable_mpv`).
+- `tests/test_app.py` n'existe pas — à créer. Aucun test existant ne couvre `ensure_daemon_binary`.
 
 ## File structure
 
 - Modify: `pitare/app.py` — nouvelle fonction `extract_bundled_daemon()` + appel dans la branche frozen.
-- Create/Modify: tests (voir Task 2).
+- Create: `tests/test_app.py`.
 
 ---
 
@@ -41,14 +41,21 @@ def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
     """
     import hashlib
 
+    def _sha256(path: Path) -> str:
+        h = hashlib.sha256()
+        with path.open("rb") as fh:  # hash par chunks : l'exe fait plusieurs dizaines de Mo
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
     src = Path(bundled)
     dest_dir = Path(install_dir)
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / src.name
-    src_hash = hashlib.sha256(src.read_bytes()).hexdigest()
+    src_hash = _sha256(src)
     if dest.exists():
         try:
-            if hashlib.sha256(dest.read_bytes()).hexdigest() == src_hash:
+            if _sha256(dest) == src_hash:
                 return str(dest)  # identique : on garde la copie (chemin stable)
         except OSError:
             pass
@@ -58,7 +65,7 @@ def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
     return str(dest)
 ```
 
-- [ ] **Step 2:** Dans `ensure_daemon_binary()`, remplacer la branche frozen :
+- [ ] **Step 2:** Dans `ensure_daemon_binary()`, remplacer la branche frozen (avec repli sur l'ancien comportement si la copie échoue — %APPDATA% non écrivable, exe locké par un daemon encore en cours, antivirus) :
 
 ```python
     if bundled and getattr(sys, "frozen", False):
@@ -66,7 +73,11 @@ def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
         # (seule source avec l'API /api). On l'extrait vers un chemin stable
         # (sinon le pare-feu Windows redemande une autorisation à chaque
         # lancement, le _MEIPASS de PyInstaller changeant à chaque fois).
-        settings.daemon_path = extract_bundled_daemon(bundled, default_config_dir() / "bin")
+        try:
+            settings.daemon_path = extract_bundled_daemon(bundled, default_config_dir() / "bin")
+        except OSError as exc:
+            log.warning("extraction du daemon vers un chemin stable echouee, repli sur %r: %s", bundled, exc)
+            settings.daemon_path = bundled
         return
 ```
 
@@ -75,7 +86,7 @@ def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
 ### Task 2: Tests
 
 **Files:**
-- Modify: `tests/test_app.py` (existe ? sinon créer)
+- Create: `tests/test_app.py` (fichier CRLF, fixture offscreen comme les autres tests UI)
 
 - [ ] **Step 1:** Tests :
 
@@ -115,8 +126,8 @@ def test_ensure_daemon_binary_frozen_uses_stable_path(tmp_path, monkeypatch):
     assert "_MEI" not in s.daemon_path
 ```
 
-- [ ] **Step 2:** `QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 -m pytest tests/test_app.py -q 2>&1 | tr '\r' '\n' | grep -a "passed\|failed\|FAILED"`.
-- [ ] **Step 3:** Suite complète : `py -3.12 -m pytest -q --deselect tests/test_player_ipc.py 2>&1 | tr '\r' '\n' | tail -2`.
+- [ ] **Step 2:** `QT_QPA_PLATFORM=offscreen QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 -m pytest tests/test_app.py -q 2>&1 | tr '\r' '\n' | grep -a "passed\|failed\|FAILED"`.
+- [ ] **Step 3:** Suite complète : `QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 -m pytest -q --deselect tests/test_player_ipc.py 2>&1 | tr '\r' '\n' | tail -2`.
 - [ ] **Step 4:** Commit `git commit -m "test: extraction du daemon vers un chemin stable"`
 
 ---
@@ -124,7 +135,7 @@ def test_ensure_daemon_binary_frozen_uses_stable_path(tmp_path, monkeypatch):
 ## Self-Review
 
 - **Couverture:** popup pare-feu évitée ✔ (chemin stable), mise à jour du binaire gérée ✔ (hash), mode source inchangé ✔, tests ✔.
-- **Risque:** si `%APPDATA%` est en lecture seule, `mkdir`/`copyfile` lèvent → attraper ? Non : dans ce cas le daemon ne peut de toute façon pas écrire son work_dir ; laisser l'exception remonter est acceptable, mais on retombe sur l'ancien comportement si on wrappe en try/except avec repli sur `bundled`. Ajouter ce repli dans Step 2 (try/except OSError → `settings.daemon_path = bundled`).
+- **Risque:** si `%APPDATA%` est en lecture seule ou si `elementum.exe` est locké (daemon encore en cours depuis le chemin stable lors d'une mise à jour, antivirus), la copie lève `OSError` → repli sur `bundled` (ancien comportement) via le `try/except OSError` intégré au code de Task 1 Step 2.
 
 ## Execution Handoff
 
