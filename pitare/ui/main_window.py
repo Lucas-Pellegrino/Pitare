@@ -165,6 +165,9 @@ class MainWindow(QMainWindow):
 
         # page detail plein ecran unique, partagee par Recherche et Catalogue
         self.detail_page = MediaDetailPage(client)
+        self.detail_page.library = self.library
+        self.detail_page.favorite_toggled.connect(self._toggle_favorite)
+        self.detail_page.tracking_toggled.connect(self._toggle_tracking)
         self.detail_page.back_requested.connect(self._on_detail_back)
         # a partir d'une fiche, on essaie les streams suivants si le courant echoue
         self.detail_page.play_requested.connect(
@@ -496,6 +499,18 @@ class MainWindow(QMainWindow):
             self.library.remove_favorite(result.uri)
         else:
             self.library.add_favorite(result.uri, result.title)
+
+    def _toggle_tracking(self, result: TorrentResult) -> None:
+        key = self._media_key_of(result)
+        if not key:
+            return
+        on = not self.library.is_tracking(key)
+        self.library.set_tracking(key, on, title=result.extra.get("show_title") or result.title,
+                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
+                                  anilist_id=result.extra.get("anilist_id") or 0)
+        view = getattr(self, "library_view", None)
+        if view is not None:
+            view.refresh()
 
     def _play(self, result: TorrentResult, start_percent: float | None = None, fallbacks: list | None = None, ask_sub: bool = True) -> None:
         if not result.uri:

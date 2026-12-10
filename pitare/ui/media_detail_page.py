@@ -78,6 +78,8 @@ class MediaDetailPage(QWidget):
     back_requested = Signal()  # retour a la liste des resultats (pile interne a un seul niveau)
     play_requested = Signal(object)  # emet un TorrentResult (stream choisi)
     enqueue_requested = Signal(object)  # meme stream, mais pour la file d'attente
+    favorite_toggled = Signal(object)  # TorrentResult courant -> bascule favori dans la bibliothèque
+    tracking_toggled = Signal(object)  # TorrentResult courant -> bascule suivi dans la bibliothèque
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -89,6 +91,7 @@ class MediaDetailPage(QWidget):
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self.streams: list[TorrentResult] = []
         self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
+        self.library = None  # Library renseignée par MainWindow (boutons favori/suivi)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
         self.destroyed.connect(self.loader.stop)  # stoppe les fetchs de vignettes en vol au teardown
@@ -107,6 +110,18 @@ class MediaDetailPage(QWidget):
         self.back_btn.setObjectName("secondary")
         self.back_btn.clicked.connect(self.back)
         header.addWidget(self.back_btn)
+        self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens("dark")["text"]), "")
+        self.fav_btn.setObjectName("secondary")
+        self.fav_btn.setCheckable(True)
+        self.fav_btn.setToolTip(tr("detail.favorite"))
+        self.fav_btn.toggled.connect(lambda _on: self._emit_library_signal(self.favorite_toggled))
+        header.addWidget(self.fav_btn)
+        self.track_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens("dark")["text"]), "")
+        self.track_btn.setObjectName("secondary")
+        self.track_btn.setCheckable(True)
+        self.track_btn.setToolTip(tr("detail.tracking"))
+        self.track_btn.toggled.connect(lambda _on: self._emit_library_signal(self.tracking_toggled))
+        header.addWidget(self.track_btn)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
         header.addWidget(self.breadcrumb, 1)
@@ -246,6 +261,7 @@ class MediaDetailPage(QWidget):
         self.current_episode = None
         self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
         self._set_view("media")
+        self._update_library_buttons(result)
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
@@ -443,6 +459,37 @@ class MediaDetailPage(QWidget):
             self.banner.setPixmap(rounded_pixmap(pix, w, BANNER_HEIGHT, 16))
 
     # --- rendu ---------------------------------------------------------------
+
+    def _emit_library_signal(self, signal) -> None:
+        """Émet le TorrentResult courant de la fiche vers MainWindow."""
+        for name, payload in reversed(self._stack):
+            if name == "media" and isinstance(payload, TorrentResult):
+                signal.emit(payload)
+                return
+
+    def _update_library_buttons(self, result: TorrentResult) -> None:
+        """Reflecte l'état favori/suivi de l'œuvre dans les boutons du header."""
+        lib = self.library
+        extra = result.extra if isinstance(result.extra, dict) else {}
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        anilist_id = int(extra.get("anilist_id") or 0)
+        kind = result.media_type if result.media_type in ("movie", "tv", "episode", "anime") else "movie"
+        from ..library import make_media_key
+        key = make_media_key(kind, tmdb_id, anilist_id)
+        if lib is None or not key:
+            self.fav_btn.setEnabled(False)
+            self.track_btn.setEnabled(False)
+            self.fav_btn.setChecked(False)
+            self.track_btn.setChecked(False)
+            return
+        self.fav_btn.setEnabled(True)
+        self.track_btn.setEnabled(True)
+        self.fav_btn.blockSignals(True)
+        self.track_btn.blockSignals(True)
+        self.fav_btn.setChecked(lib.is_favorite_key(key))
+        self.track_btn.setChecked(lib.is_tracking(key))
+        self.fav_btn.blockSignals(False)
+        self.track_btn.blockSignals(False)
 
     def _tmdb_id(self) -> int:
         for name, payload in self._stack:
