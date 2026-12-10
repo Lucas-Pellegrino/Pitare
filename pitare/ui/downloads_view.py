@@ -71,10 +71,10 @@ class DownloadsView(QWidget):
         self.pause_btn = QPushButton(tr("downloads.pause"))
         self.resume_btn = QPushButton(tr("downloads.resume"))
         self.delete_btn = QPushButton(tr("downloads.delete"))
-        self.delete_btn.setObjectName("danger")
         for b in (self.pause_btn, self.resume_btn, self.delete_btn):
             b.setObjectName("secondary")
             btn_row.addWidget(b)
+        self.delete_btn.setObjectName("danger")  # après la boucle, sinon écrasé
         btn_row.addStretch(1)
         layout.addLayout(btn_row)
         self.pause_btn.clicked.connect(lambda: self._action("pause"))

@@ -142,6 +142,11 @@ class AnimeTab(QWidget):
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
+        self.retry_btn = QPushButton(tr("panel.retry"))
+        self.retry_btn.setObjectName("secondary")
+        self.retry_btn.setVisible(False)
+        self.retry_btn.clicked.connect(self.reload)
+        bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
 
         # --- ligne de filtres (tous les filtres de Page.media, cote AniList) ---
@@ -381,6 +386,7 @@ class AnimeTab(QWidget):
         self._release_worker()
         self.entries = []
         self.count_label.setText(tr("anime.error").format(exc=message))
+        self.retry_btn.setVisible(True)  # proposer de reessayer
         self._render_page()
 
     def _render_page(self) -> None:

@@ -1,4 +1,4 @@
-# Handoff — reprise du projet Pitare en CLI local (machine Windows)
+# Handoff â reprise du projet Pitare en CLI local (machine Windows)
 
 > Prompt a copier dans Vibe CLI sur la machine cible. Voir aussi `AGENTS.md`
 > (regles de travail) et `README.md` a la racine.
@@ -44,7 +44,7 @@ dezipper, lancer `pitare.exe`.
 buildé depuis master (seule version avec l'API `/api`). En dev, recuperer ce
 binaire via l'artefact CI du dernier run :
 `gh run list --workflow build-packages` puis `gh run download <id> -n elementum-windows-x64`,
-copier `elementum.exe` dans `%APPDATA%\pitare\bin\`. Plus de mise � jour automatique du daemon : les binaires officiels publi�s (v0.1.x) n'ont pas l'API `/api`.
+copier `elementum.exe` dans `%APPDATA%\pitare\bin\`. Plus de mise à jour automatique du daemon : les binaires officiels publiés (v0.1.x) n'ont pas l'API `/api`.
 
 ## 4. Etat actuel (v0.2.0)
 
@@ -67,7 +67,7 @@ chemin de telechargement...). Tu peux maintenant lire ce log directement.
   jamais heignee dans le repo.
 - Licence GPL v3. Pas de web app / Electron / navigateur.
 - Releases GitHub : **zip Windows uniquement** pour l'instant (les .deb sont
-  buildes en CI mais exclus des releases — voir `.github/workflows/build-packages.yml`).
+  buildes en CI mais exclus des releases â voir `.github/workflows/build-packages.yml`).
 - Ne jamais committer de secrets. La cle SSH reste sur la machine locale.
 
 ## 6. Workflow git

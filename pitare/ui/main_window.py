@@ -295,8 +295,9 @@ class MainWindow(QMainWindow):
     def _on_space(self) -> None:
         """Espace : play/pause quand le mini-lecteur est visible (hors saisie texte)."""
         focus = QApplication.focusWidget()
-        if isinstance(focus, (QLineEdit, QComboBox, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox)):
-            return
+        from PySide6.QtWidgets import QAbstractButton
+        if isinstance(focus, (QLineEdit, QComboBox, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QAbstractButton)):
+            return  # Espace sur un bouton = clic du bouton, pas play/pause
         if self.mini.isVisible():
             self._toggle_pause()
 
@@ -888,6 +889,7 @@ class MainWindow(QMainWindow):
             stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
         )
         self.sidebar.set_theme(self.settings.theme)
+        self.detail_page.set_theme(self.settings.theme)
         self.sidebar.retranslate(tr)
         self.mini.set_theme(self.settings.theme)
         self.toasts.set_theme(self.settings.theme)

@@ -92,7 +92,7 @@ class MediaDetailPage(QWidget):
         self.client = client
         self._stack: list[tuple[str, object]] = []  # (view_name, payload mis en cache)
         self._view = "empty"
-        self._list_state = "idle"  # idle | loading | ready | error — indépendant de la vue (header visible pendant le chargement)
+        self._list_state = "idle"  # idle | loading | ready | error â indépendant de la vue (header visible pendant le chargement)
         self._worker: _FetchWorker | None = None
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self.streams: list[TorrentResult] = []
@@ -110,19 +110,20 @@ class MediaDetailPage(QWidget):
 
         from . import icons as ui_icons
         from .tokens import tokens as _tokens
+        self._theme = "dark"
 
         header = QHBoxLayout()
-        self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens("dark")["text"]), " " + tr("detail.back"))
+        self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens(self._theme)["text"]), " " + tr("detail.back"))
         self.back_btn.setObjectName("secondary")
         self.back_btn.clicked.connect(self.back)
         header.addWidget(self.back_btn)
-        self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens("dark")["text"]), "")
+        self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens(self._theme)["text"]), "")
         self.fav_btn.setObjectName("secondary")
         self.fav_btn.setCheckable(True)
         self.fav_btn.setToolTip(tr("detail.favorite"))
         self.fav_btn.toggled.connect(lambda _on: self._emit_library_signal(self.favorite_toggled))
         header.addWidget(self.fav_btn)
-        self.track_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens("dark")["text"]), "")
+        self.track_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens(self._theme)["text"]), "")
         self.track_btn.setObjectName("secondary")
         self.track_btn.setCheckable(True)
         self.track_btn.setToolTip(tr("detail.tracking"))
@@ -184,7 +185,7 @@ class MediaDetailPage(QWidget):
         info_row.addLayout(right, 1)
         self.content_layout.addLayout(info_row)
 
-        # liste de contenu (seasons / episodes) — lignes riches, grande zone cliquable
+        # liste de contenu (seasons / episodes) â lignes riches, grande zone cliquable
         self.list_area = QListWidget()
         self.list_area.setObjectName("detailList")
         self.list_area.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les lignes ne se deplacent pas
@@ -217,7 +218,7 @@ class MediaDetailPage(QWidget):
         self.streams_table.setVisible(False)
         self.content_layout.addWidget(self.streams_table, 1)
 
-        # etats loading / error — progressbar indeterminee dans la zone liste
+        # etats loading / error â progressbar indeterminee dans la zone liste
         self.loading_label = QLabel(tr("panel.loading"))
         self.loading_label.setObjectName("subtitle")
         self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -240,6 +241,10 @@ class MediaDetailPage(QWidget):
         self.retry_btn.setObjectName("secondary")
         self.retry_btn.clicked.connect(self._retry)
         self.content_layout.addWidget(self.retry_btn)
+        self.no_streams_label = QLabel(tr("detail.no_streams"))
+        self.no_streams_label.setObjectName("emptyHint")
+        self.no_streams_label.setWordWrap(True)
+        self.content_layout.addWidget(self.no_streams_label)
         # PAS de stretch final ici : il absorberait la hauteur et la table/liste
         # resteraient tassées en bas (2 lignes visibles). Les widgets liste/table
         # ont stretch 1 et une hauteur minimale.
@@ -361,7 +366,7 @@ class MediaDetailPage(QWidget):
 
     def open_episode(self, season: int, episode: int) -> None:
         """Épisode -> streams via recherches multiples en parallèle (SxxEyy d'abord,
-        puis variantes, numéro absolu, titres alternatifs — voir episode_queries)."""
+        puis variantes, numéro absolu, titres alternatifs â voir episode_queries)."""
         self.current_episode = (int(season), int(episode))
         title = self.current_title()
         alt_titles, absolute = self._episode_search_params(int(season), int(episode))
@@ -373,6 +378,17 @@ class MediaDetailPage(QWidget):
             ),
             streaming=True,
         )
+
+    def set_theme(self, theme: str) -> None:
+        """Recrée les icônes du header avec la couleur du thème courant."""
+        from . import icons as ui_icons
+        from .tokens import tokens as _tokens
+
+        self._theme = theme
+        color = _tokens(theme)["text"]
+        self.back_btn.setIcon(ui_icons.icon("arrow-left", 16, color))
+        self.fav_btn.setIcon(ui_icons.icon("heart", 16, color))
+        self.track_btn.setIcon(ui_icons.icon("bookmark", 16, color))
 
     def current_title(self) -> str:
         """Titre de la fiche média courante (racine de la pile de navigation)."""
@@ -492,7 +508,7 @@ class MediaDetailPage(QWidget):
                 return
 
     def _update_library_buttons(self, result: TorrentResult) -> None:
-        """Reflecte l'état favori/suivi de l'œuvre dans les boutons du header."""
+        """Reflecte l'état favori/suivi de l'Åuvre dans les boutons du header."""
         lib = self.library
         extra = result.extra if isinstance(result.extra, dict) else {}
         tmdb_id = int(extra.get("tmdb_id") or 0)
@@ -593,6 +609,9 @@ class MediaDetailPage(QWidget):
         self.list_area.setVisible(self._view in ("seasons", "episodes") and self._list_state != "loading")
         # pendant le chargement NDJSON, la table apparait des qu'un 1er resultat partiel arrive
         self.streams_table.setVisible(self._view == "streams" and (self._list_state != "loading" or bool(self.streams)))
+        self.no_streams_label.setVisible(
+            self._view == "streams" and self._list_state == "ready" and not self.streams
+        )
         self.loading_label.setVisible(has_content and self._list_state == "loading")
         self.list_progress.setVisible(has_content and self._list_state == "loading")
         self.error_label.setVisible(has_content and self._list_state == "error")

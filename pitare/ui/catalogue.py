@@ -183,6 +183,11 @@ class CatalogueWidget(QWidget):
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
+        self.retry_btn = QPushButton(tr("panel.retry"))
+        self.retry_btn.setObjectName("secondary")
+        self.retry_btn.setVisible(False)
+        self.retry_btn.clicked.connect(self.reload)
+        bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
 
         self.stack = QStackedWidget()
@@ -277,6 +282,8 @@ class CatalogueWidget(QWidget):
         self.list_filter.setEnabled(True)
         self.all_results = []
         self.count_label.setText(tr("catalog.error").format(exc=message))
+        self.retry_btn.setVisible(True)
+        self.retry_btn.setVisible(False)
         self._render_page()
 
     def _filtered(self) -> list[TorrentResult]:
@@ -285,8 +292,12 @@ class CatalogueWidget(QWidget):
         year = self.year_filter.text().strip()
         rating_min = self.rating_filter.currentData()
         items = []
+        _q_all = tr("filter.quality.all")
+        _q = quality.lower()
         for r in self.all_results:
-            if quality != tr("filter.quality.all") and quality.lower() not in (r.quality or "").lower():
+            _rq = (r.quality or "").lower()
+            _match = _q in _rq or (_q == "4k" and ("2160" in _rq or "4k" in _rq)) or (_q == "2160p" and "4k" in _rq)
+            if quality != _q_all and not _match:
                 continue
             if genre_id is not None and genre_id not in _genre_ids(r):
                 continue

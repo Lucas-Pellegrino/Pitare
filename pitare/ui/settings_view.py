@@ -159,7 +159,7 @@ class SettingsView(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, pid)
             enabled = provider.get("enabled", True) and pid not in settings.disabled_providers
             item.setCheckState(Qt.CheckState.Checked if enabled else Qt.CheckState.Unchecked)
-            item.setFlags((item.flags() | Qt.ItemFlag.ItemIsEnabled) & ~Qt.ItemFlag.ItemIsUserCheckable)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)  # case cliquable (toggle via itemChanged)
             self.legal_list.addItem(item)
         self.legal_list.itemChanged.connect(self._on_legal_changed)
         form.addRow(self.legal_list)

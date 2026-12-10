@@ -102,12 +102,12 @@ class LibraryView(QWidget):
         grid.setViewMode(QListWidget.ViewMode.IconMode)
         grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
         grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        # pas de hauteur fixe : la grille grandit dans le QScrollArea global (toutes les cartes visibles)
         grid.setResizeMode(QListWidget.ResizeMode.Adjust)
         grid.setIconSize(CARD_SIZE)
         grid.setSpacing(16)
         grid.setWordWrap(True)
-        grid.setFixedHeight(CARD_SIZE.height() + 24)
+        grid.setMinimumHeight(CARD_SIZE.height() + 24)
         grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
         grid.itemActivated.connect(lambda _it, g=grid: self._on_card_clicked(g))  # Entrée clavier
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -161,6 +161,8 @@ class LibraryView(QWidget):
         elif 0 < float(w.get("last_progress") or 0) < 1:
             progress = float(w["last_progress"])
             badge = f"{progress * 100:.0f}%"
+        w["_badge"] = badge
+        w["_progress"] = progress
         item.setIcon(compose_card(placeholder_pixmap(title), title, badge, progress=progress))
         url = w.get("poster") or w.get("image")
         if url:
@@ -278,4 +280,4 @@ class LibraryView(QWidget):
             return
         w = item.data(Qt.ItemDataRole.UserRole)
         title = w.get("last_title") or w.get("title") or "?"
-        item.setIcon(compose_card(pix, title, ""))
+        item.setIcon(compose_card(pix, title, w.get("_badge") or "", progress=float(w.get("_progress") or -1.0)))

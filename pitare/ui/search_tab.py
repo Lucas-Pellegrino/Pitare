@@ -262,6 +262,11 @@ class SearchTab(QWidget):
         self.sections_layout.addStretch(1)
 
         empty_box, self.empty_label, _hint = make_empty_box("search", tr("empty"), tr("search.empty.hint"))
+        self.retry_btn = QPushButton(tr("panel.retry"))
+        self.retry_btn.setObjectName("secondary")
+        self.retry_btn.setVisible(False)
+        self.retry_btn.clicked.connect(lambda: self._on_search(keep_local=True))
+        empty_box.layout().addWidget(self.retry_btn)
         layout.addWidget(empty_box, 1)
         self.empty_box = empty_box
         self.scroll.setVisible(False)
@@ -303,6 +308,7 @@ class SearchTab(QWidget):
         self.results = []
         self.tmdb_results = []
         self.anime_results = []
+        self.retry_btn.setVisible(False)
         self._set_loading(True, tr("search.running"))
         self._render()
         self._spawn("tmdb", _SearchWorker(lambda: self.client.search(query)), self._on_tmdb_done)
@@ -361,6 +367,9 @@ class SearchTab(QWidget):
             self._set_loading(False)
             if not self._any_results():
                 self.empty_label.setText(tr("catalog.error").format(exc=message))
+                self.retry_btn.setVisible(True)  # toutes les sources ont echoue : proposer de reessayer
+            else:
+                self.retry_btn.setVisible(False)
         self._render()
 
     def _on_tmdb_done(self, results: list) -> None:
@@ -664,7 +673,11 @@ class SearchTab(QWidget):
         items = list(self.results)
         q = self.quality_box.currentText()
         if q and q != tr("filter.quality.all"):
-            items = [r for r in items if q.lower() in (r.quality or "").lower()]
+            _q = q.lower()
+            def _qmatch(r):
+                _rq = (r.quality or "").lower()
+                return _q in _rq or (_q == "4k" and ("2160" in _rq or "4k" in _rq)) or (_q == "2160p" and "4k" in _rq)
+            items = [r for r in items if _qmatch(r)]
         min_seeds = self.seeders_box.value()
         if min_seeds:
             items = [r for r in items if (r.seeders or 0) >= min_seeds]
