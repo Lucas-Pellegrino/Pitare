@@ -134,10 +134,8 @@ class CatalogueWidget(QWidget):
         self.list_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(self.list_filter)
         bar.addStretch(1)
-        self.count_label = QLabel("")
-        self.count_label.setObjectName("subtitle")
-        bar.addWidget(self.count_label)
         layout.addLayout(bar)
+        # le compteur vit dans la ligne des filtres (A12) : jamais rogné par la 1re ligne
 
         # filtres sur une seconde ligne : la barre ne tient pas en 1360px sinon
         bar = QHBoxLayout()
@@ -177,6 +175,9 @@ class CatalogueWidget(QWidget):
         bar.addWidget(QLabel(tr("filter.sort") + " :"))
         bar.addWidget(self.sort_order)
         bar.addStretch(1)
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("subtitle")
+        bar.addWidget(self.count_label)
         layout.addLayout(bar)
 
         self.stack = QStackedWidget()

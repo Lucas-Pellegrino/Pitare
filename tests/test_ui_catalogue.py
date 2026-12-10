@@ -126,3 +126,15 @@ def test_catalogue_clears_grid_while_loading(app, catalogue):
     assert catalogue.grid.count() == 0
     assert catalogue.count_label.text() != ""
     catalogue.stop()
+
+
+def test_count_label_visible_at_narrow_width(app, catalogue):
+    """A12 : à largeur étroite, le compteur de résultats reste entièrement visible."""
+    catalogue.resize(900, 600)
+    catalogue.show()
+    from PySide6.QtTest import QTest
+    QTest.qWait(30)
+    lbl = catalogue.count_label
+    assert lbl.width() > 0
+    assert lbl.x() + lbl.width() <= catalogue.width(), f"compteur rogné: x={lbl.x()} w={lbl.width()} parent={catalogue.width()}"
+    catalogue.close()
