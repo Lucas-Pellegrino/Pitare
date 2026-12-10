@@ -179,16 +179,19 @@ class SearchTab(QWidget):
         self.sec_local, self.sec_local_header, local_v = _make_section("search.section.local")
         self.local_grid = _make_grid()
         self.local_grid.clicked.connect(self._on_open_local)  # simple clic, comme Catalogue/Anime
+        self.local_grid.itemActivated.connect(self._on_open_local)  # Entrée clavier
         local_v.addWidget(self.local_grid)
 
         self.sec_media, self.sec_media_header, media_v = _make_section("search.section.media")
         self.grid = _make_grid()
         self.grid.clicked.connect(self._on_open_media)  # simple clic = ouvrir la fiche
+        self.grid.itemActivated.connect(self._on_open_media)  # Entrée clavier
         media_v.addWidget(self.grid)
 
         self.sec_anime, self.sec_anime_header, anime_v = _make_section("search.section.anime")
         self.anime_grid = _make_grid()
         self.anime_grid.clicked.connect(self._on_open_anime)
+        self.anime_grid.itemActivated.connect(self._on_open_anime)  # Entrée clavier
         anime_v.addWidget(self.anime_grid)
 
         self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents")
@@ -229,6 +232,7 @@ class SearchTab(QWidget):
         for c in (1, 2, 3, 4):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.table.doubleClicked.connect(self._on_open_raw)  # double-clic = lire
+        self.table.cellActivated.connect(self._on_open_raw)  # Entrée = lire aussi
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._on_raw_context_menu)
         raw_v.addWidget(self.table)
@@ -531,6 +535,7 @@ class SearchTab(QWidget):
         self.trend_grid.setFixedHeight(320)
         self.trend_grid.setVisible(False)
         self.trend_grid.clicked.connect(self._on_trend_clicked)
+        self.trend_grid.itemActivated.connect(self._on_trend_clicked)  # Entrée clavier
         v.addWidget(self.trend_grid)
 
         self.resume_title = QLabel(tr("home.resume"))
@@ -542,6 +547,7 @@ class SearchTab(QWidget):
         self.resume_list.setFixedHeight(4 * 40 + 8)
         self.resume_list.setVisible(False)
         self.resume_list.clicked.connect(self._on_resume_clicked)
+        self.resume_list.itemActivated.connect(self._on_resume_clicked)  # Entrée clavier
         v.addWidget(self.resume_list)
 
         v.addStretch(1)

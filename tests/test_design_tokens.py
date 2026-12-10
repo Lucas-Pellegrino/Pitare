@@ -98,3 +98,22 @@ def test_tokens_cover_both_themes():
         t = tokens(theme)
         for key in ("bg", "surface", "text", "muted", "accent", "danger", "ok"):
             assert key in t
+
+
+def test_danger_and_ok_pill_contrast_aa():
+    """Boutons danger (blanc dessus) et pill daemon online (sombre sur ok) >= 4.5:1."""
+    from pitare.ui.tokens import tokens
+
+    for theme in ("dark", "light"):
+        t = tokens(theme)
+        assert contrast("#ffffff", t["danger"]) >= 4.5, f"danger {theme}"
+        assert contrast("#0A0C10", t["ok"]) >= 4.5, f"pill ok {theme}"
+
+
+def test_focus_states_visible_in_qss():
+    """Le focus clavier n'est plus supprimé (WCAG 2.4.7) : checkbox + slider stylés."""
+    from pitare.ui.theme import stylesheet
+
+    qss = stylesheet("dark", "#4F46E5", "comfortable", False)
+    assert "QCheckBox:focus" in qss and "border: 2px solid" in qss
+    assert "QSlider:focus::handle" in qss

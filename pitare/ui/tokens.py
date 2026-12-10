@@ -50,8 +50,8 @@ DARK_TOKENS = {
     "accent_hover": ACCENT[500],
     "accent_soft": "rgba(99,102,241,0.14)",
     "accent_text": ACCENT[400],
-    "danger": "#F87171",
-    "danger_hover": "#EF4444",
+    "danger": "#DC2626",  # blanc dessus : 4.83:1 (WCAG AA)
+    "danger_hover": "#B91C1C",
     "ok": "#34D399",
     "warn": "#FBBF24",
 }

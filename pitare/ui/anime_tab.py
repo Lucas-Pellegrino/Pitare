@@ -248,6 +248,7 @@ class AnimeTab(QWidget):
         self.grid.setSpacing(16)
         self.grid.setWordWrap(True)
         self.grid.clicked.connect(self._on_open)
+        self.grid.itemActivated.connect(self._on_open)  # Entrée clavier
         layout.addWidget(self.grid, 1)
 
         pager = QHBoxLayout()

@@ -294,7 +294,7 @@ QCheckBox::indicator:checked {{
     border: 1px solid {t['accent']};
     image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='11' height='11' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='m5 13 4 4L19 7'/></svg>");
 }}
-QCheckBox:focus {{ border: none; }}
+QCheckBox:focus {{ border: 2px solid {t['accent']}; border-radius: 4px; }}  /* focus clavier visible (WCAG 2.4.7) */
 
 /* --- sliders --- */
 QSlider::groove:horizontal {{ height: 6px; background: {t['input']}; border-radius: 3px; }}
@@ -305,7 +305,7 @@ QSlider::handle:horizontal {{
     border-radius: 7px;
 }}
 QSlider::sub-page:horizontal {{ background: {t['accent']}; border-radius: 3px; }}
-QSlider:focus {{ outline: none; }}
+QSlider:focus::handle:horizontal {{ background: {t['accent']}; width: 18px; height: 18px; margin: -6px 0; }}  /* focus clavier visible */
 
 /* --- scrollbars fines --- */
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}

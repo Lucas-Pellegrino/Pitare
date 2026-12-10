@@ -3,6 +3,7 @@
 import os
 
 import pytest
+from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QApplication
 
 from pitare.library import Library
@@ -175,7 +176,8 @@ def test_context_menu_remove_favorite(app, tmp_path):
     view.deleteLater()
 
 
-def test_delete_work_card_removes_everything(app, tmp_path):
+def test_delete_work_card_removes_everything(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, 'question', staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     """Supprimer une carte œuvre retire l'œuvre ET son historique, puis rafraîchit."""
     lib = Library(tmp_path / "lib.json")
     lib.record_play("magnet:e1", "GoT S01E03", 0.42, extra={
@@ -195,7 +197,8 @@ def test_delete_work_card_removes_everything(app, tmp_path):
     view.deleteLater()
 
 
-def test_delete_history_card_keeps_work(app, tmp_path):
+def test_delete_history_card_keeps_work(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, 'question', staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     """Supprimer une carte de la section Historique ne supprime que l'entrée URI."""
     lib = Library(tmp_path / "lib.json")
     lib.record_play("magnet:a", "Film A", 0.9, extra={"media_key": "tmdb:movie:1"})

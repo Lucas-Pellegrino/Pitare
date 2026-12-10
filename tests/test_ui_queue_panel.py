@@ -3,6 +3,7 @@
 import os
 
 import pytest
+from PySide6.QtWidgets import QMessageBox
 from PySide6.QtWidgets import QApplication
 
 from pitare.daemon.client import TorrentResult
@@ -37,7 +38,8 @@ def test_queue_panel_lists_and_remove(app):
     panel.deleteLater()
 
 
-def test_queue_panel_play_at_and_clear(app):
+def test_queue_panel_play_at_and_clear(app, monkeypatch):
+    monkeypatch.setattr(QMessageBox, 'question', staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     from pitare.ui.queue_panel import QueuePanel
 
     panel = QueuePanel()

@@ -337,7 +337,12 @@ STRINGS = {
         "settings.providers.burst_warning_title": "Providers tiers",
         "settings.providers.burst_warning": "Burst active automatiquement des sources tierces (sites de torrents). L'utilisation de ces sources est sous votre seule responsabilité. La liste des providers est récupérée à la volée depuis le dépôt officiel, jamais stockée dans Pitare.",
         "settings.providers.legal_warning": "Les sources ajoutées le sont sous votre seule responsabilité. Pitare n'est préconfiguré qu'avec des sources de contenu libre de droits.",
-        "settings.providers.load_fail": "Daemon injoignable : liste des providers indisponible."
+        "settings.providers.load_fail": "Daemon injoignable : liste des providers indisponible.",
+        "confirm.delete_work": "Supprimer « {title} » de la bibliothèque et tout son historique ?",
+        "confirm.delete_history": "Supprimer cette entrée de l'historique ?",
+        "confirm.delete_torrent": "Supprimer le torrent « {name} » (fichiers téléchargés inclus) ?",
+        "confirm.clear_queue": "Vider la file d'attente ({n} élément(s)) ?",
+        "confirm.title": "Confirmation",
     },
     "en": {
         "app.title": "Pitare",
@@ -675,7 +680,12 @@ STRINGS = {
         "settings.providers.burst_warning_title": "Third-party providers",
         "settings.providers.burst_warning": "Burst automatically enables third-party sources (torrent sites). Using these sources is under your sole responsibility. The provider list is fetched on the fly from the official repository, never stored in Pitare.",
         "settings.providers.legal_warning": "Added sources are under your sole responsibility. Pitare is only preconfigured with public-domain content sources.",
-        "settings.providers.load_fail": "Daemon unreachable: provider list unavailable."
+        "settings.providers.load_fail": "Daemon unreachable: provider list unavailable.",
+        "confirm.delete_work": "Remove \"{title}\" from the library and all its history?",
+        "confirm.delete_history": "Remove this history entry?",
+        "confirm.delete_torrent": "Delete torrent \"{name}\" (downloaded files included)?",
+        "confirm.clear_queue": "Clear the queue ({n} item(s))?",
+        "confirm.title": "Confirm",
     },
 }
 

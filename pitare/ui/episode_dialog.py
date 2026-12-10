@@ -49,6 +49,7 @@ class EpisodeDialog(QDialog):
         if self.list.count():
             self.list.setCurrentRow(0)
         self.list.doubleClicked.connect(self.accept)
+        self.list.itemActivated.connect(self.accept)  # Entrée = valider
         layout.addWidget(self.list)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)

@@ -169,6 +169,18 @@ class DownloadsView(QWidget):
         if not name_item:
             return
         info_hash = name_item.data(Qt.ItemDataRole.UserRole) or name_item.text()
+        if action == "delete":
+            from PySide6.QtWidgets import QMessageBox
+
+            if (
+                QMessageBox.question(
+                    self, tr("confirm.title"),
+                    tr("confirm.delete_torrent").format(name=name_item.text()),
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                )
+                != QMessageBox.StandardButton.Yes
+            ):
+                return
         try:
             self.client.control_torrent(action, info_hash)
         except DaemonError:

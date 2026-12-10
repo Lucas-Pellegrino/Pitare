@@ -109,6 +109,7 @@ class LibraryView(QWidget):
         grid.setWordWrap(True)
         grid.setFixedHeight(CARD_SIZE.height() + 24)
         grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
+        grid.itemActivated.connect(lambda _it, g=grid: self._on_card_clicked(g))  # Entrée clavier
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         grid.customContextMenuRequested.connect(lambda pos, g=grid: self._show_context_menu(g, pos))
         bl.addWidget(grid)
@@ -230,6 +231,20 @@ class LibraryView(QWidget):
         """Supprime la carte : l'œuvre (+ son historique) ou l'entrée d'historique seule."""
         w = self._current_work(grid)
         if not w:
+            return
+        from PySide6.QtWidgets import QMessageBox
+
+        if w.get("kind") == "history" and w.get("uri"):
+            msg = tr("confirm.delete_history")
+        else:
+            msg = tr("confirm.delete_work").format(title=w.get("title") or w.get("media_key") or "")
+        if (
+            QMessageBox.question(
+                self, tr("confirm.title"), msg,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
             return
         if w.get("kind") == "history" and w.get("uri"):
             self.library.remove_history_entry(w["uri"])

@@ -190,6 +190,7 @@ class MediaDetailPage(QWidget):
         self.list_area.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les lignes ne se deplacent pas
         self.list_area.setMinimumHeight(280)
         self.list_area.itemClicked.connect(self._on_item_clicked)
+        self.list_area.itemActivated.connect(self._on_item_clicked)  # Entrée clavier
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
         self.content_layout.addWidget(self.list_area, 1)
 

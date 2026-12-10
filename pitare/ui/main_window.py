@@ -465,11 +465,14 @@ class MainWindow(QMainWindow):
                 )
             )
             t = tokens(self.settings.theme)
-            self.daemon_label.setStyleSheet(f"QPushButton#daemonPill {{ background: {t['ok']}; }}")
+            # texte sombre sur fond ok clair : ~10:1 (blanc n'était que 1.92:1)
+            self.daemon_label.setStyleSheet(
+                f"QPushButton#daemonPill {{ background: {t['ok']}; color: #0A0C10; }}"
+            )
         else:
             self.daemon_label.setText(tr("daemon.offline"))
             t = tokens(self.settings.theme)
-            self.daemon_label.setStyleSheet(f"QPushButton#daemonPill {{ background: {t['danger']}; }}")
+            self.daemon_label.setStyleSheet(f"QPushButton#daemonPill {{ background: {t['danger']}; color: #ffffff; }}")
         self.daemon_label.setToolTip(self.client.base_url)
 
     def _daemon_health_menu_texts(self) -> list[str]:

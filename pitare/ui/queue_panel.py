@@ -96,8 +96,22 @@ class QueuePanel(QFrame):
             self.changed.emit()
 
     def clear(self) -> None:
-        if self.list.count():
-            self.list.clear()
-            self._refresh_buttons()
-            self.cleared.emit()
-            self.changed.emit()
+        n = self.list.count()
+        if not n:
+            return
+        from PySide6.QtWidgets import QMessageBox
+
+        from ..i18n import tr
+
+        if (
+            QMessageBox.question(
+                self, tr("confirm.title"), tr("confirm.clear_queue").format(n=n),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        self.list.clear()
+        self._refresh_buttons()
+        self.cleared.emit()
+        self.changed.emit()
