@@ -96,9 +96,32 @@ def ensure_daemon_binary(settings: Settings) -> None:
             settings.daemon_path = bundled
 
 
+def _keep_all_qthreads_alive() -> None:
+    """Filet de sécurité : garde une ref forte sur CHAQUE QThread créé.
+
+    Un QThread détruit par le GC alors qu'il tourne encore dans un appel
+    réseau provoque 'QThread: Destroyed while thread is still running' puis
+    l'abort natif du process (crash au lancement, intermittent). En onefile
+    avec des workers réseau longs, on préfère les garder vivants jusqu'à la
+    fin du process plutôt que de risquer l'abort.
+    """
+    from PySide6.QtCore import QThread
+
+    _orig_init = QThread.__init__
+    _alive: list = []
+
+    def _init(self, *a, **k):
+        _orig_init(self, *a, **k)
+        _alive.append(self)
+
+    QThread.__init__ = _init
+    globals()["_QT_ALIVE"] = _alive
+
+
 def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow, DaemonManager]:
     qt_app = QApplication.instance() or QApplication(sys.argv)
     qt_app.setStyle("Fusion")
+    _keep_all_qthreads_alive()
     from .ui.theme import stylesheet
 
     qt_app.setStyleSheet(stylesheet(settings.theme, settings.accent_color, settings.density, settings.tv_mode))
@@ -186,7 +209,7 @@ def main() -> int:
             f"Journal du daemon : {log_path}",
         )
 
-    start_worker = PollWorker(_start_daemon, window)
+    start_worker = PollWorker(_start_daemon)
     window._daemon_start_worker = start_worker  # ref : jamais de QThread orphelin
     start_worker.done.connect(_on_daemon_started)
     start_worker.failed.connect(lambda _msg: None)

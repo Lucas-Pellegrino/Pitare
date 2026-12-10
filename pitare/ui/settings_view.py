@@ -377,7 +377,7 @@ class SettingsView(QWidget):
         def fn():
             return ensure_burst(default_config_dir() / "burst", self.client)
 
-        w = PollWorker(fn, self)
+        w = PollWorker(fn)
         bind_worker(self, '_burst_worker', w)
         w.done.connect(self._on_burst_done)
         w.failed.connect(self._on_burst_failed)

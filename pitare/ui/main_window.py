@@ -448,7 +448,7 @@ class MainWindow(QMainWindow):
             return
         from .workers import PollWorker, bind_worker
 
-        w = PollWorker(self.client.health, self)
+        w = PollWorker(self.client.health)
         bind_worker(self, '_health_worker', w)  # ref libérée au 'finished' réel
         w.done.connect(self._on_health_done)
         w.failed.connect(lambda _msg: None)
@@ -723,7 +723,7 @@ class MainWindow(QMainWindow):
 
         from .workers import PollWorker, bind_worker
 
-        w = PollWorker(fn, self)
+        w = PollWorker(fn)
         bind_worker(self, '_poll_worker', w)  # ref libérée au 'finished' réel
         w.done.connect(self._on_poll_done)
         w.failed.connect(lambda _msg: None)

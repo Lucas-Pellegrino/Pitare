@@ -96,7 +96,7 @@ class DownloadsView(QWidget):
             return
         from .workers import PollWorker, bind_worker
 
-        w = PollWorker(lambda: self.client.status(fast=True), self)
+        w = PollWorker(lambda: self.client.status(fast=True))
         bind_worker(self, '_poll_worker', w)
         w.done.connect(self._on_status_done)
         w.failed.connect(self._on_status_failed)
