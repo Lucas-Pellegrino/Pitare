@@ -155,16 +155,27 @@ def main() -> int:
     qt_app, window, manager = build_app(settings, splash=splash)
 
     splash.show_message(tr("splash.start"))
-    daemon_ok = manager.ensure_running()
-    if daemon_ok:
-        # desactive les providers bloques par defaut (contenu libre de droits uniquement)
-        from .providers.policy import apply_provider_policy
-
-        apply_provider_policy(window.client)
     splash.show_message(tr("splash.ready"))
     splash.finish(window)
+    window.show()
 
-    if not daemon_ok:
+    # Démarrage du daemon en arrière-plan : ensure_running() peut bloquer 30 s,
+    # la fenêtre doit rester réactive pendant ce temps.
+    from .ui.workers import PollWorker
+
+    def _start_daemon() -> bool:
+        ok = manager.ensure_running()
+        if ok:
+            # désactive les providers bloqués par défaut (contenu libre de droits uniquement)
+            from .providers.policy import apply_provider_policy
+
+            apply_provider_policy(window.client)
+        return ok
+
+    def _on_daemon_started(ok: bool) -> None:
+        if ok:
+            window._refresh_daemon_label()
+            return
         log_path = default_config_dir() / "daemon" / "elementum.log"
         QMessageBox.warning(
             window,
@@ -175,7 +186,12 @@ def main() -> int:
             f"Journal du daemon : {log_path}",
         )
 
-    window.show()
+    start_worker = PollWorker(_start_daemon, window)
+    window._daemon_start_worker = start_worker  # ref : jamais de QThread orphelin
+    start_worker.done.connect(_on_daemon_started)
+    start_worker.failed.connect(lambda _msg: None)
+    start_worker.start()
+
     try:
         return qt_app.exec()
     finally:

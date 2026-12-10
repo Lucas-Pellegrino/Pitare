@@ -272,6 +272,11 @@ class ElementumClient:
     def _get(self, path: str, params: dict[str, Any] | None = None, timeout: float | None = None) -> Any:
         return self._request("GET", path, params=params, timeout=timeout)
 
+    def _get_fast(self, path: str, params: dict[str, Any] | None = None) -> Any:
+        """GET de polling (health/status/ping) : timeouts courts connect 2 s / read 5 s
+        pour ne jamais bloquer longtemps le thread appelant si le daemon rame."""
+        return self._request("GET", path, params=params, timeout=(2.0, 5.0))
+
     def _post(self, path: str, payload: dict[str, Any] | None = None) -> Any:
         return self._request("POST", path, payload=payload or {})
 
@@ -283,11 +288,11 @@ class ElementumClient:
 
     def ping(self) -> bool:
         try:
-            self._get("api/system/info")
+            self._get_fast("api/system/info")
             return True
         except DaemonError:
             try:
-                self._get("status")
+                self._get_fast("status")
                 return True
             except DaemonError:
                 return False
@@ -303,9 +308,9 @@ class ElementumClient:
         le daemon ne repond pas.
         """
         try:
-            info = self.system_info()
-            providers = self.list_providers()
-            torrents = self.status().get("torrents", [])
+            info = self._get_fast("api/system/info")
+            providers = self.list_providers(fast=True)
+            torrents = self.status(fast=True).get("torrents", [])
         except DaemonError:
             return {"online": False, "version": "", "providers_enabled": 0,
                     "providers_total": 0, "torrents_active": 0}
@@ -627,15 +632,17 @@ class ElementumClient:
             time.sleep(1.0)
         raise DaemonError("delai d'attente du flux depasse")
 
-    def playback_status(self, session_id: str) -> dict:
+    def playback_status(self, session_id: str, fast: bool = False) -> dict:
+        if fast:
+            return self._get_fast(f"api/playback/{quote(str(session_id), safe='')}")
         return self._get(f"api/playback/{quote(str(session_id), safe='')}")
 
     def stop_playback(self, session_id: str) -> None:
         self._delete(f"api/playback/{quote(str(session_id), safe='')}")
 
-    def status(self) -> dict:
+    def status(self, fast: bool = False) -> dict:
         """Torrents actifs (/api/torrents), presente comme {'torrents': [...]} pour les vues."""
-        data = self._get("api/torrents")
+        data = self._get_fast("api/torrents") if fast else self._get("api/torrents")
         torrents = data if isinstance(data, list) else data.get("torrents", [])
         return {"torrents": torrents}
 
@@ -649,8 +656,8 @@ class ElementumClient:
             return self._delete(f"api/torrents/{h}", params={"delete_files": "true"})
         raise DaemonError(f"action inconnue: {action}")
 
-    def list_providers(self) -> list[dict]:
-        data = self._get("api/providers")
+    def list_providers(self, fast: bool = False) -> list[dict]:
+        data = self._get_fast("api/providers") if fast else self._get("api/providers")
         items = data if isinstance(data, list) else data.get("providers", [])
         return [p for p in items if isinstance(p, dict)]
 

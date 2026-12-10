@@ -51,6 +51,7 @@ def test_actions_disabled_without_selection(app):
     client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": []})]))
     view = DownloadsView(client)
     view.refresh()
+    assert wait_poll(view)
     QTest.qWait(20)
     assert not view.pause_btn.isEnabled()
     assert not view.resume_btn.isEnabled()
@@ -65,6 +66,7 @@ def test_actions_enabled_with_selection_and_eta_formatted(app):
     }]})]))
     view = DownloadsView(client)
     view.refresh()
+    assert wait_poll(view)
     QTest.qWait(20)
     assert view.table.rowCount() == 1
     assert view.table.item(0, 4).text() == "15min53s"  # 1e9 octets restants / 1 Mo/s
@@ -82,6 +84,7 @@ def _one_torrent_view(app, state="downloading", progress=0.42):
     }]})]))
     view = DownloadsView(client)
     view.refresh()
+    assert wait_poll(view)
     return view
 
 
@@ -104,3 +107,18 @@ def test_state_translated(app):
     view = _one_torrent_view(app, state="seeding")
     assert view.table.item(0, 5).text() == "Seeds"
     view.deleteLater()
+
+
+def wait_poll(view, attr="_poll_worker", timeout=5.0):
+    """Attend la fin d'un PollWorker et delivre son signal done (qWait pompe les events)."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        w = getattr(view, attr, None)
+        if w is not None and w.isRunning():
+            w.wait(100)
+        QTest.qWait(20)
+        if getattr(view, attr, None) is None:
+            return True
+    return getattr(view, attr, None) is None

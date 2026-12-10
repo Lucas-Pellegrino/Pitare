@@ -85,16 +85,31 @@ class DownloadsView(QWidget):
         self.status_label = QLabel("")
         self.status_label.setObjectName("subtitle")
         layout.addWidget(self.status_label)
+        self._poll_worker = None
         self.timer = QTimer(self)
         self.timer.setInterval(2000)
         self.timer.timeout.connect(self.refresh)
 
     def refresh(self) -> None:
-        try:
-            status = self.client.status()
-        except DaemonError:
-            self.status_label.setText(tr("downloads.offline"))
+        """Rafraîchit via un PollWorker : client.status() ne bloque jamais le thread UI."""
+        if getattr(self, "_poll_worker", None) is not None and self._poll_worker.isRunning():
             return
+        from .workers import PollWorker
+
+        w = PollWorker(lambda: self.client.status(fast=True), self)
+        self._poll_worker = w
+        w.done.connect(self._on_status_done)
+        w.failed.connect(self._on_status_failed)
+        w.start()
+
+    def _on_status_failed(self, _msg: str) -> None:
+        if getattr(self, "_poll_worker", None) is not None:
+            self._poll_worker = None
+        self.status_label.setText(tr("downloads.offline"))
+
+    def _on_status_done(self, status: dict) -> None:
+        if getattr(self, "_poll_worker", None) is not None:
+            self._poll_worker = None
         torrents = status.get("torrents", [])
         if isinstance(torrents, dict):
             torrents = list(torrents.values())

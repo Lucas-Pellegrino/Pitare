@@ -7,6 +7,7 @@ import os
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 
 
@@ -20,6 +21,21 @@ def app():
     application.quit()
 
 
+
+def wait_poll(view, attr="_poll_worker", timeout=5.0):
+    """Attend la fin d'un PollWorker et delivre son signal done (qWait pompe les events)."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        w = getattr(view, attr, None)
+        if w is not None and w.isRunning():
+            w.wait(100)
+        QTest.qWait(20)
+        if getattr(view, attr, None) is None:
+            return True
+    return getattr(view, attr, None) is None
+
 class FakeClient:
     def __init__(self):
         self.providers = [
@@ -28,7 +44,7 @@ class FakeClient:
         ]
         self.toggled = []
 
-    def list_providers(self):
+    def list_providers(self, fast=False):
         return self.providers
 
     def set_provider_enabled(self, pid, enabled):
@@ -49,6 +65,7 @@ def test_daemon_providers_excludes_legal(app):
     client.providers.insert(0, {"id": sorted(legal_ids)[0], "name": "Legal", "enabled": True})
     view = SettingsView(Settings(), client)
     view.refresh_daemon_providers()
+    assert wait_poll(view, "_providers_worker")
     ids = [view.daemon_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(view.daemon_list.count())]
     assert sorted(ids) == ["rarbg", "yts"]  # le provider légal est exclu
     view.close()
@@ -62,6 +79,7 @@ def test_burst_providers_visible_and_toggleable(app):
     client = FakeClient()
     view = SettingsView(Settings(), client)
     view.refresh_daemon_providers()
+    assert wait_poll(view, "_providers_worker")
     assert view.daemon_list.count() == 2
     yts = next(
         view.daemon_list.item(i)
@@ -79,11 +97,12 @@ def test_daemon_unreachable_shows_empty_state(app):
     from pitare.ui.settings_view import SettingsView
 
     class OfflineClient:
-        def list_providers(self):
+        def list_providers(self, fast=False):
             raise ConnectionError("daemon down")
 
     view = SettingsView(Settings(), OfflineClient())
     view.refresh_daemon_providers()
+    assert wait_poll(view, "_providers_worker")
     assert view.daemon_list.count() == 0
     assert view.daemon_empty.isVisibleTo(view)
     view.close()

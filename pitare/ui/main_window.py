@@ -86,6 +86,8 @@ class MainWindow(QMainWindow):
         self._auto_next_fired = False  # une seule relance auto par lecture
         self._watched_marked = False  # épisode marqué vu une seule fois par lecture
         self._auto_next_worker: _PlayWorker | None = None  # reference pour eviter un thread orphelin
+        self._poll_worker = None  # PollWorker en cours (playback)
+        self._health_worker = None  # PollWorker en cours (santé daemon)
         self._fallbacks: list[TorrentResult] = []  # streams restants a essayer si le courant echoue
         set_language(settings.language)
 
@@ -436,7 +438,20 @@ class MainWindow(QMainWindow):
             self.library_view.refresh()
 
     def _refresh_daemon_label(self) -> None:
-        h = self.client.health()
+        """Santé du daemon en arrière-plan (health() = 3 requêtes : ne bloque pas l'UI)."""
+        if self._health_worker is not None and self._health_worker.isRunning():
+            return
+        from .workers import PollWorker
+
+        w = PollWorker(self.client.health, self)
+        self._health_worker = w
+        w.done.connect(self._on_health_done)
+        w.failed.connect(lambda _msg: None)
+        w.start()
+
+    def _on_health_done(self, h: dict) -> None:
+        if self._health_worker is not None:
+            self._health_worker = None
         self._health = h
         if h.get("online"):
             self.daemon_label.setText(
@@ -684,19 +699,38 @@ class MainWindow(QMainWindow):
         self._status_timer.start()
 
     def _poll_status(self) -> None:
+        """Poll playback en arrière-plan : jamais d'appel réseau/joueur bloquant dans le thread UI."""
         if not self.session_id:
             return
-        try:
-            session = self.client.playback_status(self.session_id)
-        except DaemonError:
+        if self._poll_worker is not None and self._poll_worker.isRunning():
+            return  # un poll en cours suffit
+        sid = self.session_id
+
+        def fn():
+            session = self.client.playback_status(sid, fast=True)
+            try:
+                pos = float(self.player.get_property("time-pos") or 0)
+                dur = float(self.player.get_property("duration") or 0)
+            except PlayerError:
+                pos = dur = 0.0
+            return session, pos, dur
+
+        from .workers import PollWorker
+
+        w = PollWorker(fn, self)
+        self._poll_worker = w
+        w.done.connect(self._on_poll_done)
+        w.failed.connect(lambda _msg: None)
+        w.start()
+
+    def _on_poll_done(self, payload) -> None:
+        if self._poll_worker is not None:
+            self._poll_worker = None
+        if not self.session_id:
             return
+        session, pos, dur = payload
         percent = float(session.get("buffer_progress", 0) or 0)
         self.mini.set_progress(percent / 100)
-        try:
-            pos = float(self.player.get_property("time-pos") or 0)
-            dur = float(self.player.get_property("duration") or 0)
-        except PlayerError:
-            pos = dur = 0.0
         if dur > 0:
             self.mini.set_time(pos, dur)
             self.mini.set_position(pos / dur)

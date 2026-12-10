@@ -8,7 +8,34 @@ référence dans un graveyard jusqu'à la fin réelle du thread.
 
 from __future__ import annotations
 
+from PySide6.QtCore import QThread, Signal
+
 _SIGNALS = ("done", "failed", "progress", "partial")
+
+
+class PollWorker(QThread):
+    """Petite tâche réseau en arrière-plan (health, poll playback, status...).
+
+    Évite d'appeler le daemon (timeout 30 s) directement dans le thread GUI.
+    """
+
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn, parent=None) -> None:
+        super().__init__(parent)
+        self._fn = fn
+        self.cancelled = False
+
+    def run(self) -> None:
+        try:
+            result = self._fn()
+        except Exception as exc:
+            if not self.cancelled:
+                self.failed.emit(str(exc))
+            return
+        if not self.cancelled:
+            self.done.emit(result)
 
 
 def cancel_worker(worker, graveyard: list) -> None:
