@@ -122,9 +122,20 @@ def test_escape_cancels_busy_overlay_without_stopping(app, window):
     assert not window.player.stopped
 
 
-def test_escape_stops_playback_when_idle(app, window):
+def test_escape_does_not_stop_playback_when_idle(app, window):
+    """M5 : Echap ne stoppe plus la lecture — seul le bouton Stop le fait."""
+    window.session_id = "abc"
     window._on_escape()
-    assert window.player.stopped
+    assert not window.player.stopped
+    assert window.session_id == "abc"
+
+
+def test_escape_goes_back_from_detail_page(app, window):
+    window._detail_return_row = 1
+    window.stack.setCurrentIndex(6)
+    window._on_escape()
+    assert window.stack.currentIndex() == 1
+    assert not window.player.stopped
 
 
 def test_enqueue_updates_queue_button_and_entries(app, window):

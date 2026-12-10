@@ -245,7 +245,9 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
 
     def _on_escape(self) -> None:
-        """Echap : annule le chargement en cours, sinon arrete la lecture.
+        """Echap : annule le chargement en cours, ou revient en arriere depuis la
+        fiche detail. N'arrete JAMAIS la lecture (trop dangereux) : le bouton
+        Stop du mini-lecteur est prevu pour ca.
 
         Les dialogues modaux gerent Echap nativement (reject) : on ne s'en mele pas.
         """
@@ -255,7 +257,8 @@ class MainWindow(QMainWindow):
             self._play_worker = None  # les evenements tardifs du worker seront ignores
             self._hide_busy()
             return
-        self._on_stop()
+        if self.stack.currentIndex() == 6:
+            self._on_detail_back()
 
     def _on_space(self) -> None:
         """Espace : play/pause quand le mini-lecteur est visible (hors saisie texte)."""
