@@ -148,6 +148,7 @@ def test_raw_filters_quality_and_seeders(app, tmp_path, monkeypatch):
     tab.seeders_box.setValue(10)
     assert [r.title for r in tab._sorted()] == ["A"]
     tab.quality_box.setCurrentText(tab.quality_box.itemText(0))  # Tous
+    tab.seeders_box.setValue(0)  # Tous
     assert [r.title for r in tab._sorted()] == ["A", "B", "C"]
     tab.seeders_box.setValue(100)
     assert [r.title for r in tab._sorted()] == ["B"]
