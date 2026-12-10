@@ -72,3 +72,35 @@ def test_actions_enabled_with_selection_and_eta_formatted(app):
     QTest.qWait(20)
     assert view.pause_btn.isEnabled()
     assert view.delete_btn.isEnabled()
+
+
+def _one_torrent_view(app, state="downloading", progress=0.42):
+    from pitare.daemon.client import ElementumClient
+    client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": [{
+        "name": "Big.Buck.Bunny.1080p", "info_hash": "a" * 40, "progress": progress,
+        "download_rate": 1024 * 1024, "upload_rate": 0, "size_bytes": 2_000_000_000, "state": state,
+    }]})]))
+    view = DownloadsView(client)
+    view.refresh()
+    return view
+
+
+def test_progress_column_has_bar(app):
+    """A7 : la colonne Progression affiche une QProgressBar, pas juste un texte."""
+    from PySide6.QtWidgets import QProgressBar
+
+    view = _one_torrent_view(app, progress=0.42)
+    bar = view.table.cellWidget(0, 1)
+    assert isinstance(bar, QProgressBar)
+    assert bar.value() == 42
+    view.deleteLater()
+
+
+def test_state_translated(app):
+    """A8 : l'état 'downloading' est traduit, plus d'anglais brut."""
+    view = _one_torrent_view(app, state="downloading")
+    assert view.table.item(0, 5).text() == "Téléchargement"
+    view.deleteLater()
+    view = _one_torrent_view(app, state="seeding")
+    assert view.table.item(0, 5).text() == "Seeds"
+    view.deleteLater()

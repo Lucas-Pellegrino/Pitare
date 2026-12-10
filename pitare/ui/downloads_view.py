@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QProgressBar,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -107,22 +108,37 @@ class DownloadsView(QWidget):
             eta = format_eta(remaining / rate) if rate > 0 and remaining > 0 else "-"
             cells = [
                 str(t.get("name", t.get("info_hash", ""))),
-                f"{prog * 100:.0f}%",
+                None,  # colonne progression : QProgressBar en cellWidget (A7)
                 f"{rate / 1024:.0f} Ko/s",
                 f"{int(t.get('upload_rate', 0) or 0) / 1024:.0f} Ko/s",
                 eta,
-                str(t.get("state", "")),
+                self._state_label(str(t.get("state", ""))),  # traduit (A8)
             ]
             for col, value in enumerate(cells):
+                if col == 1:
+                    bar = QProgressBar()
+                    bar.setRange(0, 100)
+                    bar.setValue(int(prog * 100))
+                    bar.setTextVisible(True)
+                    bar.setFormat(f"{prog * 100:.0f}%")
+                    self.table.setCellWidget(row, col, bar)
+                    continue
                 item = QTableWidgetItem(value)
                 if col == 0:
                     item.setData(Qt.ItemDataRole.UserRole, t.get("info_hash", ""))
-                if col in (1, 2, 3):
+                if col in (2, 3):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
+        self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setVisible(bool(torrents))
         self.empty_wrap.setVisible(not torrents)
         self.status_label.setText(tr("downloads.count").format(n=len(torrents)))
+
+    @staticmethod
+    def _state_label(state: str) -> str:
+        """Traduit l'état brut du daemon (downloading, seeding...) via i18n."""
+        key = f"downloads.state.{state}"
+        return tr(key) if tr(key) != key else state
 
     def _update_actions(self) -> None:
         """Actions contextuelles : desactivees sans selection."""
