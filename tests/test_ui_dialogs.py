@@ -112,3 +112,35 @@ def test_providers_remove_custom(app):
     assert dlg.custom_list.count() == 0
     assert s.extra_providers == []
     dlg.close()
+
+
+def test_settings_accent_validation(app):
+    """m14 : la couleur d'accent est validee (#RRGGBB) et le bouton OK
+    est desactive tant qu'elle est invalide."""
+    from pitare.config import Settings
+    from pitare.ui.settings_dialog import SettingsDialog
+
+    dlg = SettingsDialog(Settings())
+    assert dlg._valid_accent("#4F46E5")
+    assert dlg._valid_accent("#a1b2c3")
+    assert not dlg._valid_accent("4F46E5")
+    assert not dlg._valid_accent("#FFF")
+    assert not dlg._valid_accent("invalide")
+    dlg.accent.setText("invalide")
+    assert not dlg._ok_btn.isEnabled()
+    dlg.accent.setText("#4F46E5")
+    assert dlg._ok_btn.isEnabled()
+    dlg.close()
+
+
+def test_settings_path_browse_buttons(app):
+    """m13 : chaque champ chemin a un bouton Parcourir."""
+    from PySide6.QtWidgets import QPushButton
+
+    from pitare.config import Settings
+    from pitare.ui.settings_dialog import SettingsDialog
+
+    dlg = SettingsDialog(Settings())
+    for attr in ("daemon_browse", "cache_browse", "install_browse", "player_browse"):
+        assert isinstance(getattr(dlg, attr), QPushButton), attr
+    dlg.close()

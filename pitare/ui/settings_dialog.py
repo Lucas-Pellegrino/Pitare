@@ -3,12 +3,15 @@ Sous-titres, Comportement, Apparence) et internationalisée."""
 
 from __future__ import annotations
 
+import re
+
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -32,6 +35,7 @@ class SettingsDialog(QDialog):
 
         apply_dialog_shadow(self)
         self.settings = settings
+        self._ok_btn: QPushButton | None = None  # renseigne apres le QDialogButtonBox
 
         self.setWindowTitle(tr("sidebar.settings"))
 
@@ -66,13 +70,13 @@ class SettingsDialog(QDialog):
         form.addRow(tr("settings.daemon_port"), self.port)
 
         self.daemon_path = QLineEdit(settings.daemon_path)
-        form.addRow(tr("settings.daemon_path"), self.daemon_path)
+        form.addRow(tr("settings.daemon_path"), self._path_field(self.daemon_path, "file", "daemon_browse"))
 
         self.cache_path = QLineEdit(settings.torrent_cache_path)
-        form.addRow(tr("settings.cache_path"), self.cache_path)
+        form.addRow(tr("settings.cache_path"), self._path_field(self.cache_path, "dir", "cache_browse"))
 
         self.install_dir = QLineEdit(settings.daemon_install_dir)
-        form.addRow(tr("settings.install_dir"), self.install_dir)
+        form.addRow(tr("settings.install_dir"), self._path_field(self.install_dir, "dir", "install_browse"))
 
         self.autostart = QCheckBox(tr("settings.autostart"))
         self.autostart.setChecked(settings.autostart_daemon)
@@ -85,7 +89,7 @@ class SettingsDialog(QDialog):
         # --- Lecteur ---
         form.addRow(self._section(tr("settings.section.player")))
         self.player_path = QLineEdit(settings.player_path)
-        form.addRow(tr("settings.player_path"), self.player_path)
+        form.addRow(tr("settings.player_path"), self._path_field(self.player_path, "file", "player_browse"))
 
         self.player_choice = QComboBox()
         self.player_choice.addItems(["auto (mpv puis vlc)", "mpv", "vlc"])
@@ -121,7 +125,16 @@ class SettingsDialog(QDialog):
         form.addRow(tr("settings.theme"), self.theme)
 
         self.accent = QLineEdit(settings.accent_color)
-        form.addRow(tr("settings.accent"), self.accent)
+        accent_row = QWidget()
+        ah = QHBoxLayout(accent_row)
+        ah.setContentsMargins(0, 0, 0, 0)
+        ah.setSpacing(8)
+        ah.addWidget(self.accent, 1)
+        self.accent_swatch = QLabel()  # pastille d'aperçu de la couleur
+        self.accent_swatch.setFixedSize(18, 18)
+        ah.addWidget(self.accent_swatch)
+        form.addRow(tr("settings.accent"), accent_row)
+        self.accent.textChanged.connect(self._on_accent_changed)
 
         self.density = QComboBox()
         self.density.addItems(["comfortable", "compact"])
@@ -140,6 +153,8 @@ class SettingsDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        self._ok_btn = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        self._on_accent_changed(self.accent.text())  # etat initial de la validation
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
         providers_btn = QPushButton(tr("settings.providers_btn"))
@@ -159,6 +174,42 @@ class SettingsDialog(QDialog):
         hint = self.sizeHint()
         max_h = (avail.height() - 60) if avail is not None else hint.height()
         self.resize(max(560, hint.width()), min(hint.height(), max_h))
+
+    def _path_field(self, line: QLineEdit, kind: str, attr: str) -> QWidget:
+        """Champ chemin + bouton Parcourir (QFileDialog fichier ou dossier)."""
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(6)
+        h.addWidget(line, 1)
+        btn = QPushButton(tr("settings.browse"))
+        btn.setObjectName("secondary")
+
+        def _pick() -> None:
+            if kind == "dir":
+                path = QFileDialog.getExistingDirectory(self, tr("settings.browse"), line.text() or "")
+            else:
+                path, _ = QFileDialog.getOpenFileName(self, tr("settings.browse"), line.text() or "")
+            if path:
+                line.setText(path)
+
+        btn.clicked.connect(_pick)
+        h.addWidget(btn)
+        setattr(self, attr, btn)
+        return row
+
+    @staticmethod
+    def _valid_accent(text: str) -> bool:
+        return re.fullmatch(r"#[0-9a-fA-F]{6}", text.strip()) is not None
+
+    def _on_accent_changed(self, text: str) -> None:
+        ok = self._valid_accent(text)
+        if self._ok_btn is not None:
+            self._ok_btn.setEnabled(ok)
+        color = text.strip() if ok else "transparent"
+        self.accent_swatch.setStyleSheet(
+            f"background: {color}; border-radius: 4px; border: 1px solid rgba(128,128,128,0.4);"
+        )
 
     @staticmethod
     def _section(text: str) -> QLabel:
