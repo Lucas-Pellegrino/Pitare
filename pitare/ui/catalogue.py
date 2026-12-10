@@ -248,6 +248,8 @@ class CatalogueWidget(QWidget):
             return
         self.page = 0
         _, list_name = LISTS_BY_KIND[self.kind][self.list_filter.currentIndex()]
+        self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
+        self._thumb_items.clear()
         self.count_label.setText(tr("catalog.loading"))
         self.list_filter.setEnabled(False)
         worker = _ListWorker(lambda: self.client.list(self.kind, list_name))

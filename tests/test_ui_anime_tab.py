@@ -243,3 +243,19 @@ def test_ui_anime_tab_tag_filter_debounced(app, browse_calls, tmp_path):
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_ui_anime_tab_clears_grid_while_loading(app, browse_calls, tmp_path):
+    """m17 : pendant un rechargement AniList, l'ancienne grille est videe."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w._on_loaded(_entries(5))
+    assert w.grid.count() == 5
+    w.reload()
+    assert w.grid.count() == 0
+    _wait_worker(w)
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

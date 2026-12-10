@@ -348,6 +348,8 @@ class AnimeTab(QWidget):
         search = self.search_edit.text().strip()
         filters = self._collect_filters()
         filters.update(preset_filters)  # le preset (saison en cours) prime sur le filtre statut manuel
+        self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
+        self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
         self._start(lambda: browse_anime(page=1, per_page=100, sort=sort, search=search, filters=filters))
 

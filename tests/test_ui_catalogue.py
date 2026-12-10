@@ -112,3 +112,17 @@ def test_sort_by_rating(app, catalogue):
                if catalogue.sort_order.itemText(i).lower() in ("note", "rating"))
     catalogue.sort_order.setCurrentIndex(idx)
     assert _titles(catalogue)[0] == "Alpha"
+
+
+def test_catalogue_clears_grid_while_loading(app, catalogue):
+    """m17 : pendant un rechargement, l'ancienne grille est videe (pas de
+    contenu stale pendant le chargement)."""
+    catalogue.all_results = catalogue.all_results or []
+    from pitare.daemon.client import TorrentResult
+    catalogue.all_results = [TorrentResult(title=f"T{i}", uri="", media_type="movie") for i in range(5)]
+    catalogue._render_page()
+    assert catalogue.grid.count() == 5
+    catalogue.reload()  # changement de liste : la grille doit etre videe des le depart
+    assert catalogue.grid.count() == 0
+    assert catalogue.count_label.text() != ""
+    catalogue.stop()
