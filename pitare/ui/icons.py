@@ -21,6 +21,8 @@ ICONS: dict[str, tuple[bool, str]] = {
     "sparkles": (False, '<path d="M12 3.5 13.9 8.6 19 10.5l-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9Z"/><path d="m18.5 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8Z"/>'),
     "download": (False, '<path d="M12 3v12"/><path d="m7 10.5 5 5 5-5"/><path d="M4 21h16"/>'),
     "clock": (False, '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+    "bookmark": (False, '<path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.2L5.5 21V4.5a1 1 0 0 1 1-1Z"/>'),
+    "heart": (False, '<path d="M12 20.5S3.5 15.4 3.5 9.3A4.6 4.6 0 0 1 12 6.7a4.6 4.6 0 0 1 8.5 2.6c0 6.1-8.5 11.2-8.5 11.2Z"/>'),
     "play": (True, '<path d="M7.5 4.8v14.4a.6.6 0 0 0 .9.5l11.6-7.2a.6.6 0 0 0 0-1L8.4 4.3a.6.6 0 0 0-.9.5Z"/>'),
     "pause": (True, '<rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/>'),
     "stop": (True, '<rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/>'),

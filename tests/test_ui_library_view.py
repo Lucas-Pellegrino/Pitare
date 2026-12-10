@@ -1,0 +1,90 @@
+"""Tests offscreen de la vue Bibliothèque (sections En cours / Favoris / Suivi / Historique)."""
+
+import os
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from pitare.library import Library
+from pitare.ui.library_view import LibraryView
+
+SECTION_KEYS = ("ongoing", "favorites", "tracking", "history")
+
+
+@pytest.fixture(scope="module")
+def app():
+    """Une seule QApplication pour tout le module (Qt offscreen)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+def _work(lib, key="tmdb:tv:1399", title="GoT", **kw):
+    w = lib.work(key)
+    w.update({"title": title, "kind": kw.pop("kind", "tv"), "tmdb_id": 1399, **kw})
+    lib.save()
+    return w
+
+
+def test_sections_present_and_empty_state(app, tmp_path):
+    view = LibraryView(Library(tmp_path / "lib.json"))
+    view.show()
+    assert tuple(view.sections.keys()) == SECTION_KEYS
+    assert view.empty_wrap.isVisible()  # rien en bibliothèque -> état vide
+    view.close()
+    view.deleteLater()
+
+
+def test_ongoing_card_emits_play(app, tmp_path):
+    lib = Library(tmp_path / "lib.json")
+    _work(lib, last_uri="magnet:e1", last_title="GoT S01E03", last_progress=0.42,
+          last_season=1, last_episode=3, last_updated=100.0)
+    view = LibraryView(lib)
+    view.show()
+    assert not view.empty_wrap.isVisible()
+    grid = view.sections["ongoing"]
+    assert grid.count() == 1
+    received = []
+    view.play_requested.connect(received.append)
+    view._play_card(grid.item(0))
+    assert len(received) == 1
+    assert received[0].uri == "magnet:e1"
+    view.close()
+    view.deleteLater()
+
+
+def test_favorites_and_tracking_sections(app, tmp_path):
+    lib = Library(tmp_path / "lib.json")
+    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
+    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
+    view = LibraryView(lib)
+    view.show()
+    assert view.sections["favorites"].count() == 1
+    assert view.sections["tracking"].count() == 1
+    assert view.sections["ongoing"].count() == 0
+    view.close()
+    view.deleteLater()
+
+
+def test_history_section_lists_recent_plays(app, tmp_path):
+    lib = Library(tmp_path / "lib.json")
+    lib.record_play("magnet:a", "Film A", 0.9)
+    view = LibraryView(lib)
+    view.show()
+    assert view.sections["history"].count() == 1
+    view.close()
+    view.deleteLater()
+
+
+def test_refresh_picks_up_new_entries(app, tmp_path):
+    lib = Library(tmp_path / "lib.json")
+    view = LibraryView(lib)
+    view.show()
+    assert view.sections["favorites"].count() == 0
+    lib.set_favorite("tmdb:movie:1", True, title="X", kind="movie", tmdb_id=1)
+    view.refresh()
+    assert view.sections["favorites"].count() == 1
+    view.close()
+    view.deleteLater()

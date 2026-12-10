@@ -37,7 +37,7 @@ from . import icons as ui_icons
 from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget
 from .downloads_view import DownloadsView
-from .history_view import HistoryView
+from .library_view import LibraryView
 from .media_detail_page import MediaDetailPage
 from .mini_player import MiniPlayer
 from .search_tab import SearchTab
@@ -157,9 +157,10 @@ class MainWindow(QMainWindow):
         self.downloads = DownloadsView(client)
         self.stack.addWidget(self.downloads)
 
-        self.history_view = HistoryView(self.library)
-        self.history_view.play_requested.connect(self._play_entry)
-        self.stack.addWidget(self.history_view)
+        self.library_view = LibraryView(self.library)
+        self.library_view.play_requested.connect(self._play)  # _play reprend via get_progress(uri)
+        self.library_view.open_media.connect(self._open_work_detail)
+        self.stack.addWidget(self.library_view)  # index 5
 
         # page detail plein ecran unique, partagee par Recherche et Catalogue
         self.detail_page = MediaDetailPage(client)
@@ -286,6 +287,20 @@ class MainWindow(QMainWindow):
         self.detail_page.show_media(result)
         self.stack.setCurrentIndex(6)
 
+    def _open_work_detail(self, work: dict) -> None:
+        """Ouvre la fiche média d'une œuvre de la bibliothèque."""
+        result = TorrentResult(
+            title=work.get("title") or work.get("media_key") or "",
+            uri=work.get("last_uri") or "",
+            media_type=work.get("kind") or "movie",
+            extra={"tmdb_id": work.get("tmdb_id") or 0,
+                   "anilist_id": work.get("anilist_id") or 0,
+                   "poster": work.get("poster") or "",
+                   "overview": work.get("overview") or "",
+                   "local": True},
+        )
+        self._show_detail(result)
+
     def _on_detail_back(self) -> None:
         self.stack.setCurrentIndex(self._detail_return_row)
 
@@ -335,7 +350,7 @@ class MainWindow(QMainWindow):
 
     def _on_section(self, row: int) -> None:
         self.stack.setCurrentIndex(row)
-        titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.history")]
+        titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library")]
         if 0 <= row < len(titles):
             self.page_title.setText(titles[row])
         if row == 1:
@@ -347,7 +362,7 @@ class MainWindow(QMainWindow):
         else:
             self.downloads.stop()
         if row == 5:
-            self.history_view.refresh()
+            self.library_view.refresh()
 
     def _refresh_daemon_label(self) -> None:
         h = self.client.health()

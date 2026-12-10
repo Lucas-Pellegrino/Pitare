@@ -22,7 +22,7 @@ NAV = [
     ("nav.series", "tv"),
     ("nav.anime", "sparkles"),
     ("nav.downloads", "download"),
-    ("nav.history", "clock"),
+    ("nav.library", "bookmark"),
 ]
 
 
