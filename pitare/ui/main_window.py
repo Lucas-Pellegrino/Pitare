@@ -167,7 +167,7 @@ class MainWindow(QMainWindow):
         self.downloads = DownloadsView(client)
         self.stack.addWidget(self.downloads)
 
-        self.library_view = LibraryView(self.library)
+        self.library_view = LibraryView(self.library, client)
         self.library_view.play_requested.connect(self._play)  # _play reprend via get_progress(uri)
         self.library_view.open_media.connect(self._open_work_detail)
         self.library_view.next_episode_requested.connect(self._play_next_episode)
@@ -773,8 +773,10 @@ class MainWindow(QMainWindow):
                     self.library.set_tmdb_id(key, tmdb_id)  # persisté pour la prochaine fois
             if not tmdb_id:
                 return {"error": "no_tmdb"}
-            show = self.client.show(tmdb_id)
-            seasons = show.get("seasons", []) if isinstance(show, dict) else []
+            seasons = work.get("seasons")  # en cache si la vue les a déjà calculées
+            if seasons is None:
+                show = self.client.show(tmdb_id)
+                seasons = show.get("seasons", []) if isinstance(show, dict) else []
             nxt = self.library.next_unwatched_episode(key, seasons)
             if nxt is None:
                 return None

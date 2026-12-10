@@ -1,18 +1,25 @@
-"""Vue Bibliothèque : sections à cartes — En cours, Favoris, Suivi, Historique.
+"""Vue Bibliothèque v2 : sections repliables en carrousel — En cours, Favoris,
+Suivi, Vus, Torrents bruts, Historique (groupé par œuvre).
 
-Les entrées sont des œuvres (work_key) stockées dans Library.works, plus
-l'historique brut des lectures récentes. Cartes poster façon catalogue.
+Les entrées sont des œuvres (`works`, clé work_key : media_key TMDB/AniList ou
+`local:<uri>` pour un torrent brut). Cartes poster façon catalogue, vignettes
+mises en cache disque. Filtre par titre + tri (récents/titre) en haut de vue.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+import time
+
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMenu,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -25,9 +32,35 @@ from ..i18n import tr
 from ..library import Library
 from . import icons as ui_icons
 from .empty_state import ICON_COLOR
+from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
-SECTION_KEYS = ("ongoing", "favorites", "tracking", "history")
+SECTION_KEYS = ("ongoing", "favorites", "tracking", "watched", "torrents", "history")
+
+
+class _SeasonsWorker(QThread):
+    """Récupère les saisons TMDB d'une œuvre en arrière-plan (épisode suivant / vu)."""
+
+    done = Signal(str, list)  # work_key, seasons
+    failed = Signal(str)  # work_key
+
+    def __init__(self, client, tmdb_id: int, work_key: str) -> None:
+        super().__init__()
+        self._client = client
+        self._tmdb_id = tmdb_id
+        self._work_key = work_key
+        self.cancelled = False
+
+    def run(self) -> None:
+        try:
+            show = self._client.show(self._tmdb_id)
+            seasons = show.get("seasons", []) if isinstance(show, dict) else []
+        except Exception:
+            if not self.cancelled:
+                self.failed.emit(self._work_key)
+            return
+        if not self.cancelled:
+            self.done.emit(self._work_key, seasons)
 
 
 class LibraryView(QWidget):
@@ -35,17 +68,48 @@ class LibraryView(QWidget):
     open_media = Signal(object)  # dict work -> fiche média de MainWindow
     next_episode_requested = Signal(object)  # dict work -> lecture de l'épisode suivant
 
-    def __init__(self, library: Library) -> None:
+    def __init__(self, library: Library, client=None) -> None:
         super().__init__()
         self.library = library
+        self.client = client  # ElementumClient, pour les saisons TMDB (épisode suivant / vu)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
-        self._thumb_items: dict[str, QListWidgetItem] = {}
-        self._seasons_cache: dict[str, list[dict]] = {}  # work_key -> saisons TMDB
+        self._thumb_items: dict[str, list[QListWidgetItem]] = {}  # work_key -> items (multi-sections)
+        self._last_open: dict[str, float] = {}  # debounce des clics (double-clic = 2 signaux)
+        self._seasons_workers: list[_SeasonsWorker] = []  # refs vivantes jusqu'au finished
+        self._seasons: dict[str, list[dict]] = {}  # work_key -> saisons TMDB connues
         self.destroyed.connect(self.loader.stop)
+        self.destroyed.connect(self._stop_workers)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 12, 16, 12)
+        layout.setSpacing(8)
+
+        # barre d'outils : filtre + tri + résumé + tout supprimer
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
+        self.search_edit = QLineEdit()
+        self.search_edit.setObjectName("librarySearch")
+        self.search_edit.setPlaceholderText(tr("library.search.placeholder"))
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setMaximumWidth(320)  # le résumé + 'Tout supprimer' gardent la place à droite
+        self.search_edit.textChanged.connect(lambda _t: self.refresh())
+        bar.addWidget(self.search_edit)
+        self.sort_box = QComboBox()
+        self.sort_box.addItem(tr("library.sort.recent"), "recent")
+        self.sort_box.addItem(tr("library.sort.title"), "title")
+        self.sort_box.currentIndexChanged.connect(lambda _i: self.refresh())
+        bar.addWidget(self.sort_box)
+        self.summary_label = QLabel("")
+        self.summary_label.setObjectName("subtitle")
+        self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        bar.addWidget(self.summary_label, 1)  # le résumé prend la place restante, bouton visible
+        self.clear_btn = QPushButton(tr("library.clear_all"))
+        self.clear_btn.setObjectName("danger")
+        self.clear_btn.setVisible(False)
+        self.clear_btn.clicked.connect(self._clear_all)
+        bar.addWidget(self.clear_btn)
+        layout.addLayout(bar)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
@@ -59,12 +123,18 @@ class LibraryView(QWidget):
         self.scroll.setWidget(self.container)
 
         self.sections: dict[str, QListWidget] = {}
-        self._section_blocks: dict[str, QWidget] = {}
+        self._section_blocks: dict[str, CollapsibleSection] = {}
+        self._collapsed: dict[str, bool] = {}
+        self._grid_mode: dict[str, bool] = {}
         for key in SECTION_KEYS:
-            block, grid = self._make_section(key)
+            sec = CollapsibleSection(tr(f"library.section.{key}"), allow_grid=True)
+            sec.header.toggled.connect(lambda expanded, k=key: self._on_section_toggled(k, expanded))
+            sec.header.grid_toggled.connect(lambda g, k=key: self._on_grid_toggled(k, g))
+            self.body.addWidget(sec)
+            grid = self._make_grid()
+            sec.add_body(grid)
             self.sections[key] = grid
-            self._section_blocks[key] = block
-            self.body.addWidget(block)
+            self._section_blocks[key] = sec
         self.body.addStretch(1)
 
         # état vide global
@@ -86,23 +156,16 @@ class LibraryView(QWidget):
 
     # --- structure -------------------------------------------------------------
 
-    def _make_section(self, key: str) -> tuple[QWidget, QListWidget]:
-        block = QWidget()
-        bl = QVBoxLayout(block)
-        bl.setContentsMargins(0, 0, 0, 0)
-        bl.setSpacing(8)
-        header = QHBoxLayout()
-        title = QLabel(tr(f"library.section.{key}"))
-        title.setObjectName("sectionTitle")
-        header.addWidget(title)
-        header.addStretch(1)
-        bl.addLayout(header)
+    def _make_grid(self) -> QListWidget:
         grid = QListWidget()
         grid.setObjectName("cardGrid")
         grid.setViewMode(QListWidget.ViewMode.IconMode)
-        grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
-        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        # pas de hauteur fixe : la grille grandit dans le QScrollArea global (toutes les cartes visibles)
+        grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
+        # carrousel par défaut : une ligne horizontale scrollable (voir _apply_grid_flow)
+        grid.setFlow(QListWidget.Flow.LeftToRight)
+        grid.setWrapping(False)
+        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         grid.setResizeMode(QListWidget.ResizeMode.Adjust)
         grid.setIconSize(CARD_SIZE)
         grid.setSpacing(16)
@@ -112,35 +175,83 @@ class LibraryView(QWidget):
         grid.itemActivated.connect(lambda _it, g=grid: self._on_card_clicked(g))  # Entrée clavier
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         grid.customContextMenuRequested.connect(lambda pos, g=grid: self._show_context_menu(g, pos))
-        bl.addWidget(grid)
-        return block, grid
+        return grid
+
+    def _on_section_toggled(self, key: str, expanded: bool) -> None:
+        self._collapsed[key] = not expanded
+
+    def _on_grid_toggled(self, key: str, grid_mode: bool) -> None:
+        self._grid_mode[key] = grid_mode
+        self._apply_grid_flow(key)
+        self._adjust_heights()
+
+    def _apply_grid_flow(self, key: str) -> None:
+        grid = self.sections.get(key)
+        if grid is None:
+            return
+        if self._grid_mode.get(key, False):
+            grid.setFlow(QListWidget.Flow.TopToBottom)
+            grid.setWrapping(True)
+            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        else:
+            grid.setFlow(QListWidget.Flow.LeftToRight)
+            grid.setWrapping(False)
+            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     # --- contenu ---------------------------------------------------------------
 
     def _entries(self) -> dict[str, list[dict]]:
         works = self.library.works()
-        ongoing = [w for w in works if w.get("last_uri") and 0 < float(w.get("last_progress") or 0) < 1]
+        ongoing = [w for w in works if w.get("last_uri") and 0.02 <= float(w.get("last_progress") or 0) < 0.98]
         favorites = [w for w in works if w.get("favorite")]
         tracking = [w for w in works if w.get("tracking")]
-        history = []
+        watched = [w for w in works if self.library.work_watched(w.get("work_key") or "", self._seasons.get(w.get("work_key") or ""))]
+        torrents = [w for w in works if (w.get("work_key") or "").startswith("local:")]
+        # historique groupé par œuvre (une carte par work_key, dernière lecture)
+        by_work: dict[str, dict] = {}
         for e in self.library.history():
-            history.append({"work_key": e.get("work_key", ""), "title": e.get("title", e.get("uri", "")),
-                            "uri": e.get("uri", ""), "progress": e.get("progress", 0),
-                            "updated": e.get("updated", 0), "kind": "history"})
-        return {"ongoing": ongoing, "favorites": favorites, "tracking": tracking, "history": history}
+            wk = e.get("work_key") or f"local:{e.get('uri', '')}"
+            cur = by_work.get(wk)
+            if cur is None or (e.get("last_played") or 0) > (cur.get("last_played") or 0):
+                by_work[wk] = {"work_key": wk, "title": e.get("title", ""), "uri": e.get("uri", ""),
+                               "progress": e.get("progress", 0), "last_played": e.get("last_played", 0),
+                               "kind": "history", "poster": e.get("poster")}
+        history = sorted(by_work.values(), key=lambda e: e.get("last_played") or 0, reverse=True)
+        return {"ongoing": ongoing, "favorites": favorites, "tracking": tracking,
+                "watched": watched, "torrents": torrents, "history": history}
 
     def refresh(self) -> None:
         entries = self._entries()
+        q = self.search_edit.text().strip().lower()
+        sort_mode = self.sort_box.currentData() or "recent"
+        total = 0
         for key, grid in self.sections.items():
+            items = entries[key]
+            if q:
+                items = [w for w in items if q in (w.get("last_title") or w.get("title") or "").lower()]
+            if sort_mode == "title":
+                items = sorted(items, key=lambda w: (w.get("last_title") or w.get("title") or "").lower())
+            else:
+                items = sorted(items, key=lambda w: w.get("last_played") or w.get("last_updated") or w.get("updated") or 0, reverse=True)
+            total += len(entries[key])
             grid.clear()
-            self._thumb_items.clear()
-            for w in entries[key]:
+            for w in items:
                 self._add_card(grid, w)
             block = self._section_blocks[key]
-            block.setVisible(bool(entries[key]))
-        has = any(entries.values())
+            visible = bool(items)
+            block.setVisible(bool(entries[key]))  # section affichée si la biblio la contient (même filtrée à 0)
+            if visible:
+                block.set_collapsed(self._collapsed.get(key, False))
+                block.set_grid_mode(self._grid_mode.get(key, False))
+                self._apply_grid_flow(key)
+        has = total > 0
         self.empty_wrap.setVisible(not has)
         self.scroll.setVisible(has)
+        self.clear_btn.setVisible(has)
+        parts = [f"{tr('library.section.' + k)} ({len(entries[k])})" for k in SECTION_KEYS if entries[k]]
+        self.summary_label.setText(" · ".join(parts))
+        self._adjust_heights()
 
     def _add_card(self, grid: QListWidget, w: dict) -> None:
         item = QListWidgetItem()
@@ -150,7 +261,7 @@ class LibraryView(QWidget):
         item.setToolTip(title)
         grid.addItem(item)
         key = w.get("work_key") or title
-        self._thumb_items[key] = item
+        self._thumb_items.setdefault(key, []).append(item)
         badge = ""
         progress = -1.0
         if w.get("kind") == "history":
@@ -168,7 +279,30 @@ class LibraryView(QWidget):
         if url:
             self.loader.request(key, url, title)
 
-    # --- actions ---------------------------------------------------------------
+    def _adjust_heights(self) -> None:
+        cols = max(1, (self.scroll.viewport().width() - 8) // (CARD_SIZE.width() + 16))
+        for key, grid in self.sections.items():
+            n = grid.count()
+            if not n or self._collapsed.get(key):
+                continue
+            if self._grid_mode.get(key):
+                rows = -(-n // cols)
+                grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
+            else:
+                grid.setFixedHeight(CARD_SIZE.height() + 4 + 8)  # carrousel : une ligne
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._adjust_heights()
+
+    # --- actions cartes --------------------------------------------------------
+
+    def _claim_open(self, key: str, delay: float = 0.5) -> bool:
+        now = time.monotonic()
+        if now - self._last_open.get(key, 0.0) < delay:
+            return False
+        self._last_open[key] = now
+        return True
 
     def _current_work(self, grid: QListWidget) -> dict | None:
         item = grid.currentItem()
@@ -178,23 +312,17 @@ class LibraryView(QWidget):
         return TorrentResult(
             title=w.get("last_title") or w.get("title") or "",
             uri=w.get("last_uri") or w.get("uri") or "",
-            media_type=w.get("kind") or "movie",
+            media_type=w.get("kind") if w.get("kind") != "history" else "movie",
             extra={"work_key": w.get("work_key", ""), "local": True,
                    "season": w.get("last_season"), "episode": w.get("last_episode"),
                    "tmdb_id": w.get("tmdb_id") or 0, "anilist_id": w.get("anilist_id") or 0},
         )
 
-    def _play_card(self, item: QListWidgetItem) -> None:
-        w = item.data(Qt.ItemDataRole.UserRole) if item else None
-        if not w:
-            return
-        if w.get("last_uri") or w.get("uri"):
-            self.play_requested.emit(self._work_torrent(w))
-        else:
-            self.open_media.emit(w)
-
     def _on_card_clicked(self, grid: QListWidget) -> None:
-        """Clic carte : reprise si l'œuvre a une lecture en cours, sinon fiche média."""
+        """Clic carte : reprise si l'œuvre a une lecture, sinon fiche média."""
+        key = id(grid)
+        if not self._claim_open(f"grid{key}"):
+            return
         w = self._current_work(grid)
         if not w:
             return
@@ -203,81 +331,166 @@ class LibraryView(QWidget):
         else:
             self.open_media.emit(w)
 
-    # --- épisode suivant / menu contextuel -------------------------------------
+    # --- menu contextuel --------------------------------------------------------
 
-    def _next_episode_of(self, w: dict) -> tuple[int, int] | None:
-        key = w.get("work_key") or ""
-        seasons = self._seasons_cache.get(key)
-        if seasons is None:
-            return None
-        return self.library.next_unwatched_episode(key, seasons)
-
-    def _request_next_episode(self, grid: QListWidget) -> None:
-        w = self._current_work(grid)
-        if w and self._next_episode_of(w) is not None:
-            self.next_episode_requested.emit(w)
-
-    def _remove_favorite(self, grid: QListWidget) -> None:
-        w = self._current_work(grid)
-        if w:
-            self.library.set_favorite(w.get("work_key", ""), False)
-            self.refresh()
-
-    def _untrack(self, grid: QListWidget) -> None:
-        w = self._current_work(grid)
-        if w:
-            self.library.set_tracking(w.get("work_key", ""), False)
-            self.refresh()
-
-    def _delete_card(self, grid: QListWidget) -> None:
-        """Supprime la carte : l'œuvre (+ son historique) ou l'entrée d'historique seule."""
+    def _context_actions_for(self, grid: QListWidget) -> list:
+        """Actions contextuelles de la carte courante (testable sans exec de menu)."""
         w = self._current_work(grid)
         if not w:
-            return
-        from PySide6.QtWidgets import QMessageBox
-
-        if w.get("kind") == "history" and w.get("uri"):
-            msg = tr("confirm.delete_history")
+            return []
+        key = w.get("work_key") or ""
+        actions = []
+        if w.get("last_uri") or w.get("uri"):
+            actions.append(("resume", tr("library.ctx.resume"), lambda: self.play_requested.emit(self._work_torrent(w))))
+        tmdb_id = int(w.get("tmdb_id") or 0)
+        if (tmdb_id or w.get("anilist_id")) and w.get("kind") in ("tv", "episode", None):
+            actions.append(("next_episode", tr("library.ctx.next_episode"), lambda: self._request_next_episode(w)))
+        actions.append(("open", tr("library.ctx.open"), lambda: self.open_media.emit(w)))
+        if w.get("favorite"):
+            actions.append(("remove_fav", tr("library.ctx.remove_fav"), lambda: self._set_flag(key, "favorite", False)))
         else:
-            msg = tr("confirm.delete_work").format(title=w.get("title") or w.get("work_key") or "")
-        if (
-            QMessageBox.question(
-                self, tr("confirm.title"), msg,
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            != QMessageBox.StandardButton.Yes
-        ):
-            return
-        if w.get("kind") == "history" and w.get("uri"):
-            self.library.remove_history_entry(w["uri"])
+            actions.append(("add_fav", tr("library.ctx.add_fav"), lambda: self._set_flag(key, "favorite", True)))
+        if w.get("tracking"):
+            actions.append(("untrack", tr("library.ctx.untrack"), lambda: self._set_flag(key, "tracking", False)))
         else:
-            self.library.remove_work(w.get("work_key", ""))
-        self.refresh()
+            actions.append(("track", tr("library.ctx.track"), lambda: self._set_flag(key, "tracking", True)))
+        watched = self.library.work_watched(key, self._seasons.get(key))
+        if watched:
+            actions.append(("mark_unwatched", tr("library.ctx.mark_unwatched"), lambda: self._toggle_watched(w, False)))
+        else:
+            actions.append(("mark_watched", tr("library.ctx.mark_watched"), lambda: self._toggle_watched(w, True)))
+        actions.append(("delete", tr("library.ctx.delete"), lambda: self._delete_card(grid)))
+        return actions
 
     def _show_context_menu(self, grid: QListWidget, pos) -> None:
+        entries = self._context_actions_for(grid)
+        if not entries:
+            return
+        menu = QMenu(self)
+        for _name, label, fn in entries:
+            menu.addAction(label, fn)
+        menu.exec(grid.viewport().mapToGlobal(pos))
+
+    def _set_flag(self, work_key: str, flag: str, on: bool) -> None:
+        if flag == "favorite":
+            self.library.set_favorite(work_key, on)
+        else:
+            self.library.set_tracking(work_key, on)
+        self.refresh()
+
+    def _request_next_episode(self, w: dict) -> None:
+        """Épisode suivant autonome : calcule les saisons en worker si besoin, puis émet."""
+        key = w.get("work_key") or ""
+        tmdb_id = int(w.get("tmdb_id") or 0)
+        if tmdb_id and self.client is not None and key not in self._seasons:
+            self._fetch_seasons(tmdb_id, key, then=lambda: self._emit_next_episode(w))
+        else:
+            self._emit_next_episode(w)
+
+    def _fetch_seasons(self, tmdb_id: int, work_key: str, then=None) -> None:
+        worker = _SeasonsWorker(self.client, tmdb_id, work_key)
+        worker.done.connect(lambda k, s: self._on_seasons_done(k, s, then))
+        worker.failed.connect(lambda k: self._on_seasons_failed(k, then))
+        self._seasons_workers.append(worker)
+        worker.finished.connect(lambda w=worker: self._drop_worker(w))
+        worker.start()
+
+    def _on_seasons_done(self, work_key: str, seasons: list, then=None) -> None:
+        self._seasons[work_key] = seasons
+        if then:
+            then()
+        self.refresh()
+
+    def _on_seasons_failed(self, work_key: str, then=None) -> None:
+        if then:
+            then()
+
+    def _emit_next_episode(self, w: dict) -> None:
+        key = w.get("work_key") or ""
+        seasons = self._seasons.get(key)
+        if seasons is not None and self.library.next_unwatched_episode(key, seasons) is None:
+            return  # tout est vu : main_window notifie via le flux normal si lancé malgré tout
+        w = dict(w)
+        if seasons is not None:
+            w["seasons"] = seasons
+        self.next_episode_requested.emit(w)
+
+    def _toggle_watched(self, w: dict, on: bool) -> None:
+        """Marque l'œuvre comme vue (tous les épisodes si saisons connues, sinon progress=1)."""
+        key = w.get("work_key") or ""
+        seasons = self._seasons.get(key)
+        if on:
+            if seasons:
+                for s in seasons:
+                    sn = int(s.get("season_number") or 0)
+                    if sn <= 0:
+                        continue
+                    for ep in range(1, int(s.get("episode_count") or 0) + 1):
+                        self.library.mark_episode_watched(key, sn, ep)
+            else:
+                with self.library._lock:
+                    wk = self.library.work(key)
+                    wk["last_progress"] = 1.0
+                    self.library._save_locked()
+        else:
+            if seasons:
+                with self.library._lock:
+                    wk = self.library.work(key)
+                    wk["watched_episodes"] = []
+                    self.library._save_locked()
+            else:
+                with self.library._lock:
+                    wk = self.library.work(key)
+                    wk["last_progress"] = 0.0
+                    self.library._save_locked()
+        self.refresh()
+
+    def _delete_card(self, grid: QListWidget) -> None:
         w = self._current_work(grid)
         if not w:
             return
-        menu = QMenu(self)
-        if w.get("last_uri") or w.get("uri"):
-            menu.addAction(tr("library.ctx.resume"), lambda: self.play_requested.emit(self._work_torrent(w)))
-        if self._next_episode_of(w) is not None:
-            menu.addAction(tr("library.ctx.next_episode"), lambda: self._request_next_episode(grid))
-        menu.addAction(tr("library.ctx.open"), lambda: self.open_media.emit(w))
-        if w.get("favorite"):
-            menu.addAction(tr("library.ctx.remove_fav"), lambda: self._remove_favorite(grid))
-        if w.get("tracking"):
-            menu.addAction(tr("library.ctx.untrack"), lambda: self._untrack(grid))
-        menu.addSeparator()
-        menu.addAction(tr("library.ctx.delete"), lambda: self._delete_card(grid))
-        menu.exec(grid.viewport().mapToGlobal(pos))
+        key = w.get("work_key") or ""
+        if w.get("kind") == "history" and w.get("uri"):
+            msg = tr("confirm.delete_history")
+            if QMessageBox.question(self, tr("confirm.title"), msg,
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            self.library.remove_history_entry(w["uri"])
+        else:
+            msg = tr("confirm.delete_work").format(title=w.get("title") or key)
+            if QMessageBox.question(self, tr("confirm.title"), msg,
+                                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                return
+            self.library.remove_work(key)
+        self._thumb_items.pop(key, None)
+        self.refresh()
+
+    def _clear_all(self) -> None:
+        n = len(self.library.data.get("works", {}))
+        msg = tr("confirm.clear_library").format(n=n)
+        if QMessageBox.question(self, tr("confirm.title"), msg,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return
+        self.library.data["works"] = {}
+        self.library.data["history"] = {}
+        self.library.save()
+        self._thumb_items.clear()
+        self.refresh()
+
+    def _stop_workers(self) -> None:
+        for w in list(self._seasons_workers):
+            w.cancelled = True
+            w.wait(2000)
+        self._seasons_workers.clear()
+
+    def _drop_worker(self, worker) -> None:
+        if worker in self._seasons_workers:
+            self._seasons_workers.remove(worker)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
-        item = self._thumb_items.get(key)
-        if item is None:
-            return
-        w = item.data(Qt.ItemDataRole.UserRole)
-        title = w.get("last_title") or w.get("title") or "?"
-        item.setIcon(compose_card(pix, title, w.get("_badge") or "", progress=float(w.get("_progress") or -1.0)))
+        for item in self._thumb_items.get(key, []):
+            w = item.data(Qt.ItemDataRole.UserRole)
+            title = w.get("last_title") or w.get("title") or "?"
+            item.setIcon(compose_card(pix, title, w.get("_badge") or "", progress=float(w.get("_progress") or -1.0)))

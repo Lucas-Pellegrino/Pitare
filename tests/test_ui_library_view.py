@@ -1,15 +1,16 @@
-"""Tests offscreen de la vue Bibliothèque (sections En cours / Favoris / Suivi / Historique)."""
+"""Tests offscreen de la vue Bibliothèque v2 (sections carrousel : En cours / Favoris /
+Suivi / Vus / Torrents / Historique groupé, filtre, tri, menus contextuels)."""
 
 import os
 
 import pytest
-from PySide6.QtWidgets import QMessageBox
-from PySide6.QtWidgets import QApplication
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMessageBox, QApplication
 
 from pitare.library import Library
-from pitare.ui.library_view import LibraryView
+from pitare.ui.library_view import LibraryView, SECTION_KEYS
 
-SECTION_KEYS = ("ongoing", "favorites", "tracking", "history")
+EXPECTED_SECTIONS = ("ongoing", "favorites", "tracking", "watched", "torrents", "history")
 
 
 @pytest.fixture(scope="module")
@@ -22,6 +23,20 @@ def app():
     application.quit()
 
 
+class FakeClient:
+    """Client factice : show() renvoie des saisons bidons."""
+
+    def __init__(self, seasons=None):
+        self._seasons = seasons if seasons is not None else [{"season_number": 1, "episode_count": 3}]
+
+    def show(self, tmdb_id):
+        return {"seasons": self._seasons}
+
+
+def _lib(tmp_path) -> Library:
+    return Library(tmp_path / "lib.json")
+
+
 def _work(lib, key="tmdb:tv:1399", title="GoT", **kw):
     w = lib.work(key)
     w.update({"title": title, "kind": kw.pop("kind", "tv"), "tmdb_id": 1399, **kw})
@@ -29,188 +44,254 @@ def _work(lib, key="tmdb:tv:1399", title="GoT", **kw):
     return w
 
 
+# --- structure ---------------------------------------------------------------
+
+
 def test_sections_present_and_empty_state(app, tmp_path):
-    view = LibraryView(Library(tmp_path / "lib.json"))
+    view = LibraryView(_lib(tmp_path))
     view.show()
-    assert tuple(view.sections.keys()) == SECTION_KEYS
-    assert view.empty_wrap.isVisible()  # rien en bibliothèque -> état vide
+    assert tuple(view.sections.keys()) == EXPECTED_SECTIONS
+    assert all(hasattr(view._section_blocks[k], "set_collapsed") for k in EXPECTED_SECTIONS)
+    assert view.empty_wrap.isVisibleTo(view)  # biblio vide -> état vide
     view.close()
-    view.deleteLater()
 
 
-def test_ongoing_card_emits_play(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
-    _work(lib, last_uri="magnet:e1", last_title="GoT S01E03", last_progress=0.42,
-          last_season=1, last_episode=3, last_updated=100.0)
+def test_sections_are_collapsible_and_carousel(app, tmp_path):
+    from PySide6.QtWidgets import QListWidget
+
+    lib = _lib(tmp_path)
+    lib.set_favorite("tmdb:movie:1", True, title="Film", kind="movie", tmdb_id=1)
     view = LibraryView(lib)
-    view.show()
-    assert not view.empty_wrap.isVisible()
-    grid = view.sections["ongoing"]
-    assert grid.count() == 1
-    received = []
-    view.play_requested.connect(received.append)
-    view._play_card(grid.item(0))
-    assert len(received) == 1
-    assert received[0].uri == "magnet:e1"
-    view.close()
-    view.deleteLater()
-
-
-def test_ongoing_card_click_resumes(app, tmp_path):
-    """Un clic sur une carte 'En cours' lance la reprise (pas la fiche)."""
-    lib = Library(tmp_path / "lib.json")
-    _work(lib, last_uri="magnet:e1", last_title="GoT S01E03", last_progress=0.42,
-          last_season=1, last_episode=3, last_updated=100.0)
-    view = LibraryView(lib)
-    view.show()
-    grid = view.sections["ongoing"]
-    grid.setCurrentItem(grid.item(0))
-    played, opened = [], []
-    view.play_requested.connect(played.append)
-    view.open_media.connect(opened.append)
-    view._on_card_clicked(grid)
-    assert len(played) == 1 and played[0].uri == "magnet:e1"
-    assert not opened
-    view.close()
-    view.deleteLater()
-
-
-def test_favorite_card_click_opens_detail(app, tmp_path):
-    """Une carte sans URI (favori jamais joué) ouvre la fiche média."""
-    lib = Library(tmp_path / "lib.json")
-    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    view = LibraryView(lib)
+    view.resize(1200, 800)
     view.show()
     grid = view.sections["favorites"]
-    grid.setCurrentItem(grid.item(0))
-    played, opened = [], []
-    view.play_requested.connect(played.append)
-    view.open_media.connect(opened.append)
-    view._on_card_clicked(grid)
-    assert not played and len(opened) == 1
-    assert opened[0]["work_key"] == "tmdb:movie:550"
+    assert grid.count() == 1
+    assert grid.flow() == QListWidget.Flow.LeftToRight  # carrousel par défaut
+    sec = view._section_blocks["favorites"]
+    sec.set_collapsed(True)
+    assert sec.is_collapsed() and not grid.isVisibleTo(view)
+    sec.set_collapsed(False)
+    assert grid.isVisibleTo(view)
+    # mode grille via le bouton
+    sec.set_grid_mode(True)
+    assert grid.flow() == QListWidget.Flow.TopToBottom
     view.close()
-    view.deleteLater()
 
 
-def test_favorites_and_tracking_sections(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
-    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
+# --- contenu -----------------------------------------------------------------
+
+
+def test_history_grouped_by_work(app, tmp_path):
+    """Deux lectures (2 URIs) de la même œuvre = UNE carte dans Historique."""
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:a", "Film", 0.5, extra={"work_key": "tmdb:movie:1"})
+    lib.record_play("magnet:b", "Film", 0.7, extra={"work_key": "tmdb:movie:1"})
     view = LibraryView(lib)
-    view.show()
-    assert view.sections["favorites"].count() == 1
-    assert view.sections["tracking"].count() == 1
-    assert view.sections["ongoing"].count() == 0
-    view.close()
-    view.deleteLater()
-
-
-def test_history_section_lists_recent_plays(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
-    lib.record_play("magnet:a", "Film A", 0.9)
-    view = LibraryView(lib)
-    view.show()
+    view.refresh()
     assert view.sections["history"].count() == 1
+    assert view.sections["ongoing"].count() == 1  # aussi dans En cours
     view.close()
-    view.deleteLater()
+
+
+def test_torrents_section_holds_local_works(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:r", "Torrent brut", 0.5)  # work_key local:...
+    view = LibraryView(lib)
+    view.refresh()
+    assert view.sections["torrents"].count() == 1
+    assert view.sections["ongoing"].count() == 1
+    view.close()
+
+
+def test_watched_section(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:f", "Film vu", 0.99)  # local:... à 99% -> vu
+    view = LibraryView(lib)
+    view.refresh()
+    assert view.sections["watched"].count() == 1
+    view.close()
+
+
+def test_search_filter_and_sort(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.set_favorite("tmdb:movie:1", True, title="Alpha", kind="movie", tmdb_id=1)
+    lib.set_favorite("tmdb:movie:2", True, title="Beta", kind="movie", tmdb_id=2)
+    view = LibraryView(lib)
+    view.show()
+    assert view.sections["favorites"].count() == 2
+    view.search_edit.setText("alp")
+    assert view.sections["favorites"].count() == 1
+    view.search_edit.setText("")
+    assert view.sections["favorites"].count() == 2
+    view.sort_box.setCurrentIndex(1)  # titre
+    assert view.sections["favorites"].item(0).data(256).get("title") == "Alpha"
+    view.close()
+
+
+def test_summary_counts(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.set_favorite("tmdb:movie:1", True, title="Film", kind="movie", tmdb_id=1)
+    view = LibraryView(lib)
+    view.refresh()
+    assert "Favoris (1)" in view.summary_label.text()
+    view.close()
+
+
+# --- clics -------------------------------------------------------------------
+
+
+def test_ongoing_card_click_emits_play(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:a", "Film A", 0.5, extra={"work_key": "tmdb:movie:1", "kind": "movie"})
+    view = LibraryView(lib)
+    view.show()
+    received = []
+    view.play_requested.connect(received.append)
+    grid = view.sections["ongoing"]
+    grid.setCurrentRow(0)
+    view._on_card_clicked(grid)
+    assert len(received) == 1 and received[0].uri == "magnet:a"
+    view.close()
+
+
+def test_favorite_card_without_uri_opens_detail(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
+    view = LibraryView(lib)
+    view.show()
+    opened = []
+    view.open_media.connect(opened.append)
+    grid = view.sections["favorites"]
+    grid.setCurrentRow(0)
+    view._on_card_clicked(grid)
+    assert len(opened) == 1 and opened[0]["work_key"] == "tmdb:movie:550"
+    view.close()
+
+
+def test_double_click_single_emission(app, tmp_path):
+    """Double-clic sur une carte = 1 seule émission (debounce)."""
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:a", "Film A", 0.5, extra={"work_key": "tmdb:movie:1"})
+    view = LibraryView(lib)
+    received = []
+    view.play_requested.connect(received.append)
+    grid = view.sections["ongoing"]
+    grid.setCurrentRow(0)
+    view._on_card_clicked(grid)
+    view._on_card_clicked(grid)
+    assert len(received) == 1
+    view.close()
+
+
+# --- menus contextuels --------------------------------------------------------
+
+
+def test_context_actions_next_episode_without_cache(app, tmp_path):
+    """L'action 'épisode suivant' apparaît dès que le work a un tmdb_id (plus de cache externe)."""
+    from pitare.i18n import tr
+
+    lib = _lib(tmp_path)
+    _work(lib, "tmdb:tv:1399", "GoT", tracking=True)
+    view = LibraryView(lib, FakeClient())
+    view.show()
+    grid = view.sections["tracking"]
+    grid.setCurrentRow(0)
+    names = [a[0] for a in view._context_actions_for(grid)]
+    assert "next_episode" in names
+    assert tr("library.ctx.next_episode")
+    view.close()
+
+
+def test_next_episode_emits_with_seasons(app, tmp_path):
+    lib = _lib(tmp_path)
+    _work(lib, "tmdb:tv:1399", "GoT", tracking=True)
+    lib.mark_episode_watched("tmdb:tv:1399", 1, 1)
+    client = FakeClient(seasons=[{"season_number": 1, "episode_count": 3}])
+    view = LibraryView(lib, client)
+    view.show()
+    received = []
+    view.next_episode_requested.connect(received.append)
+    grid = view.sections["tracking"]
+    grid.setCurrentRow(0)
+    w = view._current_work(grid)
+    view._request_next_episode(w)
+    # attendre le worker saisons
+    deadline = __import__("time").monotonic() + 5
+    while not received and __import__("time").monotonic() < deadline:
+        QTest.qWait(50)
+    assert received and received[0]["work_key"] == "tmdb:tv:1399"
+    assert received[0].get("seasons") == [{"season_number": 1, "episode_count": 3}]
+    view.close()
+
+
+def test_mark_watched_toggle_film(app, tmp_path):
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:f", "Film", 0.5, extra={"work_key": "tmdb:movie:9", "kind": "movie"})
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["ongoing"]
+    grid.setCurrentRow(0)
+    w = view._current_work(grid)
+    assert not lib.work_watched(w["work_key"])
+    view._toggle_watched(w, True)
+    assert lib.work_watched(w["work_key"]) is True
+    assert view.sections["watched"].count() == 1
+    view._toggle_watched(w, False)
+    assert lib.work_watched(w["work_key"]) is False
+    view.close()
+
+
+def test_context_actions_fav_toggle(app, tmp_path):
+    lib = _lib(tmp_path)
+    _work(lib, "tmdb:movie:1", "Film", favorite=False, kind="movie")
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["history"]  # pas de last_uri -> carte historique si record_play... non : work seul
+    # le work sans last_uri n'est dans aucune section sauf favoris/suivi ; mettons-le favori off -> visible nulle part
+    # on le met en suivi pour le voir
+    lib.set_tracking("tmdb:movie:1", True)
+    view.refresh()
+    grid = view.sections["tracking"]
+    grid.setCurrentRow(0)
+    names = [a[0] for a in view._context_actions_for(grid)]
+    assert "add_fav" in names and "untrack" in names and "mark_watched" in names and "delete" in names
+    view.close()
+
+
+def test_delete_work_with_confirmation(app, tmp_path, monkeypatch):
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:a", "Film A", 0.5, extra={"work_key": "tmdb:movie:1"})
+    view = LibraryView(lib)
+    view.show()
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    grid = view.sections["ongoing"]
+    grid.setCurrentRow(0)
+    view._delete_card(grid)
+    assert lib.data["works"] == {} and lib.data["history"] == {}
+    view.close()
+
+
+def test_clear_all_with_confirmation(app, tmp_path, monkeypatch):
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:a", "Film A", 0.5, extra={"work_key": "tmdb:movie:1"})
+    lib.set_favorite("tmdb:movie:2", True, title="B", kind="movie", tmdb_id=2)
+    view = LibraryView(lib)
+    view.show()
+    assert view.clear_btn.isVisibleTo(view)
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    view._clear_all()
+    assert lib.data["works"] == {} and lib.data["history"] == {}
+    assert not view.clear_btn.isVisibleTo(view)
+    view.close()
 
 
 def test_refresh_picks_up_new_entries(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
+    lib = _lib(tmp_path)
     view = LibraryView(lib)
     view.show()
-    assert view.sections["favorites"].count() == 0
-    lib.set_favorite("tmdb:movie:1", True, title="X", kind="movie", tmdb_id=1)
+    assert view.empty_wrap.isVisibleTo(view)
+    lib.set_favorite("tmdb:movie:1", True, title="Film", kind="movie", tmdb_id=1)
     view.refresh()
     assert view.sections["favorites"].count() == 1
+    assert not view.empty_wrap.isVisibleTo(view)
     view.close()
-    view.deleteLater()
-
-
-def test_next_episode_signal_from_tracking_card(app, tmp_path):
-    """Le menu contextuel d'une carte suivie émet next_episode_requested avec l'œuvre."""
-    lib = Library(tmp_path / "lib.json")
-    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
-    view = LibraryView(lib)
-    view._seasons_cache["tmdb:tv:1399"] = [{"season_number": 1, "episode_count": 10}]
-    view.show()
-    grid = view.sections["tracking"]
-    grid.setCurrentItem(grid.item(0))
-    received = []
-    view.next_episode_requested.connect(received.append)
-    view._request_next_episode(grid)
-    assert len(received) == 1
-    assert received[0]["work_key"] == "tmdb:tv:1399"
-    view.close()
-    view.deleteLater()
-
-
-def test_next_episode_badge_uses_cached_seasons(app, tmp_path):
-    """Avec des saisons en cache, le badge de la carte suivi indique l'épisode suivant."""
-    lib = Library(tmp_path / "lib.json")
-    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
-    lib.mark_episode_watched("tmdb:tv:1399", 1, 1)
-    view = LibraryView(lib)
-    view._seasons_cache["tmdb:tv:1399"] = [{"season_number": 1, "episode_count": 10}]
-    view.show()
-    grid = view.sections["tracking"]
-    item = grid.item(0)
-    w = item.data(0x0100)  # Qt.ItemDataRole.UserRole
-    assert view._next_episode_of(w) == (1, 2)
-    view.close()
-    view.deleteLater()
-
-
-def test_context_menu_remove_favorite(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
-    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    view = LibraryView(lib)
-    view.show()
-    grid = view.sections["favorites"]
-    grid.setCurrentItem(grid.item(0))
-    view._remove_favorite(grid)
-    assert not lib.is_favorite_key("tmdb:movie:550")
-    assert view.sections["favorites"].count() == 0
-    view.close()
-    view.deleteLater()
-
-
-def test_delete_work_card_removes_everything(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(QMessageBox, 'question', staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
-    """Supprimer une carte œuvre retire l'œuvre ET son historique, puis rafraîchit."""
-    lib = Library(tmp_path / "lib.json")
-    lib.record_play("magnet:e1", "GoT S01E03", 0.42, extra={
-        "work_key": "tmdb:tv:1399", "season": 1, "episode": 3})
-    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
-    view = LibraryView(lib)
-    view.show()
-    grid = view.sections["ongoing"]
-    assert grid.count() == 1
-    grid.setCurrentItem(grid.item(0))
-    view._delete_card(grid)
-    assert "tmdb:tv:1399" not in lib.data["works"]
-    assert lib.history() == []
-    assert view.sections["ongoing"].count() == 0
-    assert view.empty_wrap.isVisible()  # plus rien -> état vide
-    view.close()
-    view.deleteLater()
-
-
-def test_delete_history_card_keeps_work(app, tmp_path, monkeypatch):
-    monkeypatch.setattr(QMessageBox, 'question', staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
-    """Supprimer une carte de la section Historique ne supprime que l'entrée URI."""
-    lib = Library(tmp_path / "lib.json")
-    lib.record_play("magnet:a", "Film A", 0.9, extra={"work_key": "tmdb:movie:1"})
-    lib.set_favorite("tmdb:movie:1", True, title="Film A", kind="movie", tmdb_id=1)
-    view = LibraryView(lib)
-    view.show()
-    grid = view.sections["history"]
-    assert grid.count() == 1
-    grid.setCurrentItem(grid.item(0))
-    view._delete_card(grid)
-    assert lib.history() == []
-    assert lib.is_favorite_key("tmdb:movie:1")  # l'œuvre favori reste
-    assert view.sections["favorites"].count() == 1
-    view.close()
-    view.deleteLater()
