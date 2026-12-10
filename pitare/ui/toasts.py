@@ -3,7 +3,7 @@ fade in/out de 180 ms. Ancrée en haut à droite de la fenêtre."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPropertyAnimation, Qt, QTimer
+from PySide6.QtCore import QEvent, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
@@ -37,6 +37,12 @@ class ToastStack(QWidget):
         self._layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self._anims: list[QPropertyAnimation] = []
         self.setVisible(False)
+        parent.installEventFilter(self)  # repositionne les toasts au resize de la fenetre
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self.resize_to_parent()
+        return super().eventFilter(obj, event)
 
     def set_theme(self, theme: str) -> None:
         self._theme = theme

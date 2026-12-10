@@ -48,3 +48,27 @@ def test_push_error_kind_kept(app):
     assert "boom" in _texts(stack)
     host.close()
     host.deleteLater()
+
+
+def test_toast_stays_inside_parent_after_resize(app):
+    """A2 : apres un resize de la fenetre, les toasts restent entierement
+    visibles (pas de debordement a droite)."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
+
+    from pitare.ui.toasts import ToastStack
+
+    host = QWidget()
+    host.resize(1280, 720)
+    host.show()
+    stack = ToastStack(host, theme="dark")
+    stack.push("Reprendre « Big Buck Bunny (2008) - Blender Open Movie » dans la Bibliothèque → En cours", "info", timeout_ms=60000)
+    QTest.qWait(30)
+    host.resize(900, 600)  # la fenetre retrecit : le toast doit suivre
+    QTest.qWait(50)
+    from PySide6.QtCore import QPoint
+    sx = stack.mapTo(host, QPoint(0, 0)).x()
+    assert sx + stack.width() <= host.width(), f"toast stack deborde: x={sx} w={stack.width()} parent={host.width()}"
+    assert stack.width() <= 380
+    host.close()
+    host.deleteLater()
