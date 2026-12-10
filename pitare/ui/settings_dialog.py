@@ -4,6 +4,7 @@ Sous-titres, Comportement, Apparence) et internationalisée."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -14,7 +15,10 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
+    QVBoxLayout,
+    QWidget,
 )
 
 from ..config import Settings
@@ -31,9 +35,21 @@ class SettingsDialog(QDialog):
 
         self.setWindowTitle(tr("sidebar.settings"))
 
-        form = QFormLayout(self)
+        # contenu scrollable (le dialogue peut depasser la hauteur de l'ecran),
+        # boutons toujours visibles en bas
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        scroll = QScrollArea()
+        scroll.setObjectName("settingsScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        content = QWidget()
+        form = QFormLayout(content)
         form.setContentsMargins(24, 20, 24, 20)
         form.setSpacing(10)
+        scroll.setWidget(content)
+        outer.addWidget(scroll, 1)
         title = QLabel(tr("sidebar.settings"))
         title.setObjectName("title")
         form.addRow(title)
@@ -129,10 +145,20 @@ class SettingsDialog(QDialog):
         providers_btn = QPushButton(tr("settings.providers_btn"))
         providers_btn.setObjectName("secondary")
         providers_btn.clicked.connect(self._open_providers)
-        row = QHBoxLayout()
-        row.addWidget(providers_btn)
-        row.addWidget(buttons)
-        form.addRow(row)
+        bottom = QHBoxLayout()
+        bottom.setContentsMargins(24, 8, 24, 16)
+        bottom.addWidget(providers_btn)
+        bottom.addStretch(1)
+        bottom.addWidget(buttons)
+        outer.addLayout(bottom)
+
+        # hauteur plafonnee a l'ecran : tout le contenu reste accessible via le scroll
+        self.setMinimumWidth(560)
+        screen = self.screen() or QApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else None
+        hint = self.sizeHint()
+        max_h = (avail.height() - 60) if avail is not None else hint.height()
+        self.resize(max(560, hint.width()), min(hint.height(), max_h))
 
     @staticmethod
     def _section(text: str) -> QLabel:
