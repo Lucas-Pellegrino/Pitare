@@ -17,7 +17,14 @@ from pathlib import Path
 
 import requests
 
-from .updater import UpdaterError, _github_headers
+def _github_headers() -> dict:
+    import os
+
+    headers = {"Accept": "application/vnd.github+json"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    return headers
 
 log = logging.getLogger(__name__)
 

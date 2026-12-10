@@ -18,7 +18,6 @@ class Settings:
     api_prefix: str = ""
     daemon_path: str = "elementum"
     autostart_daemon: bool = True
-    auto_update_daemon: bool = True
     daemon_install_dir: str = ""
     torrent_cache_path: str = ""
     player_path: str = "mpv"

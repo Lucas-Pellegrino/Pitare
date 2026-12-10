@@ -77,10 +77,11 @@ def purge_extracted_daemon(install_dir: Path) -> bool:
 
 
 def ensure_daemon_binary(settings: Settings) -> None:
-    """Verifie/installe/maj le binaire Elementum automatiquement si demande.
+    """En build gelé, extrait le daemon embarqué vers un chemin stable.
 
-    En binaire gele, si la mise a jour echoue (hors ligne, etc.) ou est
-    desactivee, on repli sur le binaire Elementum embarque dans le paquet.
+    Pas de mise à jour distante : les binaires officiels d'Elementum n'ont
+    pas l'API /api patchée de Pitare. En mode source, on laisse daemon_path
+    tel quel (résolution via le PATH).
     """
     bundled = _bundled_daemon()
     if bundled and getattr(sys, "frozen", False):
@@ -92,20 +93,6 @@ def ensure_daemon_binary(settings: Settings) -> None:
             settings.daemon_path = extract_bundled_daemon(bundled, default_config_dir() / "bin")
         except OSError as exc:
             log.warning("extraction du daemon vers un chemin stable echouee, repli sur %r: %s", bundled, exc)
-            settings.daemon_path = bundled
-        return
-    if not settings.auto_update_daemon:
-        if bundled and settings.daemon_path == "elementum":
-            settings.daemon_path = bundled
-        return
-    try:
-        from .updater import ensure_elementum
-
-        install_dir = Path(settings.daemon_install_dir or default_config_dir() / "bin")
-        settings.daemon_path = ensure_elementum(install_dir)
-    except Exception as exc:
-        log.warning("mise a jour auto du daemon echouee, repli sur %r: %s", settings.daemon_path, exc)
-        if bundled:
             settings.daemon_path = bundled
 
 

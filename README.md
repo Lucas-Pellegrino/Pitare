@@ -109,8 +109,9 @@ en ligne, la mise a jour auto vers la derniere release reste active).
 - **AppImage** (Linux x86_64 / RPi5) : `scripts/build_appimage.sh` produit le
   binaire autonome dans `dist/` (mpv attendu sur le systeme).
 
-Pour embarquer manuellement le daemon dans un autre paquet :
-`python scripts/fetch_elementum.py --platform-key linux_arm64 --dest build/bin`.
+Pour embarquer manuellement le daemon dans un autre paquet : récupérer
+l'artefact CI `elementum-<plateforme>` du workflow `build-packages` (binaire
+buildé depuis `vendor/elementum` + nos patches, seule source avec l'API `/api`).
 
 ## Tests
 
