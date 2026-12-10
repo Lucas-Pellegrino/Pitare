@@ -743,6 +743,12 @@ class MainWindow(QMainWindow):
                 return None
             season, episode = nxt
             streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
+            if not streams:
+                # fallback : recherches multiples en parallèle (SxxEyy + numéro absolu)
+                from ..episode_queries import absolute_episode_number
+
+                absolute = absolute_episode_number(seasons, season, episode)
+                streams = self.client.streams_progressive_multi(title, season, episode, absolute=absolute)
             return streams[0] if streams else None
 
         worker = _PlayWorker(fn)

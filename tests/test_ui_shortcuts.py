@@ -282,3 +282,36 @@ def test_ctrl_f_focuses_global_search(app, window):
     QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
     QTest.qWait(30)
     assert QApplication.focusWidget() is window.global_search
+
+
+def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
+    """Si le chemin TMDB structuré ne renvoie aucun stream, 'Épisode suivant'
+    relance en multi-queries (SxxEyy + numéro absolu calculé depuis les saisons)."""
+    calls = []
+
+    class SpyClient(window.client.__class__):
+        def show(self, tmdb_id):
+            return {"seasons": [{"season_number": 1, "episode_count": 12},
+                                {"season_number": 2, "episode_count": 24}]}
+
+        def streams(self, tmdb_id, media_type="movie", season=None, episode=None, title=""):
+            return []  # rien en structuré -> fallback attendu
+
+        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None,
+                                      progress_cb=None, streams_cb=None):
+            calls.append({"title": title, "season": season, "episode": episode, "absolute": absolute})
+            return [TorrentResult(title="Fallback S02E03", uri="magnet:?fb")]
+
+    window.client = SpyClient()
+    window.library.set_tracking("tmdb:tv:1", True, title="Naruto", kind="tv", tmdb_id=1)
+    work = window.library.work("tmdb:tv:1")
+    # saison 2 épisode 3 -> absolu = 12 + 3 = 15
+    window._play_next_episode(work)
+    import time
+    from PySide6.QtTest import QTest
+    deadline = time.monotonic() + 5
+    while not calls and time.monotonic() < deadline:
+        QTest.qWait(30)
+    assert calls, "le fallback multi-query doit etre déclenché"
+    assert calls[0]["absolute"] == 15
+    assert calls[0]["season"] == 2 and calls[0]["episode"] == 3
