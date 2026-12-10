@@ -676,3 +676,48 @@ def test_sort_episode_streams_absolute_does_not_match_sxxeyy():
     ]
     out = _sort_episode_streams(rs, 2, 3, "Naruto", absolute=27)
     assert out[0].uri == "u2"
+
+
+def test_streams_progressive_multi_merges_parallel_queries():
+    """streams_progressive_multi lance les queries en parallèle, merge, dedup, trie.
+    La query SxxEyy est toujours lancée."""
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/search/torrents")
+        q = params["query"]
+        if "S01E02" in q:
+            return make_response({"streams": [{"title": "Naruto S01E02 1080p", "seeders": 50, "size_bytes": 100, "uri": "magnet:?a"}]})
+        if "- 5" in q:
+            return make_response({"streams": [{"title": "Naruto - 05 1080p", "seeders": 30, "size_bytes": 100, "uri": "magnet:?b"}]})
+        return make_response({"streams": []})
+
+    c = client_with(handler)
+    out = c.streams_progressive_multi("Naruto", 1, 2, absolute=5)
+    uris = {r.uri for r in out}
+    assert "magnet:?a" in uris and "magnet:?b" in uris
+    queries = [call[2]["query"] for call in c._session.calls]
+    assert any("S01E02" in q for q in queries), queries
+    # SxxEyy en tête du tri
+    assert out[0].uri == "magnet:?a"
+
+
+def test_streams_progressive_multi_alt_titles():
+    def handler(method, url, params=None, payload=None):
+        q = params["query"]
+        if q.startswith("Naruto EN"):
+            return make_response({"streams": [{"title": "Naruto EN S01E02", "seeders": 5, "size_bytes": 1, "uri": "magnet:?en"}]})
+        return make_response({"streams": []})
+
+    c = client_with(handler)
+    out = c.streams_progressive_multi("Naruto", 1, 2, alt_titles=["Naruto EN"])
+    assert any(r.uri == "magnet:?en" for r in out)
+    queries = [call[2]["query"] for call in c._session.calls]
+    assert "Naruto EN S01E02" in queries
+
+
+def test_streams_progressive_multi_all_fail_raises():
+    def handler(method, url, params=None, payload=None):
+        return make_response({}, status=500)
+
+    c = client_with(handler)
+    with pytest.raises(DaemonError):
+        c.streams_progressive_multi("X", 1, 1)

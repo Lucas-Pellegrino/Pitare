@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -475,6 +476,46 @@ class ElementumClient:
 
         results = self.search_torrents(query, progress_cb=progress_cb, streams_cb=on_partial if streams_cb else None)
         return _sort(results)
+
+    def streams_progressive_multi(self, title: str, season: int, episode: int,
+                                    alt_titles: list[str] | None = None,
+                                    absolute: int | None = None,
+                                    progress_cb=None, streams_cb=None) -> list[TorrentResult]:
+        """Lance build_episode_queries(...) en parallèle (un thread par query),
+        merge au fur et à mesure via streams_cb, dedup + tri épisode au final.
+        La query SxxEyy est toujours incluse (première)."""
+        from ..episode_queries import build_episode_queries
+
+        queries = build_episode_queries(title, season, episode, alt_titles=alt_titles, absolute=absolute)
+        if not queries:
+            return []
+        lock = threading.Lock()
+        seen: list = []
+        errors: list[str] = []
+
+        def _sort_current() -> list:
+            return _sort_episode_streams(dedup_streams(list(seen)), int(season), int(episode), title, absolute=absolute)
+
+        def _run(q: str) -> None:
+            try:
+                res = self.search_torrents(q)
+            except DaemonError as exc:
+                with lock:
+                    errors.append(str(exc))
+                return
+            with lock:
+                seen.extend(res)
+                if streams_cb is not None:
+                    streams_cb(_sort_current())
+
+        threads = [threading.Thread(target=_run, args=(q,), daemon=True) for q in queries]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=200.0)  # search_torrents a son propre timeout (180 s)
+        if not seen and errors:
+            raise DaemonError(errors[0])
+        return _sort_current()
 
     def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:
         """URI prete pour POST /api/playback : magnet avec un btih valide exigé.
