@@ -36,6 +36,23 @@ def _write_crash_log(text: str) -> str:
 
 
 def main() -> int:
+    if os.environ.get("PITARE_DEBUG_THREADS"):
+        # Diagnostic : logue la création/destruction de chaque QThread
+        import itertools
+        import traceback as _tb
+
+        from PySide6.QtCore import QThread
+
+        _orig_init = QThread.__init__
+        _counter = itertools.count()
+
+        def _logged_init(self, *a, **k):
+            _orig_init(self, *a, **k)
+            self._dbg_id = next(_counter)
+            print(f"[QThread #{self._dbg_id}] CREE\n" + "".join(_tb.format_stack(limit=8)[:-1]), flush=True)
+            self.destroyed.connect(lambda s=self: print(f"[QThread #{s._dbg_id}] DESTROYED running={s.isRunning()}", flush=True))
+
+        QThread.__init__ = _logged_init
     try:
         from pitare.app import main as app_main
 

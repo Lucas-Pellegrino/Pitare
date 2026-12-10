@@ -350,18 +350,20 @@ class SearchTab(QWidget):
         return out
 
     def _on_done(self, key: str, handler, results: list) -> None:
+        from .workers import cancel_worker
+
         worker = self._workers.pop(key, None)
-        if worker is not None:
-            worker.wait(2000)  # lache la reference apres la fin reelle du thread
+        cancel_worker(worker, self._graveyard)  # lache la reference apres la fin reelle du thread
         handler(results)
         if not self._workers:
             self._set_loading(False)
             self._render()  # met à jour le résumé (count_label) une fois le chargement terminé
 
     def _on_failed(self, key: str, message: str) -> None:
+        from .workers import cancel_worker
+
         worker = self._workers.pop(key, None)
-        if worker is not None:
-            worker.wait(2000)
+        cancel_worker(worker, self._graveyard)  # ref gardée jusqu'à la fin réelle du thread
         # une source en échec ne vide pas les autres ; on garde les partiels reçus
         if not self._workers:
             self._set_loading(False)
@@ -469,6 +471,8 @@ class SearchTab(QWidget):
         Ils passent dans _graveyard : la reference n'est lachee qu'a leur fin reelle
         (sinon Qt aborte avec 'QThread: Destroyed while thread is still running')."""
         self._cancel_workers()
+        # on attend un peu mais on ne vide PAS le graveyard : les refs restent jusqu'au
+        # 'finished' de chaque worker (sinon destruction en vol -> abort au teardown)
         for w in list(self._graveyard):
             w.wait(2000)
 

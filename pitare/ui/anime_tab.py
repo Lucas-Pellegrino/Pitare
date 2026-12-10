@@ -371,11 +371,12 @@ class AnimeTab(QWidget):
         worker.start()
 
     def _release_worker(self) -> None:
-        """Lache la reference du worker en attendant la fin reelle du thread
-        (sinon le GC detruit le QThread en cours -> abort du process)."""
+        """Annule le worker proprement : la ref part dans le graveyard jusqu'a sa fin
+        reelle (jamais de wait+lache -> le GC ne detruit pas un QThread en cours)."""
+        from .workers import cancel_worker
+
         worker, self._worker = self._worker, None
-        if worker is not None:
-            worker.wait(2000)
+        cancel_worker(worker, self._graveyard)
 
     def _on_loaded(self, entries: list) -> None:
         self._release_worker()
