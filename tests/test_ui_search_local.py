@@ -154,3 +154,12 @@ def test_raw_filters_quality_and_seeders(app, tmp_path, monkeypatch):
     assert [r.title for r in tab._sorted()] == ["B"]
     tab.close()
     tab.deleteLater()
+
+
+def test_search_tab_has_no_duplicate_input(app, tmp_path, monkeypatch):
+    """A1 : l'onglet Recherche n'a plus son propre champ (la topbar globale suffit)."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    assert not hasattr(tab, "search_input")
+    assert hasattr(tab, "current_query")
+    tab.deleteLater()

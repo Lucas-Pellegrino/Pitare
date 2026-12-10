@@ -184,8 +184,8 @@ def main() -> int:
     pump(app)
     window.grab().save(str(OUT / "01-main-window.png"))
 
-    window.search_tab.search_input.setText("Big Buck Bunny")
-    window.search_tab._on_search()
+    window.global_search.setText("Big Buck Bunny")
+    window._on_global_search()
     wait_search(window.search_tab)
     pump(app)
     window.grab().save(str(OUT / "02-search-results.png"))
@@ -302,8 +302,8 @@ def main() -> int:
     # 15: recherche unifiée "dune" — sections médias/anime + table brute de torrents
     window.sidebar.set_current(0)
     pump(app, 10)
-    window.search_tab.search_input.setText("dune")
-    window.search_tab._on_search()
+    window.global_search.setText("dune")
+    window._on_global_search()
     wait_search(window.search_tab, 8000)
     pump(app, 80)
     window.grab().save(str(OUT / "15-search-raw.png"))
@@ -335,8 +335,8 @@ def main() -> int:
 
     # 19: hover sur la première carte de la grille
     window.sidebar.set_current(0)
-    window.search_tab.search_input.setText("Big Buck Bunny")
-    window.search_tab._on_search()
+    window.global_search.setText("Big Buck Bunny")
+    window._on_global_search()
     wait_search(window.search_tab, 8000)
     pump(app, 80)
     from PySide6.QtTest import QTest

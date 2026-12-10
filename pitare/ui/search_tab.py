@@ -118,19 +118,10 @@ class SearchTab(QWidget):
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        self.search_input = QLineEdit()
-        self.search_input.setObjectName("searchInput")
-        self.search_input.setPlaceholderText(tr("search.placeholder"))
-        self.search_input.setClearButtonEnabled(True)
-        self.search_input.addAction(
-            ui_icons.icon("search", 16, ICON_COLOR),
-            QLineEdit.ActionPosition.LeadingPosition,
-        )
-        self.search_input.returnPressed.connect(self._on_search)
-        bar.addWidget(self.search_input, 1)
-        search_btn = QPushButton(tr("search.button"))
-        search_btn.clicked.connect(self._on_search)
-        bar.addWidget(search_btn)
+        # A1 : un seul champ de recherche (la barre globale de la fenetre) —
+        # pas de doublon ici. La requete courante est portee par current_query.
+        self.current_query = ""
+        bar.addStretch(1)
         self.cancel_btn = QPushButton(tr("search.cancel"))
         self.cancel_btn.setObjectName("secondary")
         self.cancel_btn.setVisible(False)
@@ -270,9 +261,6 @@ class SearchTab(QWidget):
         for sec in (self.sec_local, self.sec_media, self.sec_anime, self.sec_raw):
             sec.setVisible(False)
 
-    def focus_search(self) -> None:
-        self.search_input.setFocus()
-
     def run_search(self, query: str, local: list | None = None) -> None:
         """Lance une recherche depuis la barre globale de la fenetre principale.
 
@@ -280,13 +268,13 @@ class SearchTab(QWidget):
         matche la requete — affichees dans la section "Ma bibliothèque".
         """
         self._local_results = list(local or [])
-        self.search_input.setText(query)
+        self.current_query = query
         self._on_search(keep_local=True)
 
     # --- lancement parallèle des sources ------------------------------------
 
     def _on_search(self, keep_local: bool = False) -> None:
-        query = self.search_input.text().strip()
+        query = self.current_query.strip()
         if not query:
             return
         if not keep_local:
@@ -444,7 +432,6 @@ class SearchTab(QWidget):
         has = self._any_results()
         self.empty_box.setVisible(not has)
         self.scroll.setVisible(has)
-        self.search_input.setEnabled(not loading)
         self.cancel_btn.setVisible(loading)
         self.progress_bar.setVisible(loading)
         if loading:

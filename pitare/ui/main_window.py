@@ -247,7 +247,7 @@ class MainWindow(QMainWindow):
 
         self.toasts = ToastStack(central, theme=settings.theme)
 
-        QShortcut(QKeySequence("Ctrl+F"), self, activated=self.search_tab.focus_search)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: (self.sidebar.setCurrentRow(0), self.global_search.setFocus()))
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
         QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(3))  # anime
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(4))  # téléchargements

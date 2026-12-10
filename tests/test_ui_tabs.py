@@ -249,7 +249,7 @@ def test_raw_table_enqueue_row(app):
     ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.search_input.setText("x")
+    tab.current_query = "x"
     tab._on_search()
     assert wait_search(tab)
     assert tab.table.rowCount() == 1
@@ -367,10 +367,9 @@ def test_search_tab_search_then_card_opens_detail_page(app):
     routes.insert(0, ("/api/search/torrents", []))
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.search_input.setText("matrix")
+    tab.current_query = "matrix"
     tab._on_search()
     assert tab._loading  # loader actif pendant la recherche
-    assert not tab.search_input.isEnabled()
     assert wait_search(tab)
     assert not tab._loading
     assert len(tab.tmdb_results) == 1
@@ -474,7 +473,7 @@ def test_main_window_builds_with_tabs(app):
     # recherche globale : top bar -> onglet recherche
     window.global_search.setText("matrix")
     window._on_global_search()
-    assert window.search_tab.search_input.text() == "matrix"
+    assert window.search_tab.current_query == "matrix"
     assert window.stack.currentIndex() == 0
     # open_media depuis un onglet -> page detail plein ecran, retour a l'onglet d'origine
     media = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})
@@ -498,7 +497,7 @@ def test_search_tab_torrents_section_lists_and_plays(app):
     ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.search_input.setText("big buck bunny")
+    tab.current_query = "big buck bunny"
     tab._on_search()
     assert wait_search(tab)
     assert len(tab.results) == 1
@@ -530,7 +529,7 @@ def test_search_tab_torrents_section_sortable_and_paginated(app):
     ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.search_input.setText("x")
+    tab.current_query = "x"
     tab._on_search()
     assert wait_search(tab)
     assert tab.table.rowCount() == RAW_PAGE_SIZE  # page 1 paginee
@@ -559,7 +558,7 @@ def test_search_tab_cancel_stops_worker(app):
 
     client.search = slow_search
     tab = SearchTab(client)
-    tab.search_input.setText("lent")
+    tab.current_query = "lent"
     tab._on_search()
     assert tab._workers and any(w.isRunning() for w in tab._workers.values())
     assert tab.cancel_btn.isVisibleTo(tab)
@@ -584,7 +583,7 @@ def test_cancel_worker_thread_ends_cleanly(app):
 
     client.search = slow_search
     tab = SearchTab(client)
-    tab.search_input.setText("lent")
+    tab.current_query = "lent"
     tab._on_search()
     tab._on_cancel()
     deadline = _time.monotonic() + 5
@@ -893,7 +892,7 @@ def test_search_raw_partial_renders_progressively(app):
     ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.search_input.setText("x")
+    tab.current_query = "x"
     tab._on_search()
     deadline = time.monotonic() + 5
     while not tab.results and time.monotonic() < deadline:
@@ -924,7 +923,7 @@ def test_direct_search_clears_stale_local_section(app, tmp_path, monkeypatch):
     assert wait_search(tab)
     assert tab.sec_local.isVisibleTo(tab)  # section locale affichee
     # nouvelle recherche directement dans l'onglet : la section locale doit disparaitre
-    tab.search_input.setText("autre chose")
+    tab.current_query = "autre chose"
     tab._on_search()
     assert wait_search(tab)
     assert tab._local_results == []
@@ -945,13 +944,13 @@ def test_new_search_replaces_loading_one(app):
 
     client.search = slow_search
     tab = SearchTab(client)
-    tab.search_input.setText("lent")
+    tab.current_query = "lent"
     tab._on_search()
     assert tab._loading
-    tab.search_input.setText("rapide")
+    tab.current_query = "rapide"
     tab._on_search()  # remplace la recherche en cours au lieu d'etre ignoree
     assert wait_search(tab)
-    assert tab.search_input.text() == "rapide"
+    assert tab.current_query == "rapide"
     assert not tab._loading
 
 
@@ -969,7 +968,7 @@ def test_stop_keeps_worker_reference_until_thread_ends(app):
 
     client.search = slow_search
     tab = SearchTab(client)
-    tab.search_input.setText("lent")
+    tab.current_query = "lent"
     tab._on_search()
     tab.stop()
     assert tab._workers == {}

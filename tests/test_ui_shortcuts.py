@@ -95,7 +95,7 @@ def window(app, tmp_path, monkeypatch):
 def test_ctrl_f_focus_search(app, window):
     QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
     QTest.qWait(50)
-    assert QApplication.focusWidget() is window.search_tab.search_input
+    assert QApplication.focusWidget() is window.global_search
 
 
 def test_space_toggles_pause_when_mini_visible(app, window):
@@ -275,3 +275,10 @@ def test_no_subtitle_no_toast(app, window):
         None, None, None,
     )
     assert not any("sous-titre" in msg.lower() or "subtitle" in msg.lower() for msg, _ in notified)
+
+
+def test_ctrl_f_focuses_global_search(app, window):
+    """A1 : un seul champ de recherche (topbar globale) ; Ctrl+F le focusse."""
+    QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
+    QTest.qWait(30)
+    assert QApplication.focusWidget() is window.global_search
