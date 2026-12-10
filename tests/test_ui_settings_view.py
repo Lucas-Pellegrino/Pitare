@@ -1,0 +1,165 @@
+"""Tests offscreen de l'onglet Paramètres (SettingsView) : providers daemon/Burst,
+apply, providers légaux, providers custom."""
+
+
+import json
+import os
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+
+
+@pytest.fixture(scope="module")
+def app():
+    """Une seule QApplication pour tout le module (Qt offscreen)."""
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+class FakeClient:
+    def __init__(self):
+        self.providers = [
+            {"id": "yts", "name": "YTS", "enabled": True},
+            {"id": "rarbg", "name": "RARBG", "enabled": False},
+        ]
+        self.toggled = []
+
+    def list_providers(self):
+        return self.providers
+
+    def set_provider_enabled(self, pid, enabled):
+        self.toggled.append((pid, enabled))
+        for p in self.providers:
+            if p["id"] == pid:
+                p["enabled"] = enabled
+        return {"id": pid, "enabled": enabled}
+
+
+def test_daemon_providers_excludes_legal(app):
+    """Les providers du daemon listés sont les tiers (Burst) : les ids légaux sont exclus."""
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView, load_legal_providers
+
+    legal_ids = {str(p.get("id") or p["name"]) for p in load_legal_providers()}
+    client = FakeClient()
+    client.providers.insert(0, {"id": sorted(legal_ids)[0], "name": "Legal", "enabled": True})
+    view = SettingsView(Settings(), client)
+    view.refresh_daemon_providers()
+    ids = [view.daemon_list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(view.daemon_list.count())]
+    assert sorted(ids) == ["rarbg", "yts"]  # le provider légal est exclu
+    view.close()
+
+
+def test_burst_providers_visible_and_toggleable(app):
+    """Les providers ajoutés par Burst apparaissent cochés et peuvent être désactivés."""
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    client = FakeClient()
+    view = SettingsView(Settings(), client)
+    view.refresh_daemon_providers()
+    assert view.daemon_list.count() == 2
+    yts = next(
+        view.daemon_list.item(i)
+        for i in range(view.daemon_list.count())
+        if view.daemon_list.item(i).data(Qt.ItemDataRole.UserRole) == "yts"
+    )
+    assert yts.checkState() == Qt.CheckState.Checked
+    yts.setCheckState(Qt.CheckState.Unchecked)
+    assert ("yts", False) in client.toggled
+    view.close()
+
+
+def test_daemon_unreachable_shows_empty_state(app):
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    class OfflineClient:
+        def list_providers(self):
+            raise ConnectionError("daemon down")
+
+    view = SettingsView(Settings(), OfflineClient())
+    view.refresh_daemon_providers()
+    assert view.daemon_list.count() == 0
+    assert view.daemon_empty.isVisibleTo(view)
+    view.close()
+
+
+def test_apply_persists_and_emits(app, tmp_path, monkeypatch):
+    import pitare.ui.settings_view as sv
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr(sv, "default_config_dir", lambda: tmp_path)
+    settings = Settings()
+    view = SettingsView(settings, FakeClient())
+    fired = []
+    view.settings_applied.connect(lambda: fired.append(True))
+    view.port.setValue(65000)
+    view._on_apply()
+    assert settings.daemon_port == 65000
+    assert fired == [True]
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert data["daemon_port"] == 65000
+    view.close()
+
+
+def test_legal_uncheck_goes_to_disabled(app):
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    settings = Settings()
+    view = SettingsView(settings, FakeClient())
+    item = view.legal_list.item(0)
+    item.setCheckState(Qt.CheckState.Unchecked)
+    assert str(item.data(Qt.ItemDataRole.UserRole)) in settings.disabled_providers
+    view.close()
+
+
+def test_accent_validation_disables_apply(app):
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    view = SettingsView(Settings(), FakeClient())
+    assert view._valid_accent("#4F46E5")
+    assert not view._valid_accent("invalide")
+    view.accent.setText("invalide")
+    assert not view._apply_btn.isEnabled()
+    view.accent.setText("#4F46E5")
+    assert view._apply_btn.isEnabled()
+    view.close()
+
+
+def test_path_browse_buttons(app):
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    view = SettingsView(Settings(), FakeClient())
+    for attr in ("daemon_browse", "cache_browse", "install_browse", "player_browse"):
+        assert isinstance(getattr(view, attr), QPushButton), attr
+    view.close()
+
+
+def test_custom_add_remove(app, monkeypatch):
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
+    settings = Settings()
+    view = SettingsView(settings, FakeClient())
+    assert view.custom_empty.isVisibleTo(view)
+    view.custom_input.setText("mon-provider")
+    view._on_add_custom()
+    assert "mon-provider" in settings.extra_providers
+    assert view.custom_list.count() == 1
+    assert not view.custom_empty.isVisibleTo(view)
+    view.custom_list.item(0).setSelected(True)
+    view._on_remove_custom_selected()
+    assert settings.extra_providers == []
+    assert view.custom_list.count() == 0
+    assert view.custom_empty.isVisibleTo(view)
+    view.close()
