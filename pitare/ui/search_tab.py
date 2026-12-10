@@ -637,7 +637,7 @@ class SearchTab(QWidget):
         self.resume_list.clear()
         for uri, e in entries:
             pct = int(round(float(e.get("progress", 0) or 0) * 100))
-            item = QListWidgetItem(f'{e.get("title") or uri} — {pct}%')
+            item = QListWidgetItem(tr("home.resume_item").format(title=e.get("title") or uri, pct=pct))
             item.setData(Qt.ItemDataRole.UserRole, (uri, e))
             self.resume_list.addItem(item)
 

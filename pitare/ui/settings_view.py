@@ -119,7 +119,7 @@ class SettingsView(QWidget):
         form.addRow(tr("settings.player_path"), self._path_field(self.player_path, "file", "player_browse"))
 
         self.player_choice = QComboBox()
-        self.player_choice.addItems(["auto (mpv puis vlc)", "mpv", "vlc"])
+        self.player_choice.addItems([tr("settings.player_auto"), "mpv", "vlc"])
         self.player_choice.setCurrentIndex({"auto": 0, "mpv": 1, "vlc": 2}.get(settings.player_choice, 0))
         form.addRow(tr("settings.player_choice"), self.player_choice)
 
@@ -218,8 +218,10 @@ class SettingsView(QWidget):
         # --- Apparence ---
         form.addRow(self._section(tr("settings.section.appearance")))
         self.theme = QComboBox()
-        self.theme.addItems(["dark", "light"])
-        self.theme.setCurrentText(settings.theme)
+        self.theme.addItem(tr("settings.theme_dark"), "dark")
+        self.theme.addItem(tr("settings.theme_light"), "light")
+        idx = self.theme.findData(settings.theme)
+        self.theme.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow(tr("settings.theme"), self.theme)
 
         self.accent = QLineEdit(settings.accent_color)
@@ -235,8 +237,10 @@ class SettingsView(QWidget):
         self.accent.textChanged.connect(self._on_accent_changed)
 
         self.density = QComboBox()
-        self.density.addItems(["comfortable", "compact"])
-        self.density.setCurrentText(settings.density)
+        self.density.addItem(tr("settings.density_comfortable"), "comfortable")
+        self.density.addItem(tr("settings.density_compact"), "compact")
+        idx = self.density.findData(settings.density)
+        self.density.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow(tr("settings.density"), self.density)
 
         self.tv_mode = QCheckBox(tr("settings.tv_mode"))
@@ -244,8 +248,10 @@ class SettingsView(QWidget):
         form.addRow(self.tv_mode)
 
         self.language = QComboBox()
-        self.language.addItems(["fr", "en"])
-        self.language.setCurrentText(settings.language)
+        self.language.addItem(tr("settings.lang_fr"), "fr")
+        self.language.addItem(tr("settings.lang_en"), "en")
+        idx = self.language.findData(settings.language)
+        self.language.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow(tr("settings.language"), self.language)
 
         bottom = QHBoxLayout()
@@ -550,10 +556,10 @@ class SettingsView(QWidget):
         self.settings.subtitle_language = self.sub_lang.text().strip() or "fr"
         self.settings.subtitle_fallback_language = self.sub_fallback.text().strip() or "en"
         self.settings.opensubtitles_username = self.os_user.text().strip()
-        self.settings.theme = self.theme.currentText()
+        self.settings.theme = self.theme.currentData() or "dark"
         self.settings.accent_color = self.accent.text().strip() or "#4F46E5"
-        self.settings.density = self.density.currentText()
+        self.settings.density = self.density.currentData() or "comfortable"
         self.settings.tv_mode = self.tv_mode.isChecked()
-        self.settings.language = self.language.currentText()
+        self.settings.language = self.language.currentData() or "fr"
         save_settings(self.settings, default_config_dir() / "settings.json")
         self.settings_applied.emit()

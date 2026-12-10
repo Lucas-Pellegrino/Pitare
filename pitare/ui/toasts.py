@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from . import icons as ui_icons
 from .theme import shadow
 from .tokens import tokens
@@ -73,7 +74,7 @@ class ToastStack(QWidget):
         close.setObjectName("toastClose")
         close.setIcon(ui_icons.icon("x", 12, t["muted"]))
         close.setFixedSize(20, 20)
-        close.setAccessibleName("Fermer")
+        close.setAccessibleName(tr("toast.close"))
         row.addWidget(close)
 
         self._layout.addWidget(outer)

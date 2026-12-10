@@ -521,7 +521,7 @@ class MainWindow(QMainWindow):
             return
         self._hide_busy()
         self.notify(tr("toast.play_failed").format(message=message), "error")
-        QMessageBox.warning(self, "Flux indisponible", message)
+        QMessageBox.warning(self, tr("play.no_stream_title"), message)
 
     def _sync_queue(self) -> None:
         """Pousse l'état de self.queue vers le panneau + le compteur du mini-lecteur."""
@@ -682,7 +682,7 @@ class MainWindow(QMainWindow):
         stream_url = session.get("stream_url")
         if not stream_url:
             self._hide_busy()
-            QMessageBox.warning(self, "Flux indisponible", "le daemon n'a pas renvoye d'URL de stream")
+            QMessageBox.warning(self, tr("play.no_stream_title"), tr("play.no_stream_body"))
             return
         self.session_id = session.get("id")
         if start_percent is None:
@@ -692,7 +692,7 @@ class MainWindow(QMainWindow):
                              subtitle_lang=self.settings.subtitle_language)
         except PlayerError as exc:
             self._hide_busy()
-            QMessageBox.warning(self, "Lecteur", str(exc))
+            QMessageBox.warning(self, tr("player.error_title"), str(exc))
             return
         self._hide_busy()
         self.current = result
@@ -873,7 +873,7 @@ class MainWindow(QMainWindow):
             self.session_id = None
         self.player.stop()
         self.mini.setVisible(False)
-        self.statusBar().showMessage("Lecture arretee.")
+        self.statusBar().showMessage(tr("play.stopped"))
         if self.current is not None:
             self.library.mark_watched(self.current.uri)
             self.current = None

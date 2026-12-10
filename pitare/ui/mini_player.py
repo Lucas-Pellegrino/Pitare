@@ -74,7 +74,7 @@ class MiniPlayer(QWidget):
         self.time_label.setObjectName("subtitle")
         self.progress = QSlider(Qt.Orientation.Horizontal)
         self.progress.setRange(0, 1000)
-        self.progress.setAccessibleName(tr("mini.seek") if tr("mini.seek") != "mini.seek" else "Seek")
+        self.progress.setAccessibleName(tr("mini.seek"))
         self.progress.sliderReleased.connect(self._on_seek)
         layout.addWidget(self.progress, 2)
         layout.addWidget(self.time_label)

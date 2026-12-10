@@ -332,7 +332,7 @@ class MediaDetailPage(QWidget):
         if anime is not None:
             count = int((anime.extra or {}).get("episodes_count") or 0)
             payload = {"episodes": [
-                {"episode_number": i, "name": f"Episode {i}", "overview": "", "air_date": ""}
+                {"episode_number": i, "name": tr("detail.episode_n").format(n=i), "overview": "", "air_date": ""}
                 for i in range(1, max(1, count) + 1)
             ]}
             self._stack.append(("episodes", payload))

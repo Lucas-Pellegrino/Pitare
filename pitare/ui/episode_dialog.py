@@ -39,7 +39,7 @@ class EpisodeDialog(QDialog):
 
         self.list = QListWidget()
         for i, f in enumerate(files):
-            name = f.get("name", f"fichier {i}")
+            name = f.get("name") or tr("episode.file_n").format(n=i)
             size = format_size(int(f.get("size") or 0))
             item = QListWidgetItem()
             item.setSizeHint(QSize(0, 56))

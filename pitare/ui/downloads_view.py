@@ -29,10 +29,10 @@ def format_eta(seconds: float) -> str:
     m, s = divmod(int(seconds), 60)
     h, m = divmod(m, 60)
     if h:
-        return f"{h}h{m:02d}"
+        return tr("downloads.eta_h").format(h=h, m=m)
     if m:
-        return f"{m}min{s:02d}s"
-    return f"{s}s"
+        return tr("downloads.eta_ms").format(m=m, s=s)
+    return tr("downloads.eta_s").format(s=s)
 
 
 class DownloadsView(QWidget):
@@ -124,8 +124,8 @@ class DownloadsView(QWidget):
             cells = [
                 str(t.get("name", t.get("info_hash", ""))),
                 None,  # colonne progression : QProgressBar en cellWidget (A7)
-                f"{rate / 1024:.0f} Ko/s",
-                f"{int(t.get('upload_rate', 0) or 0) / 1024:.0f} Ko/s",
+                tr("downloads.rate").format(v=f"{rate / 1024:.0f}"),
+                tr("downloads.rate").format(v=f"{int(t.get('upload_rate', 0) or 0) / 1024:.0f}"),
                 eta,
                 self._state_label(str(t.get("state", ""))),  # traduit (A8)
             ]
