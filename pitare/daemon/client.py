@@ -114,18 +114,30 @@ def _title_score(title: str, torrent_name: str) -> float:
     return sum(1 for t in toks if t in name) / len(toks)
 
 
-def _sort_episode_streams(results: list, season: int, episode: int, title: str = "") -> list:
+def _sort_episode_streams(results: list, season: int, episode: int, title: str = "",
+                          absolute: int | None = None) -> list:
     """Tri de pertinence pour un episode : les torrents SxxEyy (l'episode demande)
-    d'abord, puis pertinence par rapport au titre de la serie, puis seeders.
+    d'abord, puis le numéro absolu si fourni (anime : "Titre - 27", "Titre E27"),
+    puis pertinence par rapport au titre de la serie, puis seeders.
 
     Sans cela, les providers renvoient les memes packs de saison ou des contenus
     sans rapport en tete pour chaque episode.
     """
     pat = re.compile(rf"S{season:02d}E{episode:02d}", re.IGNORECASE)
+    # numéro absolu : token isolé ("- 27", " E27", " 27") — le lookbehind exclut
+    # le "E27" collé de "S02E27" (déjà géré par SxxEyy et ce n'est pas l'absolu)
+    abs_pat = re.compile(rf"(?<![0-9A-Za-z])(?:-\s*{absolute}\b|\sE\s*{absolute}\b|\s{absolute}\b)", re.IGNORECASE) if absolute else None
+
+    def _is_exact(r) -> bool:
+        name = r.title or ""
+        if pat.search(name):
+            return True
+        return bool(abs_pat and abs_pat.search(name))
+
     return sorted(
         results,
         key=lambda r: (
-            0 if pat.search(r.title or "") else 1,
+            0 if _is_exact(r) else 1,
             -_title_score(title, r.title),
             -(r.seeders or 0),
         ),

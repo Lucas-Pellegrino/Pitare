@@ -647,3 +647,32 @@ def test_health_offline_when_daemon_down():
     h = client_with(handler).health()
     assert h["online"] is False
     assert h["providers_total"] == 0
+
+
+def test_sort_episode_streams_absolute_number():
+    """Le tri reconnaît le numéro absolu (anime) au même niveau que SxxEyy."""
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    rs = [
+        TorrentResult(title="Naruto Pack Saison 2", uri="u1", seeders=900),
+        TorrentResult(title="Naruto - 27 1080p", uri="u2", seeders=10),
+        TorrentResult(title="Naruto S02E03 1080p", uri="u3", seeders=50),
+    ]
+    out = _sort_episode_streams(rs, 2, 3, "Naruto", absolute=27)
+    assert out[0].uri in ("u2", "u3")  # SxxEyy ou absolu 27 en premier, pas le pack
+    # rétrocompat : sans absolute, seul SxxEyy est prioritaire
+    out2 = _sort_episode_streams(rs, 2, 3, "Naruto")
+    assert out2[0].uri == "u3"
+
+
+def test_sort_episode_streams_absolute_does_not_match_sxxeyy():
+    """'S02E27' ne doit PAS être pris pour l'absolu 27 (E collé à un autre numéro)."""
+    import re
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    rs = [
+        TorrentResult(title="Naruto S02E27 1080p", uri="u1", seeders=99),  # PAS l'épisode absolu 27
+        TorrentResult(title="Naruto - 27 1080p", uri="u2", seeders=1),
+    ]
+    out = _sort_episode_streams(rs, 2, 3, "Naruto", absolute=27)
+    assert out[0].uri == "u2"
