@@ -1,6 +1,6 @@
 import json
 
-from pitare.library import Library, make_media_key
+from pitare.library import Library, make_media_key, work_key_of
 
 
 def test_record_and_progress(tmp_path):
@@ -16,23 +16,31 @@ def test_progress_clamped(tmp_path):
     assert lib.get_progress("u") == 1.0
 
 
-def test_favorites(tmp_path):
-    lib = Library(tmp_path / "library.json")
-    assert not lib.is_favorite("u1")
-    lib.add_favorite("u1", "Film")
-    lib.add_favorite("u1", "Film")
-    assert lib.is_favorite("u1")
-    assert len(lib.favorites()) == 1
-    lib.remove_favorite("u1")
-    assert not lib.is_favorite("u1")
+def test_schema_v3_and_v1_keys_ignored(tmp_path):
+    """Breaking change assumé : un library.json v1 charge sans crash, les clés v1 sont ignorées."""
+    p = tmp_path / "library.json"
+    p.write_text(json.dumps({
+        "version": 1,
+        "favorites": [{"uri": "magnet:x", "title": "F"}],
+        "watched": ["magnet:x"],
+        "history": {"magnet:x": {"title": "Old", "progress": 0.5, "updated": 1}},
+        "works": {},
+    }), encoding="utf-8")
+    lib = Library(p)
+    assert lib.data["version"] == 3
+    assert "favorites" not in lib.data and "watched" not in lib.data
+    assert lib.history()[0]["uri"] == "magnet:x"  # history conservé
 
 
-def test_watched(tmp_path):
-    lib = Library(tmp_path / "library.json")
-    lib.mark_watched("u")
-    assert lib.is_watched("u")
-    lib.mark_unwatched("u")
-    assert not lib.is_watched("u")
+def test_work_key_of():
+    from pitare.daemon.client import TorrentResult
+
+    r = TorrentResult(title="M", uri="magnet:?xt=urn:btih:603", media_type="movie", extra={"tmdb_id": 603})
+    assert work_key_of(r) == "tmdb:movie:603"
+    a = TorrentResult(title="N", uri="magnet:?xt=urn:btih:a", media_type="anime", extra={"anilist_id": 21})
+    assert work_key_of(a) == "anilist:21"
+    raw = TorrentResult(title="T", uri="magnet:?xt=urn:btih:raw", media_type="torrent", extra={})
+    assert work_key_of(raw) == "local:magnet:?xt=urn:btih:raw"
 
 
 def test_persistence(tmp_path):
@@ -60,20 +68,6 @@ def test_make_media_key():
     assert make_media_key("torrent", 0, 0) is None
 
 
-def test_load_v1_migrates_to_v2(tmp_path):
-    p = tmp_path / "library.json"
-    p.write_text(json.dumps({
-        "history": {"magnet:x": {"title": "Old", "progress": 0.5, "updated": 1}},
-        "favorites": [{"uri": "magnet:x", "title": "Old", "added": 1}],
-        "watched": ["magnet:x"],
-    }), encoding="utf-8")
-    lib = Library(p)
-    assert lib.data["version"] == 2
-    assert "works" in lib.data
-    assert lib.data["history"]["magnet:x"]["title"] == "Old"
-    assert lib.is_favorite("magnet:x")  # favori legacy toujours lisible
-
-
 def test_work_favorite_tracking_roundtrip(tmp_path):
     path = tmp_path / "library.json"
     lib = Library(path)
@@ -85,6 +79,7 @@ def test_work_favorite_tracking_roundtrip(tmp_path):
     w = lib2.work("tmdb:tv:1399")
     assert w["favorite"] is True and w["tracking"] is True
     assert w["title"] == "GoT" and w["kind"] == "tv" and w["tmdb_id"] == 1399
+    assert w["work_key"] == "tmdb:tv:1399"
     lib2.set_favorite("tmdb:tv:1399", False)
     assert not lib2.is_favorite_key("tmdb:tv:1399")
 
@@ -103,12 +98,53 @@ def test_episode_watched_marks(tmp_path):
 def test_record_play_updates_work(tmp_path):
     lib = Library(tmp_path / "library.json")
     lib.record_play("magnet:e1", "GoT S01E03", 0.42, extra={
-        "media_key": "tmdb:tv:1399", "season": 1, "episode": 3, "duration": 3600.0})
+        "work_key": "tmdb:tv:1399", "season": 1, "episode": 3, "duration": 3600.0})
     w = lib.work("tmdb:tv:1399")
     assert w["last_uri"] == "magnet:e1"
     assert w["last_progress"] == 0.42
     assert w["last_season"] == 1 and w["last_episode"] == 3
     assert w["last_title"] == "GoT S01E03"
+    assert lib.history()[0]["work_key"] == "tmdb:tv:1399"
+
+
+def test_record_play_creates_local_work_for_raw_torrent(tmp_path):
+    """Un torrent brut (pas de fiche) crée quand même une œuvre local:<uri>."""
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:?xt=urn:btih:raw", "Torrent brut", 0.4)
+    key = "local:magnet:?xt=urn:btih:raw"
+    assert lib.data["history"]["magnet:?xt=urn:btih:raw"]["work_key"] == key
+    w = lib.data["works"][key]
+    assert w["last_uri"] == "magnet:?xt=urn:btih:raw"
+    assert w["last_progress"] == 0.4
+    assert w["last_title"] == "Torrent brut"
+
+
+def test_resumable_entries_bounds_and_order(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("uri://a", "Film A", 0.5)
+    lib.record_play("uri://b", "Film B", 0.99)   # quasi terminé = pas repris
+    lib.record_play("uri://c", "Film C", 0.0)    # jamais avancé = pas repris
+    lib.record_play("uri://d", "Film D", 0.02)   # borne exclue
+    lib.record_play("uri://e", "Film E", 0.98)   # borne exclue
+    lib.record_play("uri://f", "Film F", 0.30)
+    uris = {e["uri"] for e in lib.resumable_entries()}
+    assert uris == {"uri://a", "uri://f"}
+    assert all(0.02 < float(e["progress"]) < 0.98 for e in lib.resumable_entries())
+    lib.record_play("uri://f", "Film F", 1.0)    # terminé entre-temps
+    assert {e["uri"] for e in lib.resumable_entries()} == {"uri://a"}
+
+
+def test_work_watched(tmp_path):
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:f", "Film", 0.99, extra={"work_key": "local:magnet:f"})
+    assert lib.work_watched("local:magnet:f") is True
+    lib.record_play("magnet:g", "Film2", 0.5, extra={"work_key": "local:magnet:g"})
+    assert lib.work_watched("local:magnet:g") is False
+    # série avec saisons connues : toutes les saisons > 0 doivent être vues
+    lib.data["works"]["tmdb:tv:1"] = {"work_key": "tmdb:tv:1", "watched_episodes": ["S01E01", "S01E02"],
+                                      "last_progress": 0.99}
+    assert lib.work_watched("tmdb:tv:1", [{"season_number": 1, "episode_count": 2}]) is True
+    assert lib.work_watched("tmdb:tv:1", [{"season_number": 1, "episode_count": 3}]) is False
 
 
 def test_remove_history_entry(tmp_path):
@@ -123,14 +159,14 @@ def test_remove_history_entry(tmp_path):
 
 def test_remove_work_cascades_history(tmp_path):
     lib = Library(tmp_path / "library.json")
-    lib.record_play("magnet:e1", "GoT S01E01", 1.0, extra={"media_key": "tmdb:tv:1399", "season": 1, "episode": 1})
-    lib.record_play("magnet:x", "Autre film", 0.3, extra={"media_key": "tmdb:movie:9"})
+    lib.record_play("magnet:e1", "GoT S01E01", 1.0, extra={"work_key": "tmdb:tv:1399", "season": 1, "episode": 1})
+    lib.record_play("magnet:x", "Autre film", 0.3, extra={"work_key": "tmdb:movie:9"})
     lib.set_favorite("tmdb:tv:1399", True, title="GoT")
     lib.mark_episode_watched("tmdb:tv:1399", 1, 1)
     lib.remove_work("tmdb:tv:1399")
     assert "tmdb:tv:1399" not in lib.data["works"]
-    # les entrées d'historique liées à l'œuvre sont supprimées aussi
-    assert all(e.get("media_key") != "tmdb:tv:1399" for e in lib.history())
+    # les entrées d'historique rattachées à l'œuvre sont supprimées aussi
+    assert all(e.get("work_key") != "tmdb:tv:1399" for e in lib.history())
     assert len(lib.history()) == 1  # l'autre œuvre est conservée
     lib2 = Library(tmp_path / "library.json")
     assert not lib2.is_favorite_key("tmdb:tv:1399")
@@ -138,7 +174,7 @@ def test_remove_work_cascades_history(tmp_path):
 
 def test_remove_work_keeps_history_if_asked(tmp_path):
     lib = Library(tmp_path / "library.json")
-    lib.record_play("magnet:e1", "GoT S01E01", 0.5, extra={"media_key": "tmdb:tv:1399"})
+    lib.record_play("magnet:e1", "GoT S01E01", 0.5, extra={"work_key": "tmdb:tv:1399"})
     lib.remove_work("tmdb:tv:1399", with_history=False)
     assert "tmdb:tv:1399" not in lib.data["works"]
     assert len(lib.history()) == 1
@@ -171,21 +207,6 @@ def test_set_tmdb_id_persisted(tmp_path):
     assert lib2.work(key)["tmdb_id"] == 20
     lib.set_tmdb_id(key, 0)  # 0 = no-op
     assert lib.work(key)["tmdb_id"] == 20
-
-
-def test_last_resumable(tmp_path):
-    """Lot B : dernière lecture en cours (0.02 < progress < 0.98), la plus récente."""
-    from pitare.library import Library
-
-    lib = Library(tmp_path / "lib.json")
-    lib.record_play("uri://a", "Film A", 0.5)
-    lib.record_play("uri://b", "Film B", 0.99)   # quasi termine = pas repris
-    lib.record_play("uri://c", "Film C", 0.0)    # jamais avance = pas repris
-    lib.record_play("uri://d", "Film D", 0.30)
-    r = lib.last_resumable()
-    assert r is not None and r["uri"] == "uri://d"  # le plus récent en cours
-    lib.record_play("uri://d", "Film D", 1.0)        # termine entre-temps
-    assert lib.last_resumable()["uri"] == "uri://a"
 
 
 def test_load_non_dict_json_keeps_defaults(tmp_path):

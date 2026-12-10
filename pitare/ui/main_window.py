@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from ..config import Settings, default_config_dir, save_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import set_language, tr
-from ..library import Library, make_media_key
+from ..library import Library, work_key_of
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle
@@ -272,9 +272,9 @@ class MainWindow(QMainWindow):
 
     def _offer_resume(self) -> None:
         """Notification 'reprendre la lecture' au demarrage si une lecture est en cours."""
-        entry = self.library.last_resumable()
-        if entry:
-            self.notify(tr("toast.resume").format(title=entry.get("title", "")), "info")
+        entries = self.library.resumable_entries()
+        if entries:
+            self.notify(tr("toast.resume").format(title=entries[0].get("title", "")), "info")
 
     def _on_escape(self) -> None:
         """Echap : annule le chargement en cours, ou revient en arriere depuis la
@@ -353,7 +353,7 @@ class MainWindow(QMainWindow):
     def _open_work_detail(self, work: dict) -> None:
         """Ouvre la fiche média d'une œuvre de la bibliothèque."""
         result = TorrentResult(
-            title=work.get("title") or work.get("media_key") or "",
+            title=work.get("title") or work.get("work_key") or "",
             uri=work.get("last_uri") or "",
             media_type=work.get("kind") or "movie",
             extra={"tmdb_id": work.get("tmdb_id") or 0,
@@ -374,17 +374,10 @@ class MainWindow(QMainWindow):
         q = query.lower()
         local: list[TorrentResult] = []
         seen: set[str] = set()
-        for entry in self.library.history() + self.library.favorites():
-            uri = entry.get("uri", "")
-            title = entry.get("title", "")
-            if not uri or uri in seen or q not in title.lower():
-                continue
-            seen.add(uri)
-            local.append(TorrentResult(title=title, uri=uri, media_type="torrent", extra={**entry, "local": True}))
-        # œuvres de la bibliothèque (favoris/suivi/en cours) : matchées par titre d'œuvre
+        # œuvres de la bibliothèque (favoris/suivi/en cours/torrents bruts) : matchées par titre
         for work in self.library.works():
-            title = work.get("title") or ""
-            key = work.get("media_key") or ""
+            title = work.get("last_title") or work.get("title") or ""
+            key = work.get("work_key") or ""
             if not title or key in seen or q not in title.lower():
                 continue
             seen.add(key)
@@ -393,6 +386,15 @@ class MainWindow(QMainWindow):
                 media_type=work.get("kind") or "movie",
                 extra={**work, "local": True},
             ))
+        # lectures sans œuvre cataloguée (history seule)
+        for entry in self.library.history():
+            uri = entry.get("uri", "")
+            wk = entry.get("work_key") or ""
+            if not uri or wk in seen or uri in seen or q not in (entry.get("title") or "").lower():
+                continue
+            seen.add(uri)
+            local.append(TorrentResult(title=entry.get("title", ""), uri=uri, media_type="torrent",
+                                       extra={**entry, "local": True}))
         self.sidebar.set_current(0)
         self.search_tab.run_search(query, local=local)
 
@@ -558,33 +560,22 @@ class MainWindow(QMainWindow):
         if len(history) >= 2:
             self._play_entry(history[1])
 
-    def _media_key_of(self, result: TorrentResult) -> str | None:
-        """Cle d'oeuvre d'un resultat de lecture (tmdb/anilist), None si torrent brut."""
-        tmdb_id = int(result.extra.get("tmdb_id") or 0)
-        anilist_id = int(result.extra.get("anilist_id") or 0)
-        kind = result.media_type if result.media_type in ("movie", "tv", "episode", "anime") else "movie"
-        return make_media_key(kind, tmdb_id, anilist_id)
+    def _media_key_of(self, result: TorrentResult) -> str:
+        """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>."""
+        return work_key_of(result)
 
     def _toggle_favorite(self, result: TorrentResult) -> None:
-        key = self._media_key_of(result)
-        if key:
-            on = not self.library.is_favorite_key(key)
-            self.library.set_favorite(key, on, title=result.extra.get("show_title") or result.title,
-                                      kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
-                                      anilist_id=result.extra.get("anilist_id") or 0)
-            view = getattr(self, "library_view", None)
-            if view is not None:
-                view.refresh()
-            return
-        if self.library.is_favorite(result.uri):
-            self.library.remove_favorite(result.uri)
-        else:
-            self.library.add_favorite(result.uri, result.title)
+        key = work_key_of(result)
+        on = not self.library.is_favorite_key(key)
+        self.library.set_favorite(key, on, title=result.extra.get("show_title") or result.title,
+                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
+                                  anilist_id=result.extra.get("anilist_id") or 0)
+        view = getattr(self, "library_view", None)
+        if view is not None:
+            view.refresh()
 
     def _toggle_tracking(self, result: TorrentResult) -> None:
-        key = self._media_key_of(result)
-        if not key:
-            return
+        key = work_key_of(result)
         on = not self.library.is_tracking(key)
         self.library.set_tracking(key, on, title=result.extra.get("show_title") or result.title,
                                   kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
@@ -758,7 +749,7 @@ class MainWindow(QMainWindow):
             extra = {"duration": dur} if dur > 0 else {}
             key = self._media_key_of(self.current)
             if key:
-                extra["media_key"] = key
+                extra["work_key"] = key
                 if self.current.extra.get("season") is not None:
                     extra["season"] = self.current.extra["season"]
                 if self.current.extra.get("episode") is not None:
@@ -767,7 +758,7 @@ class MainWindow(QMainWindow):
 
     def _play_next_episode(self, work: dict) -> None:
         """Lance le premier stream du prochain épisode non vu d'une œuvre suivie."""
-        key = work.get("media_key") or ""
+        key = work.get("work_key") or ""
         tmdb_id = int(work.get("tmdb_id") or 0)
         title = work.get("title") or ""
 
@@ -782,7 +773,6 @@ class MainWindow(QMainWindow):
                 return {"error": "no_tmdb"}
             show = self.client.show(tmdb_id)
             seasons = show.get("seasons", []) if isinstance(show, dict) else []
-            self.library_view._seasons_cache[key] = seasons
             nxt = self.library.next_unwatched_episode(key, seasons)
             if nxt is None:
                 return None
@@ -872,9 +862,7 @@ class MainWindow(QMainWindow):
         self.player.stop()
         self.mini.setVisible(False)
         self.statusBar().showMessage(tr("play.stopped"))
-        if self.current is not None:
-            self.library.mark_watched(self.current.uri)
-            self.current = None
+        self.current = None
 
     def _apply_settings(self) -> None:
         """Applique les réglages modifiés dans l'onglet Paramètres à la volée."""

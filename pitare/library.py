@@ -1,10 +1,12 @@
-"""Bibliotheque locale : historique, positions de reprise, favoris, vus, suivi par oeuvre.
+"""Bibliotheque locale : historique de lectures + œuvres suivies (schema v3).
 
 Fichier JSON dans le repertoire de config de l'app (~/.config/pitare/library.json).
-Schema v2 : `works` indexe par media_key ("tmdb:movie:<id>", "tmdb:tv:<id>", "anilist:<id>")
-stocke favoris, suivi, episodes vus et derniere lecture. `history` reste par URI de torrent
-(chaque entree peut porter media_key/saison/episode). Les anciennes cles `favorites`/`watched`
-(v1, par URI) restent lisibles pour compatibilite.
+Schema v3 : `works` indexe par work_key ("tmdb:movie:<id>", "tmdb:tv:<id>",
+"anilist:<id>", ou "local:<uri>" pour un torrent brut sans fiche) et stocke
+favoris, suivi, episodes vus et derniere lecture. `history` reste par URI de
+torrent, chaque entree rattachée à son work via `work_key`.
+Breaking change assumé : les anciennes cles v1 (`favorites`, `watched`, par URI)
+sont ignorées au chargement.
 """
 
 from __future__ import annotations
@@ -31,11 +33,23 @@ def _episode_tag(season: int, episode: int) -> str:
     return "S%02dE%02d" % (season, episode)
 
 
+def work_key_of(result) -> str:
+    """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>."""
+    extra = result.extra if isinstance(result.extra, dict) else {}
+    tmdb_id = int(extra.get("tmdb_id") or 0)
+    anilist_id = int(extra.get("anilist_id") or 0)
+    kind = result.media_type if result.media_type in ("movie", "tv", "episode", "anime") else "movie"
+    key = make_media_key(kind, tmdb_id, anilist_id)
+    if key:
+        return key
+    return f"local:{result.uri}"
+
+
 class Library:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._lock = threading.RLock()  # mutations+save peuvent venir du thread UI et d'un worker
-        self.data = {"version": 2, "history": {}, "works": {}, "favorites": [], "watched": []}
+        self.data = {"version": 3, "history": {}, "works": {}}
         self.load()
 
     def load(self) -> None:
@@ -48,7 +62,7 @@ class Library:
         for key in self.data:
             if isinstance(raw.get(key), type(self.data[key])):
                 self.data[key] = raw[key]
-        self.data["version"] = 2
+        self.data["version"] = 3  # les clés v1 (favorites/watched) ne sont plus dans data : ignorées
 
     def save(self) -> None:
         with self._lock:
@@ -76,85 +90,87 @@ class Library:
         })
         if extra:
             entry.update(extra)
+        # toute lecture est rattachée à une œuvre : media_key TMDB/AniList, sinon local:<uri>
+        work_key = (extra or {}).get("work_key") or f"local:{uri}"
+        entry["work_key"] = work_key
         self.data["history"][uri] = entry
-        media_key = (extra or {}).get("media_key")
-        if media_key:
-            w = self.work(media_key)
-            w["last_uri"] = uri
-            w["last_title"] = title
-            w["last_progress"] = max(0.0, min(1.0, progress))
-            if extra.get("season") is not None:
-                w["last_season"] = int(extra["season"])
-            if extra.get("episode") is not None:
-                w["last_episode"] = int(extra["episode"])
-            w["last_updated"] = entry["updated"]
-            for meta in ("title", "poster", "overview", "kind", "tmdb_id", "anilist_id"):
-                if extra.get(meta):
-                    w[meta] = extra[meta]
+        w = self.work(work_key)
+        w["last_uri"] = uri
+        w["last_title"] = title
+        w["last_progress"] = max(0.0, min(1.0, progress))
+        if extra and extra.get("season") is not None:
+            w["last_season"] = int(extra["season"])
+        if extra and extra.get("episode") is not None:
+            w["last_episode"] = int(extra["episode"])
+        w["last_updated"] = entry["updated"]
+        w["last_played"] = entry["last_played"]
+        for meta in ("title", "poster", "overview", "kind", "tmdb_id", "anilist_id"):
+            if extra and extra.get(meta):
+                w[meta] = extra[meta]
         self.save()
 
     # --- oeuvres (schema v2) ---------------------------------------------------
 
-    def work(self, media_key: str) -> dict:
+    def work(self, work_key: str) -> dict:
         """Retourne l'entree oeuvre (la cree vide en memoire si absente)."""
-        w = self.data["works"].get(media_key)
+        w = self.data["works"].get(work_key)
         if w is None:
-            w = {"media_key": media_key, "favorite": False, "tracking": False,
+            w = {"work_key": work_key, "favorite": False, "tracking": False,
                  "watched_episodes": [], "added": time.time()}
-            self.data["works"][media_key] = w
+            self.data["works"][work_key] = w
         return w
 
     def works(self) -> list[dict]:
         items = list(self.data["works"].values())
         return sorted(items, key=lambda w: w.get("last_updated") or w.get("added") or 0, reverse=True)
 
-    def _set_work_flag(self, media_key: str, flag: str, on: bool, **meta) -> None:
-        w = self.work(media_key)
+    def _set_work_flag(self, work_key: str, flag: str, on: bool, **meta) -> None:
+        w = self.work(work_key)
         w[flag] = bool(on)
         for k, v in meta.items():
             if v:
                 w[k] = v
         self.save()
 
-    def set_favorite(self, media_key: str, on: bool, **meta) -> None:
-        self._set_work_flag(media_key, "favorite", on, **meta)
+    def set_favorite(self, work_key: str, on: bool, **meta) -> None:
+        self._set_work_flag(work_key, "favorite", on, **meta)
 
-    def is_favorite_key(self, media_key: str) -> bool:
-        return bool(self.data["works"].get(media_key, {}).get("favorite"))
+    def is_favorite_key(self, work_key: str) -> bool:
+        return bool(self.data["works"].get(work_key, {}).get("favorite"))
 
-    def set_tracking(self, media_key: str, on: bool, **meta) -> None:
-        self._set_work_flag(media_key, "tracking", on, **meta)
+    def set_tracking(self, work_key: str, on: bool, **meta) -> None:
+        self._set_work_flag(work_key, "tracking", on, **meta)
 
-    def set_tmdb_id(self, media_key: str, tmdb_id: int) -> None:
+    def set_tmdb_id(self, work_key: str, tmdb_id: int) -> None:
         """Persiste le tmdb_id résolu d'une œuvre (anime AniList -> TMDB). Appelé depuis un worker."""
         if not tmdb_id:
             return
         with self._lock:
-            w = self.work(media_key)
+            w = self.work(work_key)
             if int(w.get("tmdb_id") or 0) != tmdb_id:
                 w["tmdb_id"] = int(tmdb_id)
                 self._save_locked()
 
-    def is_tracking(self, media_key: str) -> bool:
-        return bool(self.data["works"].get(media_key, {}).get("tracking"))
+    def is_tracking(self, work_key: str) -> bool:
+        return bool(self.data["works"].get(work_key, {}).get("tracking"))
 
-    def mark_episode_watched(self, media_key: str, season: int, episode: int) -> None:
-        w = self.work(media_key)
+    def mark_episode_watched(self, work_key: str, season: int, episode: int) -> None:
+        w = self.work(work_key)
         tag = _episode_tag(season, episode)
         if tag not in w["watched_episodes"]:
             w["watched_episodes"].append(tag)
             w["watched_episodes"].sort()
             self.save()
 
-    def mark_episode_unwatched(self, media_key: str, season: int, episode: int) -> None:
-        w = self.work(media_key)
+    def mark_episode_unwatched(self, work_key: str, season: int, episode: int) -> None:
+        w = self.work(work_key)
         tag = _episode_tag(season, episode)
         if tag in w["watched_episodes"]:
             w["watched_episodes"].remove(tag)
             self.save()
 
-    def is_episode_watched(self, media_key: str, season: int, episode: int) -> bool:
-        return _episode_tag(season, episode) in self.data["works"].get(media_key, {}).get("watched_episodes", [])
+    def is_episode_watched(self, work_key: str, season: int, episode: int) -> bool:
+        return _episode_tag(season, episode) in self.data["works"].get(work_key, {}).get("watched_episodes", [])
 
     def remove_history_entry(self, uri: str) -> None:
         """Supprime une entrée d'historique (une seule lecture)."""
@@ -162,18 +178,18 @@ class Library:
             del self.data["history"][uri]
             self.save()
 
-    def remove_work(self, media_key: str, with_history: bool = True) -> None:
-        """Supprime une œuvre de la bibliothèque, et par défaut son historique lié."""
-        self.data["works"].pop(media_key, None)
+    def remove_work(self, work_key: str, with_history: bool = True) -> None:
+        """Supprime une œuvre de la bibliothèque, et par défaut son historique rattaché."""
+        self.data["works"].pop(work_key, None)
         if with_history:
             self.data["history"] = {
-                u: e for u, e in self.data["history"].items() if e.get("media_key") != media_key
+                u: e for u, e in self.data["history"].items() if e.get("work_key") != work_key
             }
         self.save()
 
-    def next_unwatched_episode(self, media_key: str, seasons: list[dict]) -> tuple[int, int] | None:
+    def next_unwatched_episode(self, work_key: str, seasons: list[dict]) -> tuple[int, int] | None:
         """Premier episode non vu en parcourant les saisons (specials S00 ignores)."""
-        watched = set(self.data["works"].get(media_key, {}).get("watched_episodes", []))
+        watched = set(self.data["works"].get(work_key, {}).get("watched_episodes", []))
         ordered = sorted((s for s in seasons if int(s.get("season_number") or 0) > 0),
                          key=lambda s: int(s.get("season_number") or 0))
         for s in ordered:
@@ -190,37 +206,23 @@ class Library:
         items = [{"uri": k, **v} for k, v in self.data["history"].items()]
         return sorted(items, key=lambda e: e.get("updated", 0), reverse=True)
 
-    def last_resumable(self) -> dict | None:
-        """Dernière lecture en cours (0.02 < progress < 0.98), la plus récente."""
-        for entry in self.history():
-            p = float(entry.get("progress") or 0)
-            if 0.02 < p < 0.98 and entry.get("uri"):
-                return entry
-        return None
+    def resumable_entries(self) -> list[dict]:
+        """Lectures en cours (0.02 < progress < 0.98), la plus récente d'abord."""
+        out = [e for e in self.history() if 0.02 < float(e.get("progress") or 0) < 0.98]
+        out.sort(key=lambda e: e.get("last_played") or e.get("updated") or 0, reverse=True)
+        return out
 
-    def add_favorite(self, uri: str, title: str) -> None:
-        if not any(f.get("uri") == uri for f in self.data["favorites"]):
-            self.data["favorites"].append({"uri": uri, "title": title, "added": time.time()})
-            self.save()
-
-    def remove_favorite(self, uri: str) -> None:
-        self.data["favorites"] = [f for f in self.data["favorites"] if f.get("uri") != uri]
-        self.save()
-
-    def is_favorite(self, uri: str) -> bool:
-        return any(f.get("uri") == uri for f in self.data["favorites"])
-
-    def favorites(self) -> list[dict]:
-        return list(self.data["favorites"])
-
-    def mark_watched(self, uri: str) -> None:
-        if uri not in self.data["watched"]:
-            self.data["watched"].append(uri)
-            self.save()
-
-    def mark_unwatched(self, uri: str) -> None:
-        self.data["watched"] = [u for u in self.data["watched"] if u != uri]
-        self.save()
-
-    def is_watched(self, uri: str) -> bool:
-        return uri in self.data["watched"]
+    def work_watched(self, work_key: str, seasons: list[dict] | None = None) -> bool:
+        """Œuvre terminée : film = last_progress >= 0.98 ; série = toutes les saisons connues vues."""
+        w = self.data["works"].get(work_key, {})
+        if seasons:
+            watched = set(w.get("watched_episodes", []))
+            for s in seasons:
+                sn = int(s.get("season_number") or 0)
+                if sn <= 0:
+                    continue
+                for ep in range(1, int(s.get("episode_count") or 0) + 1):
+                    if _episode_tag(sn, ep) not in watched:
+                        return False
+            return True
+        return float(w.get("last_progress") or 0) >= 0.98

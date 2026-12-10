@@ -88,7 +88,7 @@ def test_favorite_card_click_opens_detail(app, tmp_path):
     view.open_media.connect(opened.append)
     view._on_card_clicked(grid)
     assert not played and len(opened) == 1
-    assert opened[0]["media_key"] == "tmdb:movie:550"
+    assert opened[0]["work_key"] == "tmdb:movie:550"
     view.close()
     view.deleteLater()
 
@@ -141,7 +141,7 @@ def test_next_episode_signal_from_tracking_card(app, tmp_path):
     view.next_episode_requested.connect(received.append)
     view._request_next_episode(grid)
     assert len(received) == 1
-    assert received[0]["media_key"] == "tmdb:tv:1399"
+    assert received[0]["work_key"] == "tmdb:tv:1399"
     view.close()
     view.deleteLater()
 
@@ -181,7 +181,7 @@ def test_delete_work_card_removes_everything(app, tmp_path, monkeypatch):
     """Supprimer une carte œuvre retire l'œuvre ET son historique, puis rafraîchit."""
     lib = Library(tmp_path / "lib.json")
     lib.record_play("magnet:e1", "GoT S01E03", 0.42, extra={
-        "media_key": "tmdb:tv:1399", "season": 1, "episode": 3})
+        "work_key": "tmdb:tv:1399", "season": 1, "episode": 3})
     lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
     view = LibraryView(lib)
     view.show()
@@ -201,7 +201,7 @@ def test_delete_history_card_keeps_work(app, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, 'question', staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
     """Supprimer une carte de la section Historique ne supprime que l'entrée URI."""
     lib = Library(tmp_path / "lib.json")
-    lib.record_play("magnet:a", "Film A", 0.9, extra={"media_key": "tmdb:movie:1"})
+    lib.record_play("magnet:a", "Film A", 0.9, extra={"work_key": "tmdb:movie:1"})
     lib.set_favorite("tmdb:movie:1", True, title="Film A", kind="movie", tmdb_id=1)
     view = LibraryView(lib)
     view.show()

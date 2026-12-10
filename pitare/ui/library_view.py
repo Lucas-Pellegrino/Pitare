@@ -1,6 +1,6 @@
 """Vue Bibliothèque : sections à cartes — En cours, Favoris, Suivi, Historique.
 
-Les entrées sont des œuvres (media_key) stockées dans Library.works, plus
+Les entrées sont des œuvres (work_key) stockées dans Library.works, plus
 l'historique brut des lectures récentes. Cartes poster façon catalogue.
 """
 
@@ -41,7 +41,7 @@ class LibraryView(QWidget):
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, QListWidgetItem] = {}
-        self._seasons_cache: dict[str, list[dict]] = {}  # media_key -> saisons TMDB
+        self._seasons_cache: dict[str, list[dict]] = {}  # work_key -> saisons TMDB
         self.destroyed.connect(self.loader.stop)
 
         layout = QVBoxLayout(self)
@@ -124,7 +124,7 @@ class LibraryView(QWidget):
         tracking = [w for w in works if w.get("tracking")]
         history = []
         for e in self.library.history():
-            history.append({"media_key": e.get("media_key", ""), "title": e.get("title", e.get("uri", "")),
+            history.append({"work_key": e.get("work_key", ""), "title": e.get("title", e.get("uri", "")),
                             "uri": e.get("uri", ""), "progress": e.get("progress", 0),
                             "updated": e.get("updated", 0), "kind": "history"})
         return {"ongoing": ongoing, "favorites": favorites, "tracking": tracking, "history": history}
@@ -146,10 +146,10 @@ class LibraryView(QWidget):
         item = QListWidgetItem()
         item.setSizeHint(CARD_SIZE + QSize(4, 4))
         item.setData(Qt.ItemDataRole.UserRole, w)
-        title = w.get("last_title") or w.get("title") or w.get("media_key", "?")
+        title = w.get("last_title") or w.get("title") or w.get("work_key", "?")
         item.setToolTip(title)
         grid.addItem(item)
-        key = w.get("media_key") or title
+        key = w.get("work_key") or title
         self._thumb_items[key] = item
         badge = ""
         progress = -1.0
@@ -179,7 +179,7 @@ class LibraryView(QWidget):
             title=w.get("last_title") or w.get("title") or "",
             uri=w.get("last_uri") or w.get("uri") or "",
             media_type=w.get("kind") or "movie",
-            extra={"media_key": w.get("media_key", ""), "local": True,
+            extra={"work_key": w.get("work_key", ""), "local": True,
                    "season": w.get("last_season"), "episode": w.get("last_episode"),
                    "tmdb_id": w.get("tmdb_id") or 0, "anilist_id": w.get("anilist_id") or 0},
         )
@@ -206,7 +206,7 @@ class LibraryView(QWidget):
     # --- épisode suivant / menu contextuel -------------------------------------
 
     def _next_episode_of(self, w: dict) -> tuple[int, int] | None:
-        key = w.get("media_key") or ""
+        key = w.get("work_key") or ""
         seasons = self._seasons_cache.get(key)
         if seasons is None:
             return None
@@ -220,13 +220,13 @@ class LibraryView(QWidget):
     def _remove_favorite(self, grid: QListWidget) -> None:
         w = self._current_work(grid)
         if w:
-            self.library.set_favorite(w.get("media_key", ""), False)
+            self.library.set_favorite(w.get("work_key", ""), False)
             self.refresh()
 
     def _untrack(self, grid: QListWidget) -> None:
         w = self._current_work(grid)
         if w:
-            self.library.set_tracking(w.get("media_key", ""), False)
+            self.library.set_tracking(w.get("work_key", ""), False)
             self.refresh()
 
     def _delete_card(self, grid: QListWidget) -> None:
@@ -239,7 +239,7 @@ class LibraryView(QWidget):
         if w.get("kind") == "history" and w.get("uri"):
             msg = tr("confirm.delete_history")
         else:
-            msg = tr("confirm.delete_work").format(title=w.get("title") or w.get("media_key") or "")
+            msg = tr("confirm.delete_work").format(title=w.get("title") or w.get("work_key") or "")
         if (
             QMessageBox.question(
                 self, tr("confirm.title"), msg,
@@ -251,7 +251,7 @@ class LibraryView(QWidget):
         if w.get("kind") == "history" and w.get("uri"):
             self.library.remove_history_entry(w["uri"])
         else:
-            self.library.remove_work(w.get("media_key", ""))
+            self.library.remove_work(w.get("work_key", ""))
         self.refresh()
 
     def _show_context_menu(self, grid: QListWidget, pos) -> None:
