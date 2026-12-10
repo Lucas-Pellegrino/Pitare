@@ -179,7 +179,7 @@ def test_daemon_health_button_shows_summary(app, window):
 
 def test_window_geometry_persisted_and_restored(app, tmp_path, monkeypatch):
     """m11 : taille/position de la fenetre persistées (saveGeometry/restoreGeometry)."""
-    import json
+    from PySide6.QtCore import QByteArray
 
     from pitare.config import Settings, load_settings
 
@@ -190,7 +190,11 @@ def test_window_geometry_persisted_and_restored(app, tmp_path, monkeypatch):
     w.deleteLater()
     s = load_settings(tmp_path / "settings.json")
     assert s.window_geometry, "la geometrie doit etre sauvee a la fermeture"
+    # a la reconstruction, la geometrie sauvegardee est restituee (offscreen clampe
+    # la taille affichee : on espionne l'appel plutot que la taille finale)
+    calls = []
+    monkeypatch.setattr(MainWindow, "restoreGeometry", lambda self, b: calls.append(bytes(b.toBase64()).decode("ascii")))
     w2 = MainWindow(s, FakeClient(), FakePlayer())
-    assert w2.size().width() == 1000 and w2.size().height() == 650
+    assert calls == [s.window_geometry]
     w2.close()
     w2.deleteLater()
