@@ -160,6 +160,7 @@ class MainWindow(QMainWindow):
         self.library_view = LibraryView(self.library)
         self.library_view.play_requested.connect(self._play)  # _play reprend via get_progress(uri)
         self.library_view.open_media.connect(self._open_work_detail)
+        self.library_view.next_episode_requested.connect(self._play_next_episode)
         self.stack.addWidget(self.library_view)  # index 5
 
         # page detail plein ecran unique, partagee par Recherche et Catalogue
@@ -636,6 +637,30 @@ class MainWindow(QMainWindow):
                 if self.current.extra.get("episode") is not None:
                     extra["episode"] = self.current.extra["episode"]
             self.library.record_play(self.current.uri, self.current.title, ratio, extra=extra or None)
+
+    def _play_next_episode(self, work: dict) -> None:
+        """Lance le premier stream du prochain épisode non vu d'une œuvre suivie."""
+        key = work.get("media_key") or ""
+        tmdb_id = int(work.get("tmdb_id") or 0)
+        title = work.get("title") or ""
+
+        def fn(progress_cb=lambda s: None):
+            show = self.client.show(tmdb_id)
+            seasons = show.get("seasons", []) if isinstance(show, dict) else []
+            self.library_view._seasons_cache[key] = seasons
+            nxt = self.library.next_unwatched_episode(key, seasons)
+            if nxt is None or not tmdb_id:
+                return None
+            season, episode = nxt
+            streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
+            return streams[0] if streams else None
+
+        worker = _PlayWorker(fn)
+        worker.done.connect(lambda result: self._play(result) if result is not None
+                            else self.notify(tr("library.toast.all_watched").format(title), "info"))
+        worker.failed.connect(lambda msg: self.notify(tr("toast.play_failed").format(message=msg), "error"))
+        self._auto_next_worker = worker  # réutilise le slot d'arrêt des workers de lecture
+        worker.start()
 
     def _try_auto_next_episode(self) -> None:
         """Lance le premier stream de l'épisode suivant (si la fiche en a un)."""

@@ -125,3 +125,51 @@ def test_refresh_picks_up_new_entries(app, tmp_path):
     assert view.sections["favorites"].count() == 1
     view.close()
     view.deleteLater()
+
+
+def test_next_episode_signal_from_tracking_card(app, tmp_path):
+    """Le menu contextuel d'une carte suivie émet next_episode_requested avec l'œuvre."""
+    lib = Library(tmp_path / "lib.json")
+    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
+    view = LibraryView(lib)
+    view._seasons_cache["tmdb:tv:1399"] = [{"season_number": 1, "episode_count": 10}]
+    view.show()
+    grid = view.sections["tracking"]
+    grid.setCurrentItem(grid.item(0))
+    received = []
+    view.next_episode_requested.connect(received.append)
+    view._request_next_episode(grid)
+    assert len(received) == 1
+    assert received[0]["media_key"] == "tmdb:tv:1399"
+    view.close()
+    view.deleteLater()
+
+
+def test_next_episode_badge_uses_cached_seasons(app, tmp_path):
+    """Avec des saisons en cache, le badge de la carte suivi indique l'épisode suivant."""
+    lib = Library(tmp_path / "lib.json")
+    lib.set_tracking("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
+    lib.mark_episode_watched("tmdb:tv:1399", 1, 1)
+    view = LibraryView(lib)
+    view._seasons_cache["tmdb:tv:1399"] = [{"season_number": 1, "episode_count": 10}]
+    view.show()
+    grid = view.sections["tracking"]
+    item = grid.item(0)
+    w = item.data(0x0100)  # Qt.ItemDataRole.UserRole
+    assert view._next_episode_of(w) == (1, 2)
+    view.close()
+    view.deleteLater()
+
+
+def test_context_menu_remove_favorite(app, tmp_path):
+    lib = Library(tmp_path / "lib.json")
+    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
+    view = LibraryView(lib)
+    view.show()
+    grid = view.sections["favorites"]
+    grid.setCurrentItem(grid.item(0))
+    view._remove_favorite(grid)
+    assert not lib.is_favorite_key("tmdb:movie:550")
+    assert view.sections["favorites"].count() == 0
+    view.close()
+    view.deleteLater()

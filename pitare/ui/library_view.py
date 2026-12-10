@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -32,6 +33,7 @@ SECTION_KEYS = ("ongoing", "favorites", "tracking", "history")
 class LibraryView(QWidget):
     play_requested = Signal(object)  # TorrentResult (reprise de lecture)
     open_media = Signal(object)  # dict work -> fiche média de MainWindow
+    next_episode_requested = Signal(object)  # dict work -> lecture de l'épisode suivant
 
     def __init__(self, library: Library) -> None:
         super().__init__()
@@ -39,6 +41,7 @@ class LibraryView(QWidget):
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, QListWidgetItem] = {}
+        self._seasons_cache: dict[str, list[dict]] = {}  # media_key -> saisons TMDB
         self.destroyed.connect(self.loader.stop)
 
         layout = QVBoxLayout(self)
@@ -106,6 +109,8 @@ class LibraryView(QWidget):
         grid.setWordWrap(True)
         grid.setFixedHeight(CARD_SIZE.height() + 24)
         grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
+        grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        grid.customContextMenuRequested.connect(lambda pos, g=grid: self._show_context_menu(g, pos))
         bl.addWidget(grid)
         return block, grid
 
@@ -194,6 +199,48 @@ class LibraryView(QWidget):
             self.play_requested.emit(self._work_torrent(w))
         else:
             self.open_media.emit(w)
+
+    # --- épisode suivant / menu contextuel -------------------------------------
+
+    def _next_episode_of(self, w: dict) -> tuple[int, int] | None:
+        key = w.get("media_key") or ""
+        seasons = self._seasons_cache.get(key)
+        if seasons is None:
+            return None
+        return self.library.next_unwatched_episode(key, seasons)
+
+    def _request_next_episode(self, grid: QListWidget) -> None:
+        w = self._current_work(grid)
+        if w and self._next_episode_of(w) is not None:
+            self.next_episode_requested.emit(w)
+
+    def _remove_favorite(self, grid: QListWidget) -> None:
+        w = self._current_work(grid)
+        if w:
+            self.library.set_favorite(w.get("media_key", ""), False)
+            self.refresh()
+
+    def _untrack(self, grid: QListWidget) -> None:
+        w = self._current_work(grid)
+        if w:
+            self.library.set_tracking(w.get("media_key", ""), False)
+            self.refresh()
+
+    def _show_context_menu(self, grid: QListWidget, pos) -> None:
+        w = self._current_work(grid)
+        if not w:
+            return
+        menu = QMenu(self)
+        if w.get("last_uri") or w.get("uri"):
+            menu.addAction(tr("library.ctx.resume"), lambda: self.play_requested.emit(self._work_torrent(w)))
+        if self._next_episode_of(w) is not None:
+            menu.addAction(tr("library.ctx.next_episode"), lambda: self._request_next_episode(grid))
+        menu.addAction(tr("library.ctx.open"), lambda: self.open_media.emit(w))
+        if w.get("favorite"):
+            menu.addAction(tr("library.ctx.remove_fav"), lambda: self._remove_favorite(grid))
+        if w.get("tracking"):
+            menu.addAction(tr("library.ctx.untrack"), lambda: self._untrack(grid))
+        menu.exec(grid.viewport().mapToGlobal(pos))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
