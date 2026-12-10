@@ -25,11 +25,16 @@ def test_sidebar_no_scrollbar_when_everything_fits(app):
     from pitare.ui.sidebar import NavSidebar
 
     sb = NavSidebar(tr, "dark")
-    sb.resize(224, 800)
+    sb.resize(224, 500)
     sb.show()
     QTest.qWait(20)
     assert sb.list.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
     assert sb.list.verticalScrollBar().maximum() == 0  # tout tient : pas de scrollbar
+    # les 6 entrees sont entierement dans la zone visible (pas de coupe en bas)
+    vp_h = sb.list.viewport().height()
+    for i in range(sb.list.count()):
+        rect = sb.list.visualItemRect(sb.list.item(i))
+        assert rect.bottom() <= vp_h, f"entree {i} coupee en bas de la sidebar"
     sb.close()
 
 

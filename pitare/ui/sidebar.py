@@ -76,10 +76,9 @@ class NavSidebar(QWidget):
             self._nav_items.append((item, icon_name))
         self.list.currentRowChanged.connect(self.section_changed)
         self.list.currentRowChanged.connect(lambda _row: self._refresh_icons())
-        layout.addWidget(self.list, 1)
+        layout.addWidget(self.list, 1)  # la liste prend tout l'espace libre restant
         self._refresh_icons()
 
-        layout.addStretch(1)
         foot = QHBoxLayout()
         foot.setContentsMargins(16, 0, 16, 0)
         foot.addStretch(1)
