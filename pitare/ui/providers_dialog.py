@@ -79,6 +79,11 @@ class ProvidersDialog(QDialog):
         self.custom_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.custom_list.customContextMenuRequested.connect(self._on_custom_context_menu)
         layout.addWidget(self.custom_list)
+        # A11 : état vide explicite quand aucun provider tiers n'est ajouté
+        self.custom_empty = QLabel(tr("providers.custom_empty"))
+        self.custom_empty.setObjectName("customEmpty")
+        self.custom_empty.setVisible(not self.settings.extra_providers)
+        layout.addWidget(self.custom_empty)
 
         burst_row = QHBoxLayout()
         self.burst_btn = QPushButton("Installer / mettre a jour Burst (providers tiers)")
@@ -146,6 +151,7 @@ class ProvidersDialog(QDialog):
             if name in self.settings.extra_providers:
                 self.settings.extra_providers.remove(name)
             self.custom_list.takeItem(row)
+            self.custom_empty.setVisible(self.custom_list.count() == 0)
 
     def _on_burst(self) -> None:
         from ..burst import BurstError, ensure_burst
@@ -205,4 +211,5 @@ class ProvidersDialog(QDialog):
         QMessageBox.warning(self, "Avertissement", LEGAL_WARNING)
         self.settings.extra_providers.append(name)
         self.custom_list.addItem(QListWidgetItem(name))
+        self.custom_empty.setVisible(False)
         self.custom_input.clear()

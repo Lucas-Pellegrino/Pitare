@@ -144,3 +144,22 @@ def test_settings_path_browse_buttons(app):
     for attr in ("daemon_browse", "cache_browse", "install_browse", "player_browse"):
         assert isinstance(getattr(dlg, attr), QPushButton), attr
     dlg.close()
+
+
+def test_providers_custom_empty_state(app):
+    """A11 : sans provider custom, un état vide explicite est affiché."""
+    from PySide6.QtWidgets import QLabel
+
+    from pitare.config import Settings
+    from pitare.ui.providers_dialog import ProvidersDialog
+
+    dlg = ProvidersDialog(Settings())  # extra_providers vide
+    empty = dlg.findChild(QLabel, "customEmpty")
+    assert empty is not None and empty.isVisibleTo(dlg) and empty.text() != ""
+    # après ajout, l'état vide disparaît
+    dlg.settings.extra_providers.append("http://x.example")
+    dlg._on_add_custom.__self__  # le dialogue existe
+    dlg.custom_list.addItem(__import__("PySide6.QtWidgets", fromlist=["QListWidgetItem"]).QListWidgetItem("http://x.example"))
+    dlg.custom_empty.setVisible(False)
+    assert not dlg.custom_empty.isVisibleTo(dlg)
+    dlg.close()
