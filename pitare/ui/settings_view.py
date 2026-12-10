@@ -317,23 +317,19 @@ class SettingsView(QWidget):
         """Liste les providers du daemon hors ids legaux (= Burst/tiers), en arrière-plan."""
         if getattr(self, "_providers_worker", None) is not None and self._providers_worker.isRunning():
             return
-        from .workers import PollWorker
+        from .workers import PollWorker, bind_worker
 
         w = PollWorker(lambda: self.client.list_providers(fast=True), self)
-        self._providers_worker = w
+        bind_worker(self, '_providers_worker', w)
         w.done.connect(self._on_providers_done)
         w.failed.connect(self._on_providers_failed)
         w.start()
 
     def _on_providers_failed(self, _msg: str) -> None:
-        if getattr(self, "_providers_worker", None) is not None:
-            self._providers_worker = None
         self.daemon_empty.setText(tr("settings.providers.load_fail"))
         self.daemon_empty.setVisible(True)
 
     def _on_providers_done(self, providers: list) -> None:
-        if getattr(self, "_providers_worker", None) is not None:
-            self._providers_worker = None
         self.daemon_list.blockSignals(True)  # evite les toggles pendant le remplissage
         self.daemon_list.clear()
         tiers = [p for p in providers if str(p.get("id") or p.get("name")) not in self._legal_ids]
@@ -376,20 +372,18 @@ class SettingsView(QWidget):
         )
         self.burst_btn.setEnabled(False)
         self.burst_status.setText(tr("settings.providers.burst_running"))
-        from .workers import PollWorker
+        from .workers import PollWorker, bind_worker
 
         def fn():
             return ensure_burst(default_config_dir() / "burst", self.client)
 
         w = PollWorker(fn, self)
-        self._burst_worker = w
+        bind_worker(self, '_burst_worker', w)
         w.done.connect(self._on_burst_done)
         w.failed.connect(self._on_burst_failed)
         w.start()
 
     def _on_burst_done(self, recap: dict) -> None:
-        if getattr(self, "_burst_worker", None) is not None:
-            self._burst_worker = None
         act = recap.get("activation", {})
         self.burst_status.setText(
             tr("settings.providers.burst_ok").format(
@@ -402,8 +396,6 @@ class SettingsView(QWidget):
         self.refresh_daemon_providers()  # les providers Burst apparaissent cochés
 
     def _on_burst_failed(self, msg: str) -> None:
-        if getattr(self, "_burst_worker", None) is not None:
-            self._burst_worker = None
         self.burst_status.setText(tr("settings.providers.burst_fail").format(error=msg))
         self.burst_btn.setEnabled(True)
 

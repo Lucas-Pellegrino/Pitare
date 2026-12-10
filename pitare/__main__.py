@@ -49,7 +49,8 @@ def main() -> int:
         def _logged_init(self, *a, **k):
             _orig_init(self, *a, **k)
             self._dbg_id = next(_counter)
-            print(f"[QThread #{self._dbg_id}] CREE\n" + "".join(_tb.format_stack(limit=8)[:-1]), flush=True)
+            if os.environ.get("PITARE_DEBUG_THREADS") == "2":
+                print(f"[QThread #{self._dbg_id}] CREE\n" + "".join(_tb.format_stack(limit=8)[:-1]), flush=True)
             self.destroyed.connect(lambda s=self: print(f"[QThread #{s._dbg_id}] DESTROYED running={s.isRunning()}", flush=True))
 
         QThread.__init__ = _logged_init

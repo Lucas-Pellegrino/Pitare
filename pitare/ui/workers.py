@@ -66,3 +66,18 @@ def drop_from_graveyard(graveyard: list, worker) -> None:
         graveyard.remove(worker)
     except ValueError:
         pass
+
+
+def bind_worker(owner, attr: str, worker) -> None:
+    """Stocke le worker dans owner.attr et ne libère la ref qu'au 'finished' REEL.
+
+    Mettre l'attribut à None dans le slot 'done' lâche la ref alors que le
+    thread Qt n'est pas encore terminé -> 'QThread: Destroyed while running'.
+    """
+    setattr(owner, attr, worker)
+    worker.finished.connect(lambda w=worker: _clear_attr(owner, attr, w))
+
+
+def _clear_attr(owner, attr: str, worker) -> None:
+    if getattr(owner, attr, None) is worker:
+        setattr(owner, attr, None)

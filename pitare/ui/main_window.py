@@ -446,18 +446,16 @@ class MainWindow(QMainWindow):
         """Santé du daemon en arrière-plan (health() = 3 requêtes : ne bloque pas l'UI)."""
         if self._health_worker is not None and self._health_worker.isRunning():
             return
-        from .workers import PollWorker
+        from .workers import PollWorker, bind_worker
 
         w = PollWorker(self.client.health, self)
-        self._health_worker = w
+        bind_worker(self, '_health_worker', w)  # ref libérée au 'finished' réel
         w.done.connect(self._on_health_done)
         w.failed.connect(lambda _msg: None)
         w.start()
 
     def _on_health_done(self, h: dict) -> None:
-        if self._health_worker is not None:
-            self._health_worker = None
-        self._health = h
+        self._health = h  # la ref du worker est libérée au 'finished' (bind_worker)
         if h.get("online"):
             self.daemon_label.setText(
                 tr("daemon.health.online").format(
@@ -723,17 +721,15 @@ class MainWindow(QMainWindow):
                 pos = dur = 0.0
             return session, pos, dur
 
-        from .workers import PollWorker
+        from .workers import PollWorker, bind_worker
 
         w = PollWorker(fn, self)
-        self._poll_worker = w
+        bind_worker(self, '_poll_worker', w)  # ref libérée au 'finished' réel
         w.done.connect(self._on_poll_done)
         w.failed.connect(lambda _msg: None)
         w.start()
 
     def _on_poll_done(self, payload) -> None:
-        if self._poll_worker is not None:
-            self._poll_worker = None
         if not self.session_id:
             return
         session, pos, dur = payload
