@@ -233,3 +233,19 @@ def test_queue_panel_syncs_with_main_window_queue(app, window):
     assert window.queue == []
     assert window.queue_panel.list.count() == 0
     assert window.mini.queue_btn.text() == "0"
+
+
+def test_play_done_passes_subtitle_lang_to_player(app, window):
+    """Task 3 : la langue de sous-titres configuree est transmise au lecteur."""
+    calls = []
+    window.player.play = lambda *a, **k: calls.append((a, k))
+    window.settings.subtitle_language = "fr"
+    window._on_play_done(
+        TorrentResult(title="T", uri="magnet:?t"),
+        {"id": "s1", "stream_url": "http://x/v.mp4"},
+        "/tmp/sub.fr.srt", None, None,
+    )
+    assert calls, "player.play doit etre appele"
+    a, k = calls[0]
+    assert k.get("subtitle_lang") == "fr"
+    assert a[1] == "/tmp/sub.fr.srt"  # sous-titre telecharge passe au lecteur

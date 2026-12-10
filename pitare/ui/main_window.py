@@ -660,7 +660,8 @@ class MainWindow(QMainWindow):
         if start_percent is None:
             start_percent = self.library.get_progress(result.uri) * 100 or None
         try:
-            self.player.play(stream_url, sub_path, start_percent)
+            self.player.play(stream_url, sub_path, start_percent,
+                             subtitle_lang=self.settings.subtitle_language)
         except PlayerError as exc:
             self._hide_busy()
             QMessageBox.warning(self, "Lecteur", str(exc))
