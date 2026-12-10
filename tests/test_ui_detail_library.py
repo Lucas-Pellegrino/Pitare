@@ -97,3 +97,63 @@ def test_header_show_kind_translated(app):
     page._populate_header({"media_type": "show", "number_of_seasons": 2})
     assert "Série" in page.meta_label.text()
     page.deleteLater()
+
+
+def test_fav_button_active_for_local_torrent(app, tmp_path):
+    """Torrent brut sans tmdb_id/anilist_id : favori/suivi actifs (work_key local:<uri>)."""
+    lib = Library(tmp_path / "lib.json")
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    raw = TorrentResult(title="Torrent brut", uri="magnet:?xt=urn:btih:raw", media_type="torrent", extra={})
+    page.show_media(raw)
+    assert page.fav_btn.isEnabled() and page.track_btn.isEnabled()
+    toggles = []
+    page.favorite_toggled.connect(toggles.append)
+    QTest.mouseClick(page.fav_btn, Qt.MouseButton.LeftButton)
+    assert toggles and toggles[0].uri == "magnet:?xt=urn:btih:raw"
+    page.close()
+    page.deleteLater()
+
+
+def _show_episodes(page, lib, tmdb_id=1399):
+    """Affiche la vue épisodes d'une série (saison 1, 3 épisodes)."""
+    from pitare.daemon.client import ElementumClient  # noqa
+    page._stack = [("media", TorrentResult(title="GoT", uri="magnet:got", media_type="tv", extra={"tmdb_id": tmdb_id}))]
+    page._stack.append(("episodes", {"season_number": 1, "episodes": [
+        {"episode_number": 1, "name": "E1", "overview": "", "air_date": "2011-04-17"},
+        {"episode_number": 2, "name": "E2", "overview": "", "air_date": "2011-04-24"},
+        {"episode_number": 3, "name": "E3", "overview": "", "air_date": "2011-05-01"},
+    ]}))
+    page._set_view("episodes")
+
+
+def test_episode_watched_badge(app, tmp_path):
+    from pitare.ui.rows import RowWidget
+
+    lib = Library(tmp_path / "lib.json")
+    lib.mark_episode_watched("tmdb:tv:1399", 1, 2)
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    _show_episodes(page, lib)
+    metas = []
+    for i in range(page.list_area.count()):
+        w = page.list_area.itemWidget(page.list_area.item(i))
+        metas.append(w.meta_label.text() if isinstance(w, RowWidget) else "")
+    assert "vu" in metas[1] and "vu" not in metas[0] and "vu" not in metas[2]
+    page.close()
+    page.deleteLater()
+
+
+def test_mark_episode_via_context_menu_helper(app, tmp_path):
+    """_mark_episode bascule l'état vu et re-render la liste (badge)."""
+    lib = Library(tmp_path / "lib.json")
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    _show_episodes(page, lib)
+    assert not lib.is_episode_watched("tmdb:tv:1399", 1, 1)
+    page._mark_episode("tmdb:tv:1399", 1, 1, True)
+    assert lib.is_episode_watched("tmdb:tv:1399", 1, 1)
+    page._mark_episode("tmdb:tv:1399", 1, 1, False)
+    assert not lib.is_episode_watched("tmdb:tv:1399", 1, 1)
+    page.close()
+    page.deleteLater()

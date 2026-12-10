@@ -193,6 +193,8 @@ class MediaDetailPage(QWidget):
         self.list_area.itemClicked.connect(self._on_item_clicked)
         self.list_area.itemActivated.connect(self._on_item_clicked)  # Entrée clavier
         self.list_area.itemDoubleClicked.connect(self._on_item_clicked)
+        self.list_area.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.list_area.customContextMenuRequested.connect(self._on_list_context_menu)
         self.content_layout.addWidget(self.list_area, 1)
 
         # streams : table triable (titre, qualite, taille, seeders, source) + colonne rang cachee
@@ -510,12 +512,15 @@ class MediaDetailPage(QWidget):
     def _update_library_buttons(self, result: TorrentResult) -> None:
         """Reflecte l'état favori/suivi de l'Åuvre dans les boutons du header."""
         lib = self.library
+        from ..library import work_key_of
         extra = result.extra if isinstance(result.extra, dict) else {}
         tmdb_id = int(extra.get("tmdb_id") or 0)
         anilist_id = int(extra.get("anilist_id") or 0)
-        kind = result.media_type if result.media_type in ("movie", "tv", "episode", "anime") else "movie"
-        from ..library import make_media_key
-        key = make_media_key(kind, tmdb_id, anilist_id)
+        # cle = media_key TMDB/AniList, ou local:<uri> pour un torrent brut : boutons actifs dans les deux cas
+        if not result.uri and not tmdb_id and not anilist_id:
+            key = ""
+        else:
+            key = work_key_of(result)
         if lib is None or not key:
             self.fav_btn.setEnabled(False)
             self.track_btn.setEnabled(False)
@@ -665,16 +670,25 @@ class MediaDetailPage(QWidget):
             from .rows import RowWidget
 
             season = payload if isinstance(payload, dict) else {}
+            season_number = int(season.get("season_number") or 0)
+            lib = self.library
+            media = next((p for n, p in self._stack if n == "media"), None)
+            from ..library import work_key_of
+            wkey = work_key_of(media) if (lib is not None and isinstance(media, TorrentResult) and media.uri) else ""
             for ep in season.get("episodes", []):
                 item = QListWidgetItem()
                 item.setSizeHint(QSize(0, 64))
                 item.setData(Qt.ItemDataRole.UserRole, ep)
                 self.list_area.addItem(item)
+                ep_number = int(ep.get("episode_number") or 0)
+                meta = str(ep.get("air_date") or "")
+                if wkey and lib.is_episode_watched(wkey, season_number, ep_number):
+                    meta = (meta + " · " if meta else "") + tr("episode.badge.watched")
                 self.list_area.setItemWidget(item, RowWidget(
-                    title=tr("detail.episode_label").format(n=int(ep.get("episode_number") or 0), name=ep.get("name") or ""),
+                    title=tr("detail.episode_label").format(n=ep_number, name=ep.get("name") or ""),
                     subtitle=str(ep.get("overview") or ""),
-                    meta=str(ep.get("air_date") or ""),
-                    icon=placeholder_pixmap(f"E{int(ep.get('episode_number') or 0):02d}", QSize(44, 44)),
+                    meta=meta,
+                    icon=placeholder_pixmap(f"E{ep_number:02d}", QSize(44, 44)),
                 ))
         elif name == "streams":
             self.streams = list(payload or [])
@@ -706,6 +720,41 @@ class MediaDetailPage(QWidget):
         self.streams_table.setSortingEnabled(True)
         # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
         self.streams_table.sortByColumn(5, Qt.SortOrder.AscendingOrder)
+
+    def _on_list_context_menu(self, pos) -> None:
+        """Menu contextuel de la liste : sur un épisode -> Lire / marquer vu ou non vu."""
+        if self._view != "episodes":
+            return
+        item = self.list_area.itemAt(pos)
+        if item is None:
+            return
+        ep = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(ep, dict):
+            return
+        _, payload = self._stack[-1]
+        season_number = int(payload.get("season_number") or 0) if isinstance(payload, dict) else 0
+        ep_number = int(ep.get("episode_number") or 0)
+        menu = QMenu(self)
+        menu.addAction(tr("ctx.play_now"), lambda: self.open_episode(season_number, ep_number))
+        lib = self.library
+        media = next((p for n, p in self._stack if n == "media"), None)
+        from ..library import work_key_of
+        if lib is not None and isinstance(media, TorrentResult) and media.uri:
+            wkey = work_key_of(media)
+            if lib.is_episode_watched(wkey, season_number, ep_number):
+                menu.addAction(tr("episode.ctx.mark_unwatched"),
+                               lambda: self._mark_episode(wkey, season_number, ep_number, False))
+            else:
+                menu.addAction(tr("episode.ctx.mark_watched"),
+                               lambda: self._mark_episode(wkey, season_number, ep_number, True))
+        menu.exec(self.list_area.viewport().mapToGlobal(pos))
+
+    def _mark_episode(self, work_key: str, season: int, episode: int, watched: bool) -> None:
+        if watched:
+            self.library.mark_episode_watched(work_key, season, episode)
+        else:
+            self.library.mark_episode_unwatched(work_key, season, episode)
+        self._render()  # réaffiche les badges « vu »
 
     def _on_item_clicked(self, item: QListWidgetItem) -> None:
         if self._view == "seasons":
