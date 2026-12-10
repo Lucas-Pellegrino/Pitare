@@ -329,15 +329,39 @@ class MediaDetailPage(QWidget):
             return
         self._start_fetch("episodes", lambda: self.client.season(tmdb_id, int(season_number)))
 
+    def _episode_search_params(self, season: int, episode: int) -> tuple[list[str], int | None]:
+        """(titres alternatifs, numéro absolu) pour la recherche multi-queries d'un épisode."""
+        from ..episode_queries import absolute_episode_number
+
+        alt: list[str] = []
+        seasons = None
+        root = None
+        for name, payload in self._stack:
+            if name == "media" and isinstance(payload, TorrentResult):
+                root = payload
+            elif name == "seasons" and isinstance(payload, dict):
+                seasons = payload.get("seasons") or []
+        if root is not None and isinstance(root.extra, dict):
+            for k in ("title_english", "title_native"):
+                v = root.extra.get(k)
+                if v and str(v) not in alt and str(v) != (root.title or ""):
+                    alt.append(str(v))
+        if seasons:
+            absolute = absolute_episode_number(seasons, season, episode)
+        else:
+            absolute = episode  # anime mono-saison synthétique : l'absolu = l'épisode
+        return alt, absolute
+
     def open_episode(self, season: int, episode: int) -> None:
-        """Épisode -> liste des streams (tri de pertinence sur le titre de la série)."""
-        tmdb_id = self._tmdb_id()
+        """Épisode -> streams via recherches multiples en parallèle (SxxEyy d'abord,
+        puis variantes, numéro absolu, titres alternatifs — voir episode_queries)."""
         self.current_episode = (int(season), int(episode))
         title = self.current_title()
+        alt_titles, absolute = self._episode_search_params(int(season), int(episode))
         self._start_fetch(
             "streams",
-            lambda progress_cb=None, streams_cb=None: self.client.streams_progressive(
-                tmdb_id, "episode", int(season), int(episode), title=title,
+            lambda progress_cb=None, streams_cb=None: self.client.streams_progressive_multi(
+                title, int(season), int(episode), alt_titles=alt_titles, absolute=absolute,
                 progress_cb=progress_cb, streams_cb=streams_cb,
             ),
             streaming=True,

@@ -205,3 +205,17 @@ def test_resolver_resolve_by_title_no_match(tmp_path):
 
     r = TmdbResolver(EmptyClient(), cache_path=tmp_path / "c.json")
     assert r.resolve_by_title("Inconnu", 2020) == 0
+
+
+def test_anime_to_result_exposes_alt_titles():
+    entry = AnimeEntry(anilist_id=1, title="Naruto", title_english="Naruto EN", title_native="ナルト")
+    r = anime_to_result(entry, tmdb_id=20)
+    assert r.extra["title_english"] == "Naruto EN"
+    assert r.extra["title_native"] == "ナルト"
+
+
+def test_parse_media_native_title():
+    m = {"id": 20, "title": {"romaji": "Naruto", "english": "Naruto EN", "native": "ナルト"},
+         "seasonYear": 2002, "episodes": 220}
+    e = parse_media(m)
+    assert e.title == "Naruto" and e.title_english == "Naruto EN" and e.title_native == "ナルト"

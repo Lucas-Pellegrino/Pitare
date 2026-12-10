@@ -110,3 +110,37 @@ def test_ui_anime_sans_tmdb_episodes_puis_streams_texte(app):
     page._stop_worker()
     page.loader.stop()
     page.deleteLater()
+
+
+def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
+    """La fiche épisode lance streams_progressive_multi (SxxEyy + absolu + alt titles)."""
+    import pitare.ui.media_detail_page as mdp
+
+    calls = []
+    class SpyClient:
+        def show(self, tmdb_id):
+            return {"seasons": [{"season_number": 1, "episode_count": 12}]}
+        def streams_progressive(self, *a, **k):
+            return []
+        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None, progress_cb=None, streams_cb=None):
+            calls.append({"title": title, "season": season, "episode": episode,
+                          "alt_titles": alt_titles, "absolute": absolute})
+            return []
+        def streams(self, *a, **k):
+            return []
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = mdp.MediaDetailPage(SpyClient())
+    anime = TorrentResult(title="Naruto", uri="", media_type="show",
+                          extra={"anime": True, "anilist_id": 20, "episodes_count": 12,
+                                 "title_english": "Naruto EN", "title_native": "ナルト"})
+    page.show_media(anime)
+    _wait_worker(page)
+    page.open_episode(1, 2)
+    assert _wait_worker(page)
+    assert calls, "streams_progressive_multi doit etre appele"
+    c = calls[0]
+    assert c["title"] == "Naruto" and c["season"] == 1 and c["episode"] == 2
+    assert "Naruto EN" in (c["alt_titles"] or []) and "ナルト" in (c["alt_titles"] or [])
+    assert c["absolute"] == 2  # mono-saison synthétique : absolu = épisode
+    page.deleteLater()

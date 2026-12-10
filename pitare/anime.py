@@ -93,6 +93,7 @@ class AnimeEntry:
     anilist_id: int
     title: str
     title_english: str = ""
+    title_native: str = ""
     year: int = 0
     episodes: int = 0
     format: str = ""
@@ -135,6 +136,7 @@ def parse_media(m: dict) -> AnimeEntry:
         anilist_id=int(m.get("id") or 0),
         title=str(title.get("romaji") or title.get("english") or title.get("native") or ""),
         title_english=str(title.get("english") or ""),
+        title_native=str(title.get("native") or ""),
         year=int(m.get("seasonYear") or 0),
         episodes=int(m.get("episodes") or 0),
         format=str(m.get("format") or ""),
@@ -331,6 +333,8 @@ def anime_to_result(entry: AnimeEntry, tmdb_id: int = 0) -> "TorrentResult":
             "tmdb_id": int(tmdb_id),
             "anime": True,
             "anilist_id": entry.anilist_id,
+            "title_english": entry.title_english,
+            "title_native": entry.title_native,
             "episodes_count": entry.episodes,
             "format": entry.format,
             "status": entry.status,
