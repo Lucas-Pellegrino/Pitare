@@ -81,7 +81,7 @@ OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 - **Page detail plein ecran** : bannière backdrop, poster, métadonnées, synopsis, fil d'Ariane ; retour direct aux résultats. Streams affichés au fur et à mesure (NDJSON), triés par pertinence ; lecture / file d'attente par double-clic ou menu contextuel.
 - **Mini-lecteur** persistant (IPC mpv) : pause, seek, volume, **vitesse de lecture (0,5x–2x)**, **plein écran**, file d'attente, épisode suivant.
 - **Téléchargements** : suivi des torrents en cours (progression, vitesse, seeds, ETA).
-- **Historique** avec reprise de lecture, favoris, marquer vu.
+- **Bibliothèque** (onglet dédié) : œuvres suivies au niveau TMDB/AniList — **En cours** (reprise à la position exacte, barre de progression), **Favoris**, **Suivi**, **Historique** ; bouton **« Lire l'épisode suivant »** (épisode non vu calculé depuis les saisons TMDB), épisodes marqués **vus automatiquement à 98 %** de lecture, boutons favori/suivi sur la fiche média.
 - **Raccourcis clavier** : Ctrl+F (focus recherche), Ctrl+L / Ctrl+D / Ctrl+H (Recherche / Anime / Téléchargements), Espace (play/pause), Échap (annuler le chargement / arrêter).
 - **Notifications toast** non modales (lecture lancée, file d'attente, erreurs, mises à jour).
 - **Overlay de chargement** avec stats live pendant le buffering (buffer %, vitesse de téléchargement, peers, seeds).
@@ -148,7 +148,7 @@ Voir [`docs/screenshots/`](docs/screenshots/) — **régénérées automatiqueme
 | `09-search-panel.png` | Onglet Recherche (panneau de recherche) |
 | `10-mini-player.png` | Mini-lecteur (seek, pause, volume, vitesse, plein écran, file) |
 | `11-downloads.png` | Téléchargements |
-| `12-history.png` | Historique |
+| `12-library.png` | Bibliothèque (En cours / Favoris / Suivi / Historique) |
 | `13-tv-accent.png` | Mode TV + accent personnalisé |
 | `14-catalogue-panel.png` | Catalogue : panneau de navigation (saisons) |
 | `15-search-raw.png` | Recherche unifiée : section Torrents (table triable/paginée) |

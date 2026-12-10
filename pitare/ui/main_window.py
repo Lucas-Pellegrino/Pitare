@@ -323,6 +323,18 @@ class MainWindow(QMainWindow):
                 continue
             seen.add(uri)
             local.append(TorrentResult(title=title, uri=uri, media_type="torrent", extra={**entry, "local": True}))
+        # œuvres de la bibliothèque (favoris/suivi/en cours) : matchées par titre d'œuvre
+        for work in self.library.works():
+            title = work.get("title") or ""
+            key = work.get("media_key") or ""
+            if not title or key in seen or q not in title.lower():
+                continue
+            seen.add(key)
+            local.append(TorrentResult(
+                title=title, uri=work.get("last_uri") or "",
+                media_type=work.get("kind") or "movie",
+                extra={**work, "local": True},
+            ))
         self.sidebar.set_current(0)
         self.search_tab.run_search(query, local=local)
 

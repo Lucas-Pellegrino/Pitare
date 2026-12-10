@@ -639,8 +639,11 @@ class SearchTab(QWidget):
         if item is None:
             return
         result = item.data(Qt.ItemDataRole.UserRole)
-        if isinstance(result, TorrentResult) and result.uri:
-            self.play_requested.emit(result)  # entree bibliothèque : lecture directe
+        if isinstance(result, TorrentResult):
+            if result.uri:
+                self.play_requested.emit(result)  # entree bibliothèque : lecture directe
+            else:
+                self.open_media.emit(result)  # œuvre sans lecture en cours : ouvrir la fiche
 
     def _on_open_media(self) -> None:
         item = self.grid.currentItem()

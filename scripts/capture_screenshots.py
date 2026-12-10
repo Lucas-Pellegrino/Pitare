@@ -276,11 +276,15 @@ def main() -> int:
     pump(app, 10)
     window.grab().save(str(OUT / "11-downloads.png"))
 
-    # 12: historique
-    window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42)
+    # 12: bibliothèque (en cours / favoris / suivi)
+    window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42,
+                               extra={"media_key": "tmdb:movie:1", "tmdb_id": 1})
+    window.library.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
+    window.library.set_tracking("tmdb:tv:1399", True, title="Game of Thrones", kind="tv", tmdb_id=1399)
+    window.library.mark_episode_watched("tmdb:tv:1399", 1, 1)
     window.sidebar.set_current(5)
     pump(app, 10)
-    window.grab().save(str(OUT / "12-history.png"))
+    window.grab().save(str(OUT / "12-library.png"))
 
     # 13: mode TV + accent personnalise
     app.setStyleSheet(stylesheet("dark", "#ff7043", "comfortable", True))
