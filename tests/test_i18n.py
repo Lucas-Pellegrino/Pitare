@@ -50,3 +50,15 @@ def test_all_ui_strings_are_translated():
                     "detail.season_label", "detail.episode_label", "search.cancel"):
             assert i18n.tr(key) != key, f"cle manquante: {key} ({lang})"
     i18n.set_language("fr")
+
+
+def test_tr_plural_singular_and_plural():
+    from pitare.i18n import set_language, tr_plural
+
+    set_language("fr")
+    assert tr_plural("detail.seasons_count", 1) == "1 saison"
+    assert tr_plural("detail.seasons_count", 2) == "2 saisons"
+    set_language("en")
+    assert tr_plural("detail.seasons_count", 1) == "1 season"
+    assert tr_plural("detail.seasons_count", 5) == "5 seasons"
+    set_language("fr")

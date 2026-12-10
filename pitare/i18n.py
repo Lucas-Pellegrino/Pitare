@@ -247,7 +247,8 @@ STRINGS = {
         "detail.episode_label": "E{n:02d} \u2014 {name}",
         "detail.default_season": "Saison {n}",
         "detail.episode_count": "{count} \u00E9pisodes",
-        "detail.seasons_count": "{n} saisons",
+        "detail.seasons_count": "{n} saison",
+        "detail.seasons_count_plural": "{n} saisons",
         "detail.min_per_ep": "{n} min/\u00E9p.",
         "detail.minutes": "{n} min",
         "detail.cast": "Avec :",
@@ -522,7 +523,8 @@ STRINGS = {
         "detail.episode_label": "E{n:02d} \u2014 {name}",
         "detail.default_season": "Season {n}",
         "detail.episode_count": "{count} episodes",
-        "detail.seasons_count": "{n} seasons",
+        "detail.seasons_count": "{n} season",
+        "detail.seasons_count_plural": "{n} seasons",
         "detail.min_per_ep": "{n} min/ep",
         "detail.minutes": "{n} min",
         "detail.cast": "Cast:",
@@ -567,3 +569,12 @@ def get_language() -> str:
 
 def tr(key: str) -> str:
     return STRINGS.get(_current, STRINGS["fr"]).get(key, STRINGS["fr"].get(key, key))
+
+
+def tr_plural(key: str, n: int, **fmt) -> str:
+    """Forme singulier/pluriel : key (n<=1) ou key_plural (n>1), puis .format(n=n, **fmt)."""
+    table = STRINGS.get(_current, STRINGS["fr"])
+    k = key if n <= 1 else f"{key}_plural"
+    if k not in table:
+        k = key
+    return table.get(k, STRINGS["fr"].get(k, k)).format(n=n, **fmt)

@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
-from ..i18n import tr
+from ..i18n import tr, tr_plural
 from ..media import format_size
 from .rows import NumericTableItem
 from .thumbnails import CARD_SIZE, ThumbnailLoader, placeholder_pixmap
@@ -524,7 +524,7 @@ class MediaDetailPage(QWidget):
         for g in (extra.get("genres") or []):
             chips.append(str(g))
         if extra.get("number_of_seasons"):
-            chips.append(tr("detail.seasons_count").format(n=extra.get("number_of_seasons")))
+            chips.append(tr_plural("detail.seasons_count", int(extra.get("number_of_seasons") or 0)))
         if extra.get("episode_runtime"):
             chips.append(tr("detail.min_per_ep").format(n=extra.get("episode_runtime")))
         if extra.get("runtime"):
