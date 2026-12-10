@@ -30,12 +30,14 @@ def app():
 
 @pytest.fixture(autouse=True)
 def _no_anime_network(monkeypatch):
-    """MainWindow construit AnimeTab (chargement AniList en thread) : on neutralise
-    le chargement pour eviter un QThread orphelin / un appel reseau au teardown."""
+    """MainWindow construit AnimeTab et SearchTab (recherche AniList en thread) :
+    on neutralise pour eviter un QThread orphelin / un appel reseau au teardown."""
     import pitare.ui.anime_tab as at
+    import pitare.ui.search_tab as st
 
     monkeypatch.setattr(at.AnimeTab, "reload", lambda self: None)
     monkeypatch.setattr(at, "genre_collection", lambda **k: [])
+    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
 
 
 class FakeSession:
@@ -99,15 +101,15 @@ def wait_view(page, expected, timeout=5.0):
 
 
 def wait_search(tab, timeout=5.0):
-    """Attend la fin du worker de recherche (wait bloquant, puis pompage des signaux)."""
+    """Attend la fin de tous les workers de recherche (wait bloquant, puis pompage)."""
     deadline = time.monotonic() + timeout
-    while tab._worker is not None and time.monotonic() < deadline:
-        w = tab._worker
-        if w.isRunning():
-            w.wait(200)
+    while tab._workers and time.monotonic() < deadline:
+        for w in list(tab._workers.values()):
+            if w.isRunning():
+                w.wait(200)
         QTest.qWait(20)
     QTest.qWait(50)
-    return tab._worker is None
+    return not tab._workers and not tab._loading
 
 
 def wait_catalogue(tab, timeout=5.0):
@@ -238,16 +240,19 @@ def test_streams_table_enqueue_stream(app):
 def test_raw_table_enqueue_row(app):
     from pitare.ui.search_tab import SearchTab
 
-    routes = [("/api/search/torrents", [
-        {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
-         "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
-    ])]
+    routes = [
+        ("/api/search", {"items": []}),
+        ("/api/search/torrents", [
+            {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
+             "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
+        ]),
+    ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.mode_filter.setCurrentText("Providers")
     tab.search_input.setText("x")
     tab._on_search()
     assert wait_search(tab)
+    assert tab.table.rowCount() == 1
     enqueued = []
     tab.enqueue_requested.connect(enqueued.append)
     tab.enqueue_row(0)
@@ -356,21 +361,23 @@ def test_search_tab_search_then_card_opens_detail_page(app):
         matrix_streams_route(),
     ]
 
+    routes.insert(0, ("/api/search/torrents", []))
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.type_filter.setCurrentText("film")
     tab.search_input.setText("matrix")
     tab._on_search()
     assert tab._loading  # loader actif pendant la recherche
     assert not tab.search_input.isEnabled()
     assert wait_search(tab)
     assert not tab._loading
-    assert len(tab.results) == 1
-    assert tab.grid.count() == 1  # grille de cartes, plus de table
+    assert len(tab.tmdb_results) == 1
+    assert tab.grid.count() == 1  # section Films & séries : grille de cartes
+    assert tab.sec_media.isVisibleTo(tab)
+    assert not tab.sec_raw.isVisibleTo(tab)  # pas de torrent pour "matrix" (route vide)
     opened = []
     tab.open_media.connect(lambda r: opened.append(r))
     tab.grid.setCurrentRow(0)
-    tab._on_open()
+    tab._on_open_media()
     assert len(opened) == 1  # la page detail appartient a MainWindow (signal open_media)
     assert opened[0].title == "The Matrix"
 
@@ -475,50 +482,51 @@ def test_main_window_builds_with_tabs(app):
     assert window.stack.currentIndex() == 0
 
 
-def test_search_tab_raw_mode_lists_torrents_and_plays(app):
+def test_search_tab_torrents_section_lists_and_plays(app):
     from pitare.ui.search_tab import SearchTab
 
-    routes = [("/api/search/torrents", [{
-        "uri": "magnet:?xt=urn:btih:" + "c" * 40, "name": "Big.Buck.Bunny.1080p",
-        "resolution": "1080p", "size_bytes": 1_500_000_000, "seeds": 42,
-        "provider": "YTS", "info_hash": "c" * 40,
-    }])]
+    routes = [
+        ("/api/search", {"items": []}),
+        ("/api/search/torrents", [{
+            "uri": "magnet:?xt=urn:btih:" + "c" * 40, "name": "Big.Buck.Bunny.1080p",
+            "resolution": "1080p", "size_bytes": 1_500_000_000, "seeds": 42,
+            "provider": "YTS", "info_hash": "c" * 40,
+        }]),
+    ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.mode_filter.setCurrentText("Providers")  # mode brut
-    assert tab.raw_mode
-    assert tab.type_filter.isEnabled() is False
-    assert tab.raw_warning.isVisibleTo(tab) or tab.raw_warning.isVisible()
     tab.search_input.setText("big buck bunny")
     tab._on_search()
     assert wait_search(tab)
     assert len(tab.results) == 1
-    assert tab.table.rowCount() == 1  # liste (table), pas de cards en mode brut
-    assert tab.results_stack.currentWidget() is tab.table
-    assert tab.stack.currentIndex() == 0  # pas de page detail pour un torrent direct
+    assert tab.table.rowCount() == 1  # section Torrents : table, pas de cards
+    assert tab.sec_raw.isVisibleTo(tab)
+    assert not tab.sec_media.isVisibleTo(tab)  # aucun média TMDB pour cette recherche
     played = []
     tab.play_requested.connect(lambda r: played.append(r))
     tab.table.setCurrentCell(0, 0)
-    tab._on_open()
+    tab._on_open_raw()
     assert len(played) == 1
     assert played[0].uri.startswith("magnet:?xt=urn:btih:cccc")
 
 
-def test_search_tab_raw_mode_sortable_and_paginated(app):
+def test_search_tab_torrents_section_sortable_and_paginated(app):
     from pitare.ui.search_tab import SearchTab, RAW_PAGE_SIZE
 
-    routes = [("/api/search/torrents", [
-        {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
-         "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
-        {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Alpha.720p", "resolution": "720p",
-         "size_bytes": 900, "seeds": 50, "info_hash": "b" * 40},
-    ] + [
-        {"uri": "magnet:?xt=urn:btih:" + chr(99 + i) * 40, "name": f"T{i:02d}", "resolution": "720p",
-         "size_bytes": i, "seeds": i, "info_hash": chr(99 + i) * 40} for i in range(RAW_PAGE_SIZE)
-    ])]
+    routes = [
+        ("/api/search", {"items": []}),
+        ("/api/search/torrents", [
+            {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
+             "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
+            {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Alpha.720p", "resolution": "720p",
+             "size_bytes": 900, "seeds": 50, "info_hash": "b" * 40},
+        ] + [
+            {"uri": "magnet:?xt=urn:btih:" + chr(99 + i) * 40, "name": f"T{i:02d}", "resolution": "720p",
+             "size_bytes": i, "seeds": i, "info_hash": chr(99 + i) * 40} for i in range(RAW_PAGE_SIZE)
+        ]),
+    ]
     client = ElementumClient(session=FakeSession(routes))
     tab = SearchTab(client)
-    tab.mode_filter.setCurrentText("Providers")
     tab.search_input.setText("x")
     tab._on_search()
     assert wait_search(tab)
@@ -550,10 +558,10 @@ def test_search_tab_cancel_stops_worker(app):
     tab = SearchTab(client)
     tab.search_input.setText("lent")
     tab._on_search()
-    assert tab._worker is not None and tab._worker.isRunning()
+    assert tab._workers and any(w.isRunning() for w in tab._workers.values())
     assert tab.cancel_btn.isVisibleTo(tab)
     tab._on_cancel()
-    assert tab._worker is None
+    assert tab._workers == {}  # les 3 sources (tmdb, anime, raw) sont annulees
     assert not tab._loading
     assert tab.empty_box.isVisibleTo(tab)
     assert tab.empty_label.text()  # message d'annulation
@@ -792,3 +800,103 @@ def test_play_overlay_shows_live_stats(app):
     txt = window.busy_label.text()
     assert "42%" in txt and "Mo/s" in txt and "12 peers" in txt and "54 seeds" in txt, txt
     window._on_stop()
+
+
+def test_search_unified_sections_per_source(app, monkeypatch, tmp_path):
+    """Recherche unifiée : chaque section n'apparait que si sa source a des résultats."""
+    import pitare.ui.search_tab as st
+    from pitare.anime import AnimeEntry
+    from pitare.ui.search_tab import SearchTab
+
+    monkeypatch.setattr(st, "default_config_dir", lambda: tmp_path)  # cache TMDB du resolver
+    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [
+        AnimeEntry(anilist_id=1, title="Naruto", cover="http://x/c.jpg"),
+    ])
+    routes = [
+        ("/api/search", {"items": [
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
+        ]}),
+        ("/api/search/torrents", [{
+            "uri": "magnet:?xt=urn:btih:" + "d" * 40, "name": "Matrix.1080p.raw",
+            "resolution": "1080p", "size_bytes": 100, "seeds": 7, "info_hash": "d" * 40,
+        }]),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    local = [TorrentResult(title="Matrix local", uri="magnet:?x=1", media_type="torrent", extra={"local": True})]
+    tab.run_search("matrix", local=local)
+    assert wait_search(tab)
+    assert tab.sec_local.isVisibleTo(tab) and tab.local_grid.count() == 1
+    assert tab.sec_media.isVisibleTo(tab) and tab.grid.count() == 1
+    assert tab.sec_anime.isVisibleTo(tab) and tab.anime_grid.count() == 1
+    assert tab.sec_raw.isVisibleTo(tab) and tab.table.rowCount() == 1
+    assert tab.count_label.text()  # résumé multi-sources
+    # carte média/anime -> open_media ; torrent/local -> lecture directe
+    opened, played = [], []
+    tab.open_media.connect(opened.append)
+    tab.play_requested.connect(played.append)
+    tab.grid.setCurrentRow(0)
+    tab._on_open_media()
+    tab.anime_grid.setCurrentRow(0)
+    tab._on_open_anime()
+    assert [r.title for r in opened] == ["The Matrix", "Naruto"]
+    tab.table.setCurrentCell(0, 0)
+    tab._on_open_raw()
+    tab.local_grid.setCurrentRow(0)
+    tab._on_open_local()
+    assert len(played) == 2
+
+
+def test_search_unified_hides_empty_sections(app):
+    """Seule la section avec des résultats est visible (ici : torrents uniquement)."""
+    from pitare.ui.search_tab import SearchTab
+
+    routes = [
+        ("/api/search", {"items": []}),
+        ("/api/search/torrents", [{
+            "uri": "magnet:?xt=urn:btih:" + "e" * 40, "name": "Solo.1080p",
+            "resolution": "1080p", "seeds": 3, "info_hash": "e" * 40,
+        }]),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    tab.run_search("solo")
+    assert wait_search(tab)
+    assert tab.sec_raw.isVisibleTo(tab)
+    assert not tab.sec_media.isVisibleTo(tab)
+    assert not tab.sec_anime.isVisibleTo(tab)
+    assert not tab.sec_local.isVisibleTo(tab)
+
+
+def test_search_raw_partial_renders_progressively(app):
+    """Les torrents apparaissent au fur et à mesure des providers (avant la fin)."""
+    import threading
+
+    from pitare.ui.search_tab import SearchTab
+
+    gate = threading.Event()
+    stream_a = {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "M.1080p.A",
+                "resolution": "1080p", "seeds": 10, "info_hash": "a" * 40}
+
+    def gen():
+        yield '{"type":"progress","done":1,"total":2,"waiting":["B"]}'
+        yield '{"type":"streams","streams":[' + json.dumps(stream_a) + ']}'
+        gate.wait(5)  # le 2e provider bloque : le partiel doit deja etre affiche
+        yield '{"type":"results","streams":[' + json.dumps(stream_a) + ']}'
+
+    routes = [
+        ("/api/search", {"items": []}),
+        ("/api/search/torrents", "x", gen()),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    tab.search_input.setText("x")
+    tab._on_search()
+    deadline = time.monotonic() + 5
+    while not tab.results and time.monotonic() < deadline:
+        QTest.qWait(20)
+    assert len(tab.results) == 1  # partiel reçu pendant que le worker tourne
+    assert tab.sec_raw.isVisibleTo(tab) and tab.table.rowCount() == 1
+    gate.set()
+    assert wait_search(tab)
+    assert tab.table.rowCount() == 1

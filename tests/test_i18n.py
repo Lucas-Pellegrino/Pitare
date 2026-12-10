@@ -39,7 +39,7 @@ def test_all_ui_strings_are_translated():
     # toutes les cles utilisees existent en FR et EN
     for lang in ("fr", "en"):
         i18n.set_language(lang)
-        for key in ("raw.col.title", "search.type.all", "pager.prev", "pager.page",
+        for key in ("raw.col.title", "search.section.media", "search.section.torrents", "pager.prev", "pager.page",
                     "catalog.list.movies.popular", "filter.quality.all", "filter.sort.relevance",
                     "downloads.title", "downloads.col.eta", "history.empty", "sidebar.nav",
                     "detail.season_label", "detail.episode_label", "search.cancel"):

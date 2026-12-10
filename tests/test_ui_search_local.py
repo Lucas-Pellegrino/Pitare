@@ -21,20 +21,30 @@ def app():
     application.quit()
 
 
+@pytest.fixture(autouse=True)
+def _no_anime_network(monkeypatch):
+    """La recherche unifiée interroge AniList en thread : on neutralise."""
+    import pitare.ui.search_tab as st
+
+    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
+
+
 class FakeClient:
     base_url = "http://127.0.0.1:65220"
 
     def search(self, query, media_type=None):
         return []  # pas de resultat TMDB : seuls les locaux doivent apparaitre
 
-    def search_torrents(self, query, progress_cb=None):
+    def search_torrents(self, query, progress_cb=None, streams_cb=None):
         return []
 
 
 def _wait_idle(tab, timeout=5.0):
     deadline = time.monotonic() + timeout
-    while (tab._worker is not None and tab._worker.isRunning()) and time.monotonic() < deadline:
-        tab._worker.wait(100)
+    while tab._workers and time.monotonic() < deadline:
+        for w in list(tab._workers.values()):
+            if w.isRunning():
+                w.wait(100)
         QTest.qWait(20)
     QTest.qWait(50)
 
@@ -50,12 +60,13 @@ def test_local_results_prepended_and_play_direct(app, tmp_path, monkeypatch):
     tab.run_search("film", local=local)
     _wait_idle(tab)
 
-    assert len(tab.results) == 1
-    assert tab.results[0].title == "Film Local"
-    assert tab.grid.count() == 1
+    assert len(tab._local_results) == 1
+    assert tab._local_results[0].title == "Film Local"
+    assert tab.sec_local.isVisibleTo(tab)
+    assert tab.local_grid.count() == 1
 
-    tab.grid.setCurrentRow(0)
-    tab._on_open()
+    tab.local_grid.setCurrentRow(0)
+    tab._on_open_local()
     assert len(played) == 1
     assert played[0].uri == "magnet:?x=1"
     tab.close()
@@ -69,6 +80,8 @@ def test_no_local_results_keeps_tmdb_only(app, tmp_path, monkeypatch):
     tab.run_search("rien")
     _wait_idle(tab)
     assert tab.results == []
+    assert tab.tmdb_results == []
+    assert tab.local_grid.count() == 0
     assert tab.grid.count() == 0
     tab.close()
     tab.deleteLater()

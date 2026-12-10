@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -140,6 +141,17 @@ def wait_worker(worker, timeout=5000):
     QApplication.instance().processEvents()
 
 
+def wait_search(tab, timeout=8000):
+    """Attend la fin des workers de la recherche unifiée (tmdb + anime + torrents)."""
+    deadline = time.monotonic() + timeout / 1000
+    while tab._workers and time.monotonic() < deadline:
+        for w in list(tab._workers.values()):
+            if w.isRunning():
+                w.wait(200)
+        QApplication.instance().processEvents()
+    QApplication.instance().processEvents()
+
+
 def main() -> int:
     server = HTTPServer(("127.0.0.1", 7070), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -162,6 +174,10 @@ def main() -> int:
     ]
     anime_tab_mod.browse_anime = lambda *a, **k: list(_fake_anime)
     anime_tab_mod.genre_collection = lambda *a, **k: ["Action", "Adventure", "Comedy", "Drama", "Fantasy"]
+    # recherche unifiée : AniList stubbé aussi dans l'onglet recherche
+    import pitare.ui.search_tab as search_tab_mod
+
+    search_tab_mod.search_anime = lambda *a, **k: list(_fake_anime[:6])
     window = MainWindow(settings, client, Player("mpv"))
     window.resize(1360, 900)
     window.show()
@@ -170,14 +186,14 @@ def main() -> int:
 
     window.search_tab.search_input.setText("Big Buck Bunny")
     window.search_tab._on_search()
-    wait_worker(window.search_tab._worker)
+    wait_search(window.search_tab)
     pump(app)
     window.grab().save(str(OUT / "02-search-results.png"))
 
     # 03: fiche ouverte plein ecran (film -> streams)
     if window.search_tab.grid.count():
         window.search_tab.grid.setCurrentRow(0)
-        window.search_tab._on_open()
+        window.search_tab._on_open_media()
         wait_worker(window.detail_page._worker, 8000)
         pump(app, 60)
     window.grab().save(str(OUT / "03-search-detail.png"))
@@ -279,16 +295,14 @@ def main() -> int:
     pump(app, 30)
     window.grab().save(str(OUT / "14-catalogue-panel.png"))
 
-    # 15: mode Providers — table brute de torrents
+    # 15: recherche unifiée "dune" — sections médias/anime + table brute de torrents
     window.sidebar.set_current(0)
-    window.search_tab.mode_filter.setCurrentIndex(1)
     pump(app, 10)
     window.search_tab.search_input.setText("dune")
     window.search_tab._on_search()
-    wait_worker(window.search_tab._worker, 8000)
+    wait_search(window.search_tab, 8000)
     pump(app, 80)
     window.grab().save(str(OUT / "15-search-raw.png"))
-    window.search_tab.mode_filter.setCurrentIndex(0)
     pump(app, 10)
 
     # 16: overlay de chargement (spinner + stats live)
@@ -319,7 +333,7 @@ def main() -> int:
     window.sidebar.set_current(0)
     window.search_tab.search_input.setText("Big Buck Bunny")
     window.search_tab._on_search()
-    wait_worker(window.search_tab._worker, 8000)
+    wait_search(window.search_tab, 8000)
     pump(app, 80)
     from PySide6.QtTest import QTest
     if window.search_tab.grid.count():
