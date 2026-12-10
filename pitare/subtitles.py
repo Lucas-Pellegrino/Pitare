@@ -37,12 +37,19 @@ def download_subtitle(
             {"username": opensubtitles_username, "password": opensubtitles_password},
         )
 
-    from subliminal import download_best_subtitles, scan_video
+    from subliminal import Video, download_best_subtitles, scan_video
 
     try:
-        video = scan_video(video_name)
+        path = Path(video_name)
+        if path.is_file():
+            # fichier local : hash + nom (precision max)
+            video = scan_video(str(path))
+        else:
+            # titre de stream (pas de fichier) : recherche par nom parse (guessit :
+            # reconnait SxxEyy, annee, resolution, release group...)
+            video = Video.fromname(video_name)
     except Exception as exc:
-        log.warning("scan_video a echoue pour %r: %s", video_name, exc)
+        log.warning("scan de %r a echoue: %s", video_name, exc)
         return None
     if video is None:
         return None
@@ -60,7 +67,10 @@ def download_subtitle(
     if not found:
         log.info("aucun sous-titre trouve pour %r", video_name)
         return None
-    subtitle = found[0]
+    # langue prioritaire (premiere de la liste) préférée, meme si un autre
+    # sous-titre a un meilleur score
+    primary = languages[0] if languages else ""
+    subtitle = next((s for s in found if str(getattr(s, "language", "")) == primary), found[0])
     try:
         target = cache_dir / f"{Path(video_name).stem}.{subtitle.language}.srt"
         subtitle.save(target, encoding="utf-8")
