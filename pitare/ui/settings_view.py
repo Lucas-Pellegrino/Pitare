@@ -93,6 +93,16 @@ class SettingsView(QWidget):
         self.auto_update.setChecked(settings.auto_update_daemon)
         form.addRow(self.auto_update)
 
+        purge_row = QHBoxLayout()
+        self.purge_btn = QPushButton(tr("settings.daemon_purge"))
+        self.purge_btn.setObjectName("secondary")
+        self.purge_btn.clicked.connect(self._on_purge_daemon)
+        self.purge_status = QLabel("")
+        self.purge_status.setObjectName("subtitle")
+        purge_row.addWidget(self.purge_btn)
+        purge_row.addWidget(self.purge_status, 1)
+        form.addRow(purge_row)
+
         # --- Lecteur ---
         form.addRow(self._section(tr("settings.section.player")))
         self.player_path = QLineEdit(settings.player_path)
@@ -439,6 +449,29 @@ class SettingsView(QWidget):
             os.startfile(str(ref))  # type: ignore[attr-defined]
         else:
             subprocess.Popen(["xdg-open", str(ref)])
+
+    def _on_purge_daemon(self) -> None:
+        from ..app import purge_extracted_daemon
+
+        if (
+            QMessageBox.question(
+                self,
+                tr("sidebar.settings"),
+                tr("settings.daemon_purge_confirm"),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        removed = purge_extracted_daemon(default_config_dir() / "bin")
+        if removed:
+            self.purge_status.setText(tr("settings.daemon_purge_ok"))
+        else:
+            # soit rien à supprimer, soit exe locké : diagnostic simple
+            target = default_config_dir() / "bin" / "elementum.exe"
+            self.purge_status.setText(
+                tr("settings.daemon_purge_locked") if target.exists() else tr("settings.daemon_purge_none")
+            )
 
     def _on_apply(self) -> None:
         self.settings.daemon_port = self.port.value()
