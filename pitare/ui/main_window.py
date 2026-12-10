@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from ..config import Settings, default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import set_language, tr
-from ..library import Library
+from ..library import Library, make_media_key
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle
@@ -458,7 +458,24 @@ class MainWindow(QMainWindow):
         if len(history) >= 2:
             self._play_entry(history[1])
 
+    def _media_key_of(self, result: TorrentResult) -> str | None:
+        """Cle d'oeuvre d'un resultat de lecture (tmdb/anilist), None si torrent brut."""
+        tmdb_id = int(result.extra.get("tmdb_id") or 0)
+        anilist_id = int(result.extra.get("anilist_id") or 0)
+        kind = result.media_type if result.media_type in ("movie", "tv", "episode", "anime") else "movie"
+        return make_media_key(kind, tmdb_id, anilist_id)
+
     def _toggle_favorite(self, result: TorrentResult) -> None:
+        key = self._media_key_of(result)
+        if key:
+            on = not self.library.is_favorite_key(key)
+            self.library.set_favorite(key, on, title=result.extra.get("show_title") or result.title,
+                                      kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
+                                      anilist_id=result.extra.get("anilist_id") or 0)
+            view = getattr(self, "library_view", None)
+            if view is not None:
+                view.refresh()
+            return
         if self.library.is_favorite(result.uri):
             self.library.remove_favorite(result.uri)
         else:
@@ -595,10 +612,15 @@ class MainWindow(QMainWindow):
         if self.current is not None:
             # position reelle de lecture mpv (pos/dur), pas le buffering daemon
             ratio = pos / dur if dur > 0 else percent / 100
-            self.library.record_play(
-                self.current.uri, self.current.title, ratio,
-                extra={"duration": dur} if dur > 0 else None,
-            )
+            extra = {"duration": dur} if dur > 0 else {}
+            key = self._media_key_of(self.current)
+            if key:
+                extra["media_key"] = key
+                if self.current.extra.get("season") is not None:
+                    extra["season"] = self.current.extra["season"]
+                if self.current.extra.get("episode") is not None:
+                    extra["episode"] = self.current.extra["episode"]
+            self.library.record_play(self.current.uri, self.current.title, ratio, extra=extra or None)
 
     def _try_auto_next_episode(self) -> None:
         """Lance le premier stream de l'épisode suivant (si la fiche en a un)."""
