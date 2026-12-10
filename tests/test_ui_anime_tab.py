@@ -209,3 +209,37 @@ def test_ui_anime_tab_stop_ends_running_worker(app, tmp_path):
     w.stop()
     assert w._worker is None
     assert not worker.isRunning()
+
+
+def test_ui_anime_tab_year_filter_debounced(app, browse_calls, tmp_path):
+    """M4 : textChanged sur le filtre annee ne declenche pas reload a chaque
+    touche — un QTimer de 400 ms debounce avant l'appel reel."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    browse_calls.clear()
+    w.year_filter.setText("2024")
+    assert browse_calls == []  # debounce : aucun appel immediat
+    w._filter_timer.timeout.emit()  # simule l'expiration du timer
+    _wait_worker(w)
+    assert browse_calls and browse_calls[-1]["filters"].get("seasonYear") == 2024
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_ui_anime_tab_tag_filter_debounced(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    browse_calls.clear()
+    w.tag_filter.setText("isekai")
+    assert browse_calls == []
+    w._filter_timer.timeout.emit()
+    _wait_worker(w)
+    assert browse_calls and browse_calls[-1]["filters"].get("tag") == "isekai"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

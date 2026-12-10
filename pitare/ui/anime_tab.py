@@ -11,7 +11,7 @@ import datetime
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -163,7 +163,12 @@ class AnimeTab(QWidget):
         self.year_filter = QLineEdit()
         self.year_filter.setPlaceholderText(tr("anime.filter.year.placeholder"))
         self.year_filter.setMaximumWidth(80)
-        self.year_filter.textChanged.connect(self.reload)
+        # debounce 400 ms : textChanged -> reload ferait 1 requete AniList par touche (rate-limit)
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(400)
+        self._filter_timer.timeout.connect(self.reload)
+        self.year_filter.textChanged.connect(lambda _=None: self._filter_timer.start())
         fbar.addWidget(self.year_filter)
         fbar.addWidget(QLabel(tr("anime.filter.rating")))
         self.rating_filter = QComboBox()
@@ -207,7 +212,7 @@ class AnimeTab(QWidget):
         self.tag_filter = QLineEdit()
         self.tag_filter.setPlaceholderText(tr("anime.filter.tag.placeholder"))
         self.tag_filter.setMaximumWidth(140)
-        self.tag_filter.textChanged.connect(self.reload)
+        self.tag_filter.textChanged.connect(lambda _=None: self._filter_timer.start())
         abar.addWidget(self.tag_filter)
         abar.addWidget(QLabel(tr("anime.filter.duration")))
         self.duration_filter = QSpinBox()
