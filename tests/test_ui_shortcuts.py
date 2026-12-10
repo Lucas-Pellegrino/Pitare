@@ -249,3 +249,29 @@ def test_play_done_passes_subtitle_lang_to_player(app, window):
     a, k = calls[0]
     assert k.get("subtitle_lang") == "fr"
     assert a[1] == "/tmp/sub.fr.srt"  # sous-titre telecharge passe au lecteur
+
+
+def test_subtitle_downloaded_shows_toast(app, window):
+    """Task 4 : quand un sous-titre est telecharge, un toast l'indique."""
+    notified = []
+    window.notify = lambda msg, kind="info": notified.append((msg, kind))
+    window.player.play = lambda *a, **k: None
+    window.settings.subtitle_language = "fr"
+    window._on_play_done(
+        TorrentResult(title="T", uri="magnet:?t"),
+        {"id": "s1", "stream_url": "http://x/v.mp4"},
+        "/tmp/sub.fr.srt", None, None,
+    )
+    assert any("fr" in msg for msg, _ in notified)
+
+
+def test_no_subtitle_no_toast(app, window):
+    notified = []
+    window.notify = lambda msg, kind="info": notified.append((msg, kind))
+    window.player.play = lambda *a, **k: None
+    window._on_play_done(
+        TorrentResult(title="T", uri="magnet:?t"),
+        {"id": "s1", "stream_url": "http://x/v.mp4"},
+        None, None, None,
+    )
+    assert not any("sous-titre" in msg.lower() or "subtitle" in msg.lower() for msg, _ in notified)

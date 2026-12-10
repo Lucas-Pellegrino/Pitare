@@ -670,6 +670,8 @@ class MainWindow(QMainWindow):
         self.current = result
         self._auto_next_fired = False
         self._watched_marked = False
+        if sub_path:
+            self.notify(tr("toast.subtitle").format(lang=self.settings.subtitle_language), "success")
         self.mini.show_track(result.title)
         self.mini.set_playing(True)
         self.statusBar().showMessage(f"Lecture : {result.title}")
