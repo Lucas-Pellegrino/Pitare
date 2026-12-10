@@ -504,7 +504,9 @@ class MediaDetailPage(QWidget):
     def _populate_header(self, extra: dict) -> None:
         """Remplit meta + chips + casting depuis les infos disponibles (extra recherche + fiche daemon)."""
         # l'année n'est pas répétée ici : elle est déjà en chip (évite le doublon)
-        meta_parts = [str(extra.get("media_type") or extra.get("type") or "")]
+        kind = str(extra.get("media_type") or extra.get("type") or "")
+        kind_key = f"kind.{kind}"
+        meta_parts = [tr(kind_key) if tr(kind_key) != kind_key else kind]
         rating = extra.get("rating")
         if isinstance(rating, (int, float)):
             meta_parts.append(f"\u2605 {rating:.1f}")
@@ -528,7 +530,9 @@ class MediaDetailPage(QWidget):
         if extra.get("runtime"):
             chips.append(tr("detail.minutes").format(n=extra.get("runtime")))
         if extra.get("status"):
-            chips.append(str(extra.get("status")))
+            status = str(extra.get("status"))
+            status_key = f"status.{status}"
+            chips.append(tr(status_key) if tr(status_key) != status_key else status)
         for text in chips:
             c = QLabel(text)
             c.setObjectName("chip")

@@ -78,3 +78,22 @@ def test_no_library_no_crash(app, tmp_path):
     assert not page.fav_btn.isEnabled()
     page.close()
     page.deleteLater()
+
+
+def test_header_kind_and_status_translated(app, tmp_path):
+    """A3/A5 : la fiche n'affiche plus 'movie'/'show'/'RELEASING' en brut."""
+    page = MediaDetailPage(client=StubClient())
+    page._populate_header({"media_type": "movie", "rating": 8.4, "year": 1999, "status": "RELEASED"})
+    meta = page.meta_label.text()
+    assert "movie" not in meta and "Film" in meta
+    chips = [page.chips_row.itemAt(i).widget().text() for i in range(page.chips_row.count()) if page.chips_row.itemAt(i).widget()]
+    assert any("Terminé" in c or "En cours" in c for c in chips), chips
+    assert not any("RELEASED" in c for c in chips)
+    page.deleteLater()
+
+
+def test_header_show_kind_translated(app):
+    page = MediaDetailPage(client=StubClient())
+    page._populate_header({"media_type": "show", "number_of_seasons": 2})
+    assert "Série" in page.meta_label.text()
+    page.deleteLater()
