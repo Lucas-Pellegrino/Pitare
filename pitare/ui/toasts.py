@@ -48,7 +48,10 @@ class ToastStack(QWidget):
     def set_theme(self, theme: str) -> None:
         self._theme = theme
 
-    def push(self, message: str, kind: str = "info", timeout_ms: int = 4000) -> None:
+    def push(self, message: str, kind: str = "info", timeout_ms: int = 4000,
+             action=None, action_label: str | None = None) -> None:
+        """Empile un toast. Si `action` est fourni, le corps devient un bouton cliquable
+        (texte = action_label) qui exécute l'action puis ferme le toast."""
         t = tokens(self._theme)
         icon_name, color_key = KIND.get(kind, KIND["info"])
 
@@ -67,9 +70,18 @@ class ToastStack(QWidget):
         ic = QLabel()
         ic.setPixmap(ui_icons.pixmap(icon_name, 18, t[color_key]))
         row.addWidget(ic)
-        label = QLabel(message)
-        label.setWordWrap(True)
-        row.addWidget(label, 1)
+        if action is not None:
+            label = QPushButton(action_label or message)
+            label.setObjectName("toastAction")
+            label.setCursor(Qt.CursorShape.PointingHandCursor)
+            label.setToolTip(message)
+            label.setFlat(True)
+            row.addWidget(label, 1)
+            label.clicked.connect(lambda _=False, o=outer, a=action: (a(), self._fade_out(o)))
+        else:
+            label = QLabel(message)
+            label.setWordWrap(True)
+            row.addWidget(label, 1)
         close = QPushButton()
         close.setObjectName("toastClose")
         close.setIcon(ui_icons.icon("x", 12, t["muted"]))

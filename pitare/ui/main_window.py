@@ -274,7 +274,9 @@ class MainWindow(QMainWindow):
         """Notification 'reprendre la lecture' au demarrage si une lecture est en cours."""
         entries = self.library.resumable_entries()
         if entries:
-            self.notify(tr("toast.resume").format(title=entries[0].get("title", "")), "info")
+            entry = entries[0]
+            self.notify(tr("toast.resume").format(title=entry.get("title", "")), "info",
+                        action=lambda e=entry: self._play_entry(e), action_label=tr("toast.resume_action"))
 
     def _on_escape(self) -> None:
         """Echap : annule le chargement en cours, ou revient en arriere depuis la
@@ -328,8 +330,8 @@ class MainWindow(QMainWindow):
         panel.setVisible(True)
         panel.raise_()
 
-    def notify(self, message: str, kind: str = "info") -> None:
-        self.toasts.push(message, kind)
+    def notify(self, message: str, kind: str = "info", **kw) -> None:
+        self.toasts.push(message, kind, **kw)
 
     def _layout_busy(self) -> None:
         central = self.centralWidget()

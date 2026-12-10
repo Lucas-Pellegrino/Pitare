@@ -354,6 +354,18 @@ QPushButton#toastClose {{
     border-radius: 4px; padding: 2px 6px; font-size: 14px;
 }}
 QPushButton#toastClose:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
+QPushButton#toastAction {{
+    background: transparent;
+    border: none;
+    color: {t['accent_text']};
+    font-weight: 600;
+    text-align: left;
+    padding: 0px;
+    border-radius: {r['sm']}px;
+}}
+QPushButton#toastAction:hover {{ color: {t['accent']}; }}
+QPushButton#toastAction:focus {{ border: 2px solid {t['accent']}; }}
+
 
 QDialogButtonBox {{ spacing: 8px; }}
 

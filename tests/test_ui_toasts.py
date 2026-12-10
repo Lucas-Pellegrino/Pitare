@@ -72,3 +72,24 @@ def test_toast_stays_inside_parent_after_resize(app):
     assert stack.width() <= 380
     host.close()
     host.deleteLater()
+
+
+def test_push_with_action_fires_on_click(app):
+    """push(action=...) : le corps du toast est un bouton cliquable qui exécute l'action."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton
+
+    host = QWidget()
+    host.resize(800, 600)
+    host.show()
+    stack = ToastStack(host)
+    fired = []
+    stack.push("Reprendre « Film »", "info", timeout_ms=0,
+               action=lambda: fired.append(1), action_label="Reprendre")
+    QTest.qWait(80)
+    btns = [b for b in stack.findChildren(QPushButton) if b.text() == "Reprendre"]
+    assert btns, "bouton d'action du toast introuvable"
+    QTest.mouseClick(btns[0], Qt.MouseButton.LeftButton)
+    assert fired == [1]
+    host.close()
+    host.deleteLater()
