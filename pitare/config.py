@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import MISSING, asdict, dataclass, field
 from pathlib import Path
 
 APP_NAME = "pitare"
@@ -57,17 +57,45 @@ def load_settings(path: Path | None = None) -> Settings:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return Settings()
+    if not isinstance(data, dict):
+        return Settings()  # JSON valide mais pas un objet : défauts plutôt qu'un crash
     known = {f for f in Settings.__dataclass_fields__}
     values = {k: v for k, v in data.items() if k in known}
     # Migration : 7070 etait l'ancien port par defaut de Pitare (jamais un port
     # du daemon) ; on ramene sur le port natif d'Elementum.
     if values.get("daemon_port") == 7070:
         values["daemon_port"] = 65220
-    return Settings(**values)
+    # Validation de type : un champ avec un mauvais type retombe sur le défaut
+    # (sinon crash au démarrage, ex. window_geometry: 123 -> .encode("ascii")).
+    for name, f in Settings.__dataclass_fields__.items():
+        if name not in values:
+            continue
+        if f.default is not MISSING:
+            default = f.default
+        elif f.default_factory is not MISSING:  # type: ignore[misc]
+            default = f.default_factory()  # type: ignore[misc]
+        else:
+            continue
+        if not isinstance(values[name], type(default)):
+            if isinstance(default, bool) and isinstance(values[name], int):
+                values[name] = bool(values[name])
+            elif isinstance(default, int) and isinstance(values[name], str):
+                try:
+                    values[name] = int(values[name])
+                except ValueError:
+                    values.pop(name)
+            else:
+                values.pop(name)
+    try:
+        return Settings(**values)
+    except TypeError:
+        return Settings()
 
 
 def save_settings(settings: Settings, path: Path | None = None) -> Path:
     path = path or default_settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)  # atomique : jamais de settings.json tronqué
     return path

@@ -186,3 +186,46 @@ def test_last_resumable(tmp_path):
     assert r is not None and r["uri"] == "uri://d"  # le plus récent en cours
     lib.record_play("uri://d", "Film D", 1.0)        # termine entre-temps
     assert lib.last_resumable()["uri"] == "uri://a"
+
+
+def test_load_non_dict_json_keeps_defaults(tmp_path):
+    """library.json = JSON valide mais pas un objet -> défauts, pas de crash."""
+    from pitare.library import Library
+
+    p = tmp_path / "library.json"
+    p.write_text("[1, 2, 3]", encoding="utf-8")
+    lib = Library(p)
+    assert lib.data["history"] == {} and lib.data["works"] == {}
+
+
+def test_save_is_atomic_and_thread_safe(tmp_path):
+    """save() écrit via tmp + os.replace (pas de .tmp restant) et tient sous concurrence."""
+    import threading
+
+    from pitare.library import Library
+
+    p = tmp_path / "library.json"
+    lib = Library(p)
+
+    def hammer(i):
+        for n in range(30):
+            lib.record_play(f"magnet:?i={i}-{n}", f"t{i}-{n}", 0.5)
+
+    threads = [threading.Thread(target=hammer, args=(i,)) for i in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not (tmp_path / "library.json.tmp").exists()
+    import json
+
+    raw = json.loads(p.read_text(encoding="utf-8"))  # fichier toujours valide
+    assert len(raw["history"]) == 120
+
+
+def test_record_play_sets_last_played(tmp_path):
+    from pitare.library import Library
+
+    lib = Library(tmp_path / "library.json")
+    lib.record_play("magnet:?x", "X", 0.3)
+    assert lib.data["history"]["magnet:?x"]["last_played"] > 0

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -237,10 +239,22 @@ class TmdbResolver:
         self.client = client
         self.cache_path = Path(cache_path)
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)
+        self._cache_lock = threading.Lock()
         try:
-            self._cache = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            raw = json.loads(self.cache_path.read_text(encoding="utf-8"))
+            self._cache = raw if isinstance(raw, dict) else {}
         except Exception:
             self._cache = {}
+
+    def _save_cache(self) -> None:
+        """Écriture atomique + lock (appelé depuis plusieurs workers)."""
+        with self._cache_lock:
+            try:
+                tmp = self.cache_path.with_suffix(".json.tmp")
+                tmp.write_text(json.dumps(self._cache), encoding="utf-8")
+                os.replace(tmp, self.cache_path)
+            except OSError:
+                pass
 
     def resolve(self, entry: AnimeEntry) -> int:
         key = str(entry.anilist_id)
@@ -275,10 +289,7 @@ class TmdbResolver:
                 tmdb_id = best
                 break
         self._cache[key] = tmdb_id
-        try:
-            self.cache_path.write_text(json.dumps(self._cache), encoding="utf-8")
-        except OSError:
-            pass
+        self._save_cache()
         return tmdb_id
 
     def resolve_by_title(self, title: str, year: int = 0) -> int:
@@ -313,10 +324,7 @@ class TmdbResolver:
                 best = candidate
         tmdb_id = best
         self._cache[key] = tmdb_id
-        try:
-            self.cache_path.write_text(json.dumps(self._cache), encoding="utf-8")
-        except OSError:
-            pass
+        self._save_cache()
         return tmdb_id
 
 

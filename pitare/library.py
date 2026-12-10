@@ -10,6 +10,8 @@ stocke favoris, suivi, episodes vus et derniere lecture. `history` reste par URI
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
 from pathlib import Path
 
@@ -32,29 +34,45 @@ def _episode_tag(season: int, episode: int) -> str:
 class Library:
     def __init__(self, path: Path) -> None:
         self.path = path
+        self._lock = threading.RLock()  # mutations+save peuvent venir du thread UI et d'un worker
         self.data = {"version": 2, "history": {}, "works": {}, "favorites": [], "watched": []}
         self.load()
 
     def load(self) -> None:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
-            for key in self.data:
-                if isinstance(raw.get(key), type(self.data[key])):
-                    self.data[key] = raw[key]
-            self.data["version"] = 2
         except (OSError, json.JSONDecodeError):
-            pass
+            return  # fichier absent/corrompu : on garde les défauts
+        if not isinstance(raw, dict):
+            return  # JSON valide mais pas un objet : défauts plutôt qu'un crash au démarrage
+        for key in self.data:
+            if isinstance(raw.get(key), type(self.data[key])):
+                self.data[key] = raw[key]
+        self.data["version"] = 2
 
     def save(self) -> None:
+        with self._lock:
+            self._save_locked()
+
+    def _save_locked(self) -> None:
+        """Écriture atomique (tmp + os.replace) : jamais de JSON tronqué."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(self.data, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, self.path)
 
     def record_play(self, uri: str, title: str, progress: float = 0.0, extra: dict | None = None) -> None:
+        # appelé depuis le timer UI (toutes les 2 s) ET depuis un worker : lock mutation+save
+        with self._lock:
+            self._record_play_locked(uri, title, progress, extra)
+
+    def _record_play_locked(self, uri: str, title: str, progress: float, extra: dict | None) -> None:
         entry = self.data["history"].get(uri, {})
         entry.update({
             "title": title,
             "progress": max(0.0, min(1.0, progress)),
             "updated": time.time(),
+            "last_played": time.time(),
         })
         if extra:
             entry.update(extra)
@@ -108,13 +126,14 @@ class Library:
         self._set_work_flag(media_key, "tracking", on, **meta)
 
     def set_tmdb_id(self, media_key: str, tmdb_id: int) -> None:
-        """Persiste le tmdb_id résolu d'une œuvre (anime AniList -> TMDB)."""
+        """Persiste le tmdb_id résolu d'une œuvre (anime AniList -> TMDB). Appelé depuis un worker."""
         if not tmdb_id:
             return
-        w = self.work(media_key)
-        if int(w.get("tmdb_id") or 0) != tmdb_id:
-            w["tmdb_id"] = int(tmdb_id)
-            self.save()
+        with self._lock:
+            w = self.work(media_key)
+            if int(w.get("tmdb_id") or 0) != tmdb_id:
+                w["tmdb_id"] = int(tmdb_id)
+                self._save_locked()
 
     def is_tracking(self, media_key: str) -> bool:
         return bool(self.data["works"].get(media_key, {}).get("tracking"))
