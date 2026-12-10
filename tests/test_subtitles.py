@@ -19,6 +19,7 @@ def test_no_subtitle_found_returns_none(tmp_path):
     video = object()
     fake.Video = mock.Mock()
     fake.Video.fromname = lambda name: video  # titre de stream : pas un fichier
+    fake.scan_video = mock.Mock()
     fake.download_best_subtitles = lambda videos, langs, only_one=True: {video: []}
     with mock.patch.dict(sys.modules, {"subliminal": fake}):
         assert subtitles.download_subtitle("Film 2020", ["fr"], tmp_path) is None
@@ -39,6 +40,7 @@ def test_subtitle_saved(tmp_path):
     fake.Language.fromietf = lambda c: c
     fake.Video = mock.Mock()
     fake.Video.fromname = lambda name: video  # "Mon Film 2020.mkv" n'existe pas : titre de stream
+    fake.scan_video = mock.Mock()
     fake.download_best_subtitles = lambda videos, langs, only_one=True: {video: [sub]}
     with mock.patch.dict(sys.modules, {"subliminal": fake}):
         result = subtitles.download_subtitle("Mon Film 2020.mkv", ["fr", "en"], tmp_path)
@@ -55,6 +57,7 @@ def _fake_subliminal(video, subs):
     fake.Language.fromietf = lambda c: c
     fake.Video = mock.Mock()
     fake.Video.fromname = lambda name: video
+    fake.scan_video = mock.Mock()
     fake.download_best_subtitles = lambda videos, langs, only_one=True: {video: subs}
     return fake
 
