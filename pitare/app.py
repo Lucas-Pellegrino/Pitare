@@ -23,6 +23,59 @@ def _bundled_daemon() -> str | None:
     return bundled_resource("elementum.exe" if sys.platform.startswith("win") else "elementum")
 
 
+def extract_bundled_daemon(bundled: str, install_dir: Path) -> str:
+    """Copie le daemon embarqué vers un chemin STABLE (hors _MEIPASS).
+
+    PyInstaller onefile extrait dans Temp/_MEIxxxxx (unique par lancement) :
+    le pare-feu Windows cree une règle par chemin de binaire et redemande
+    l'autorisation à chaque démarrage. Depuis %APPDATA%/pitare/bin, une seule
+    autorisation suffit. Recopie si le binaire embarqué a changé (hash).
+    """
+    import hashlib
+
+    def _sha256(path: Path) -> str:
+        h = hashlib.sha256()
+        with path.open("rb") as fh:  # hash par chunks : l'exe fait plusieurs dizaines de Mo
+            for chunk in iter(lambda: fh.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    src = Path(bundled)
+    dest_dir = Path(install_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / src.name
+    src_hash = _sha256(src)
+    if dest.exists():
+        try:
+            if _sha256(dest) == src_hash:
+                return str(dest)  # identique : on garde la copie (chemin stable)
+        except OSError:
+            pass
+    tmp = dest.with_suffix(dest.suffix + ".tmp")
+    shutil.copyfile(src, tmp)
+    tmp.replace(dest)  # remplacement atomique : pas de fenetre avec un exe tronqué
+    return str(dest)
+
+
+def purge_extracted_daemon(install_dir: Path) -> bool:
+    """Supprime le daemon extrait du chemin stable (et son .tmp orphelin).
+
+    Au prochain lancement, extract_bundled_daemon() le réinstalle depuis le
+    paquet. Utile aussi pour nettoyer avant de désinstaller Pitare.
+    Retourne True si un fichier a été supprimé. False si le daemon en cours
+    d'exécution lock le binaire (Windows) : rien n'est supprimé.
+    """
+    dest_dir = Path(install_dir)
+    removed = False
+    for f in dest_dir.glob("elementum.exe*") if dest_dir.is_dir() else []:
+        try:
+            f.unlink()
+            removed = True
+        except OSError:
+            pass  # exe locké (daemon en cours) ou droits insuffisants
+    return removed
+
+
 def ensure_daemon_binary(settings: Settings) -> None:
     """Verifie/installe/maj le binaire Elementum automatiquement si demande.
 
@@ -32,9 +85,14 @@ def ensure_daemon_binary(settings: Settings) -> None:
     bundled = _bundled_daemon()
     if bundled and getattr(sys, "frozen", False):
         # Build packagé : le binaire embarque est construit depuis master
-        # (seule source avec l'API /api) ; on l'utilise directement, la mise a
-        # jour distante (binaires v0.1.119 sans /api) ne s'appliquerait pas.
-        settings.daemon_path = bundled
+        # (seule source avec l'API /api). On l'extrait vers un chemin stable
+        # (sinon le pare-feu Windows redemande une autorisation à chaque
+        # lancement, le _MEIPASS de PyInstaller changeant à chaque fois).
+        try:
+            settings.daemon_path = extract_bundled_daemon(bundled, default_config_dir() / "bin")
+        except OSError as exc:
+            log.warning("extraction du daemon vers un chemin stable echouee, repli sur %r: %s", bundled, exc)
+            settings.daemon_path = bundled
         return
     if not settings.auto_update_daemon:
         if bundled and settings.daemon_path == "elementum":
