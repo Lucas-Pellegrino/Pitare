@@ -206,7 +206,7 @@ def test_offer_resume_notifies_when_play_in_progress(app, window):
     'reprendre' est emise (le toast mene a la Bibliotheque > En cours)."""
     window.library.record_play("magnet:?r=1", "Film En Cours", 0.4)
     notified = []
-    window.notify = lambda msg, kind="info": notified.append((msg, kind))
+    window.notify = lambda msg, kind="info", **kw: notified.append((msg, kind))
     window._offer_resume()
     # le QTimer.singleShot de demarrage a peut-etre deja notifie : on teste la presence
     assert any("Film En Cours" in msg for msg, _ in notified)
@@ -215,7 +215,7 @@ def test_offer_resume_notifies_when_play_in_progress(app, window):
 def test_offer_resume_silent_when_nothing_resumable(app, window):
     window.library.record_play("magnet:?x=1", "Film Fini", 1.0)
     notified = []
-    window.notify = lambda msg, kind="info": notified.append(msg)
+    window.notify = lambda msg, kind="info", **kw: notified.append(msg)
     window._offer_resume()
     assert notified == []
 
