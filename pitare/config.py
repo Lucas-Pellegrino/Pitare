@@ -34,7 +34,6 @@ class Settings:
     language: str = "fr"
     opensubtitles_username: str = ""
     opensubtitles_password: str = ""
-    extra_providers: list = field(default_factory=list)
     disabled_providers: list = field(default_factory=list)  # ids des providers legaux decoches
     window_geometry: str = ""  # saveGeometry en base64 (taille/position de la fenetre)
 

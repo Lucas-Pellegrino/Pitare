@@ -163,29 +163,37 @@ class SettingsView(QWidget):
         burst_row.addWidget(self.burst_status, 1)
         form.addRow(burst_row)
 
-        # (c) providers tiers manuels (extra_providers)
+        # (c) définitions personnalisées (format Burst JSON) déposées dans daemon/providers
         form.addRow(QLabel(tr("settings.providers.custom")))
         self.custom_list = QListWidget()
         self.custom_list.setMinimumHeight(80)
-        for name in settings.extra_providers:
-            self.custom_list.addItem(QListWidgetItem(str(name)))
         form.addRow(self.custom_list)
         self.custom_empty = QLabel(tr("settings.providers.custom_empty"))
         self.custom_empty.setObjectName("customEmpty")
-        self.custom_empty.setVisible(not settings.extra_providers)
+        self.custom_empty.setWordWrap(True)
         form.addRow(self.custom_empty)
-        add_row = QHBoxLayout()
-        self.custom_input = QLineEdit()
-        self.custom_input.setPlaceholderText(tr("settings.providers.input_ph"))
-        add_btn = QPushButton(tr("settings.providers.add"))
-        add_btn.clicked.connect(self._on_add_custom)
-        rm_btn = QPushButton(tr("settings.providers.remove_selected"))
+        crow = QHBoxLayout()
+        add_btn = QPushButton(tr("settings.providers.custom_add"))
+        add_btn.clicked.connect(self._on_add_custom_file)
+        rm_btn = QPushButton(tr("settings.providers.custom_remove"))
         rm_btn.setObjectName("secondary")
-        rm_btn.clicked.connect(self._on_remove_custom_selected)
-        add_row.addWidget(self.custom_input, 1)
-        add_row.addWidget(add_btn)
-        add_row.addWidget(rm_btn)
-        form.addRow(add_row)
+        rm_btn.clicked.connect(self._on_remove_custom_file)
+        op_btn = QPushButton(tr("settings.providers.custom_open_dir"))
+        op_btn.setObjectName("secondary")
+        op_btn.clicked.connect(self._on_open_custom_dir)
+        ref_btn = QPushButton(tr("settings.providers.custom_reference"))
+        ref_btn.setObjectName("secondary")
+        ref_btn.clicked.connect(self._on_open_reference)
+        crow.addWidget(add_btn)
+        crow.addWidget(rm_btn)
+        crow.addWidget(op_btn)
+        crow.addWidget(ref_btn)
+        crow.addStretch(1)
+        form.addRow(crow)
+        self.custom_note = QLabel(tr("settings.providers.custom_note"))
+        self.custom_note.setObjectName("subtitle")
+        form.addRow(self.custom_note)
+        self.refresh_custom_files()
 
         # --- Apparence ---
         form.addRow(self._section(tr("settings.section.appearance")))
@@ -277,6 +285,7 @@ class SettingsView(QWidget):
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self.refresh_daemon_providers()
+        self.refresh_custom_files()
 
     def refresh_daemon_providers(self) -> None:
         """Liste les providers du daemon hors ids legaux (= Burst/tiers), avec leur etat."""
@@ -346,28 +355,90 @@ class SettingsView(QWidget):
         finally:
             self.burst_btn.setEnabled(True)
 
-    def _on_add_custom(self) -> None:
-        name = self.custom_input.text().strip()
-        if not name:
+    def refresh_custom_files(self) -> None:
+        from ..providers_custom import REPLACEMENT_FILE, list_custom_files
+
+        self.custom_list.clear()
+        files = list_custom_files()
+        for f in files:
+            label = f.name + (f" ({tr('settings.providers.custom_replace_tag')})" if f.name == REPLACEMENT_FILE else "")
+            item = QListWidgetItem(label)
+            item.setData(Qt.ItemDataRole.UserRole, f.name)
+            self.custom_list.addItem(item)
+        self.custom_empty.setVisible(not files)
+
+    def _on_add_custom_file(self) -> None:
+        from pathlib import Path
+
+        from PySide6.QtWidgets import QFileDialog
+
+        from ..providers_custom import custom_providers_dir, install_definition_file, validate_definition_file
+
+        path, _ = QFileDialog.getOpenFileName(self, tr("settings.providers.custom_add"), "", "JSON (*.json)")
+        if not path:
             return
         QMessageBox.warning(
             self,
             tr("settings.providers.burst_warning_title"),
             tr("settings.providers.legal_warning"),
         )
-        if name not in self.settings.extra_providers:
-            self.settings.extra_providers.append(name)
-        self.custom_list.addItem(QListWidgetItem(name))
-        self.custom_empty.setVisible(False)
-        self.custom_input.clear()
+        ids, err = validate_definition_file(Path(path))
+        if err is not None:
+            QMessageBox.warning(
+                self,
+                tr("settings.providers.custom_add"),
+                tr("settings.providers.custom_install_fail").format(error=err),
+            )
+            return
+        try:
+            dest = install_definition_file(Path(path), custom_providers_dir())
+        except ValueError as exc:
+            QMessageBox.warning(
+                self,
+                tr("settings.providers.custom_add"),
+                tr("settings.providers.custom_install_fail").format(error=exc),
+            )
+            return
+        self.burst_status.setText(
+            tr("settings.providers.custom_installed").format(name=dest.name, ids=", ".join(ids))
+        )
+        self.refresh_custom_files()
 
-    def _on_remove_custom_selected(self) -> None:
+    def _on_remove_custom_file(self) -> None:
+        from ..providers_custom import custom_providers_dir, remove_custom_file
+
         for item in self.custom_list.selectedItems():
-            name = item.text()
-            if name in self.settings.extra_providers:
-                self.settings.extra_providers.remove(name)
-            self.custom_list.takeItem(self.custom_list.row(item))
+            name = item.data(Qt.ItemDataRole.UserRole)
+            if remove_custom_file(custom_providers_dir(), str(name)):
+                self.custom_list.takeItem(self.custom_list.row(item))
         self.custom_empty.setVisible(self.custom_list.count() == 0)
+
+    def _on_open_custom_dir(self) -> None:
+        import os
+        import subprocess
+
+        from ..providers_custom import custom_providers_dir
+
+        d = custom_providers_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        if os.name == "nt":
+            os.startfile(str(d))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", str(d)])
+
+    def _on_open_reference(self) -> None:
+        import os
+        import subprocess
+
+        from ..providers_custom import REFERENCE_FILE, custom_providers_dir
+
+        ref = custom_providers_dir() / REFERENCE_FILE
+        if not ref.is_file():
+            return
+        if os.name == "nt":
+            os.startfile(str(ref))  # type: ignore[attr-defined]
+        else:
+            subprocess.Popen(["xdg-open", str(ref)])
 
     def _on_apply(self) -> None:
         self.settings.daemon_port = self.port.value()

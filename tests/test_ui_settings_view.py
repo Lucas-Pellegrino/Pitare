@@ -144,22 +144,23 @@ def test_path_browse_buttons(app):
     view.close()
 
 
-def test_custom_add_remove(app, monkeypatch):
+def test_custom_files_listed_and_removable(app, tmp_path, monkeypatch):
+    import pitare.providers_custom as pc
     from pitare.config import Settings
     from pitare.ui.settings_view import SettingsView
 
-    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
-    settings = Settings()
-    view = SettingsView(settings, FakeClient())
-    assert view.custom_empty.isVisibleTo(view)
-    view.custom_input.setText("mon-provider")
-    view._on_add_custom()
-    assert "mon-provider" in settings.extra_providers
+    monkeypatch.setattr(pc, "default_config_dir", lambda: tmp_path)
+    providers_dir = tmp_path / "daemon" / "providers"
+    providers_dir.mkdir(parents=True)
+    (providers_dir / "10-mine.json").write_text('{"p": {"base_url": "https://a/Q"}}', encoding="utf-8")
+    (providers_dir / "settings.json").write_text("{}", encoding="utf-8")
+    view = SettingsView(Settings(), FakeClient())
+    view.refresh_custom_files()
     assert view.custom_list.count() == 1
-    assert not view.custom_empty.isVisibleTo(view)
+    assert view.custom_list.item(0).data(Qt.ItemDataRole.UserRole) == "10-mine.json"
     view.custom_list.item(0).setSelected(True)
-    view._on_remove_custom_selected()
-    assert settings.extra_providers == []
+    view._on_remove_custom_file()
     assert view.custom_list.count() == 0
+    assert not (providers_dir / "10-mine.json").exists()
     assert view.custom_empty.isVisibleTo(view)
     view.close()
