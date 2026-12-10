@@ -38,6 +38,6 @@ def test_episode_dialog_i18n(app):
     set_language("fr")
     dlg2 = EpisodeDialog("Mon Pack", [{"name": "ep1.mkv", "size": 1024}])
     texts = [w.text() for w in dlg2.findChildren(QLabel)]
-    assert any("fichier(s) vidéo" in t for t in texts), texts
+    assert any("fichier vidéo" in t for t in texts), texts
     dlg.deleteLater()
     dlg2.deleteLater()
