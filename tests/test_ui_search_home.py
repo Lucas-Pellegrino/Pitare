@@ -1,0 +1,99 @@
+"""Tests offscreen de l'écran d'accueil de l'onglet Recherche (SearchTab.home)."""
+
+
+import os
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from pitare.daemon.client import TorrentResult
+from pitare.i18n import tr
+from pitare.ui.search_tab import SearchTab
+
+
+@pytest.fixture(scope="module")
+def app():
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+class FakeClient:
+    def list(self, kind, name, genre=None, page=1):
+        return [
+            TorrentResult(title=f"{kind} {i}", uri=f"magnet:?xt={kind}{i}", media_type=kind, extra={"year": 2026})
+            for i in range(3)
+        ]
+
+    def search(self, query, media_type=None):
+        return []
+
+    def search_torrents(self, query, progress_cb=None, streams_cb=None):
+        return []
+
+
+class FakeLibrary:
+    def __init__(self):
+        self.data = {
+            "history": {
+                "magnet:?xt=9": {"title": "Film test", "progress": 0.4, "last_played": 100},
+                "magnet:?xt=8": {"title": "Serie test", "progress": 0.8, "last_played": 200},
+                "magnet:?xt=7": {"title": "Non commence", "progress": 0.0, "last_played": 300},
+            }
+        }
+
+
+def test_home_visible_at_start(app):
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab.show()
+    assert not tab._searched
+    assert tab.home.isVisibleTo(tab)
+    tab.stop()
+    tab.close()
+
+
+def test_run_search_hides_home(app):
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab.show()
+    tab.run_search("dune")
+    assert tab._searched
+    assert not tab.home.isVisibleTo(tab)
+    tab.stop()
+    tab.close()
+
+
+def test_trend_click_emits_open_media(app):
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab._on_trends_done([TorrentResult(title="Dune", uri="magnet:?xt=1", media_type="movie")])
+    assert tab.trend_grid.count() == 1
+    assert tab.trend_grid.isVisibleTo(tab.home)
+    got = []
+    tab.open_media.connect(lambda r: got.append(r))
+    tab.trend_grid.setCurrentRow(0)
+    tab._on_trend_clicked()
+    assert got and got[0].title == "Dune"
+    tab.close()
+
+
+def test_resume_click_emits_play(app):
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab._load_resume()
+    assert tab.resume_list.count() == 2  # l'entrée à 0% est exclue
+    assert tab.resume_list.item(0).text().startswith("Serie test")  # tri last_played desc
+    got = []
+    tab.play_requested.connect(lambda r: got.append(r))
+    tab.resume_list.setCurrentRow(0)
+    tab._on_resume_clicked()
+    assert got and got[0].uri == "magnet:?xt=8"
+    tab.close()
+
+
+def test_chip_launches_search(app, monkeypatch):
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    calls = []
+    monkeypatch.setattr(tab, "run_search", lambda q, local=None: calls.append(q))
+    tab._chip_buttons[0].click()
+    assert calls == [tr("home.query.movies2026")]
+    tab.close()

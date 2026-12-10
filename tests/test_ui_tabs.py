@@ -566,7 +566,10 @@ def test_search_tab_cancel_stops_worker(app):
     tab._on_cancel()
     assert tab._workers == {}  # les 3 sources (tmdb, anime, raw) sont annulees
     assert not tab._loading
-    assert tab.empty_box.isVisibleTo(tab)
+    # recherche lancee via _on_search directement (pas run_search) : _searched=False
+    # -> on revient sur l'écran d'accueil, pas sur l'empty box
+    assert tab.home.isVisibleTo(tab)
+    assert not tab.empty_box.isVisibleTo(tab)
     assert tab.empty_label.text()  # message d'annulation
 
 

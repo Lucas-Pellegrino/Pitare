@@ -86,9 +86,12 @@ class SearchTab(QWidget):
     enqueue_requested = Signal(object)  # meme stream, pour la file d'attente
     open_media = Signal(object)  # TorrentResult (fiche media) -> page detail partagee de MainWindow
 
-    def __init__(self, client: ElementumClient) -> None:
+    def __init__(self, client: ElementumClient, library=None) -> None:
         super().__init__()
         self.client = client
+        self.library = library  # Library pour la section "Reprendre la lecture" de l'accueil
+        self._searched = False  # une recherche a ete lancee -> l'accueil est masque
+        self._home_loaded = False
         self.results: list[TorrentResult] = []  # torrents bruts (section Torrents)
         self.tmdb_results: list[TorrentResult] = []  # films & séries TMDB
         self.anime_results: list[TorrentResult] = []  # anime AniList
@@ -108,6 +111,7 @@ class SearchTab(QWidget):
         self._local_thumb_items: dict[str, object] = {}
         self._thumb_items: dict[str, object] = {}
         self._anime_thumb_items: dict[str, object] = {}
+        self._home_thumb_items: dict[str, object] = {}
 
         from . import icons as ui_icons
         from .empty_state import ICON_COLOR, make_empty_box
@@ -258,6 +262,10 @@ class SearchTab(QWidget):
         self.empty_box = empty_box
         self.scroll.setVisible(False)
 
+        # écran d'accueil affiché tant qu'aucune recherche n'a été lancée
+        self.home = self._build_home()
+        layout.addWidget(self.home, 1)
+
         for sec in (self.sec_local, self.sec_media, self.sec_anime, self.sec_raw):
             sec.setVisible(False)
 
@@ -269,6 +277,8 @@ class SearchTab(QWidget):
         """
         self._local_results = list(local or [])
         self.current_query = query
+        self._searched = True
+        self.home.setVisible(False)
         self._on_search(keep_local=True)
 
     # --- lancement parallèle des sources ------------------------------------
@@ -408,7 +418,8 @@ class SearchTab(QWidget):
         self._cancel_workers()
         self._set_loading(False)
         self.empty_label.setText(tr("search.cancelled"))
-        self.empty_box.setVisible(True)
+        self.empty_box.setVisible(self._searched)
+        self.home.setVisible(not self._searched)
         self.scroll.setVisible(False)
         self.count_label.setText("")
 
@@ -430,7 +441,8 @@ class SearchTab(QWidget):
         self._loading = loading
         self.empty_label.setText(message)
         has = self._any_results()
-        self.empty_box.setVisible(not has)
+        self.empty_box.setVisible(not has and self._searched)
+        self.home.setVisible(not self._searched)
         self.scroll.setVisible(has)
         self.cancel_btn.setVisible(loading)
         self.progress_bar.setVisible(loading)
@@ -449,6 +461,187 @@ class SearchTab(QWidget):
 
     def _any_results(self) -> bool:
         return bool(self._local_results or self.tmdb_results or self.anime_results or self.results)
+
+    # --- écran d'accueil (aucune recherche lancée) ----------------------------
+
+    HOME_CHIPS = [
+        ("home.chip.movies2026", "home.query.movies2026"),
+        ("home.chip.series_pop", "home.query.series_pop"),
+        ("home.chip.anime_pop", "home.query.anime_pop"),
+        ("home.chip.scifi", "home.query.scifi"),
+        ("home.chip.action", "home.query.action"),
+        ("home.chip.docs", "home.query.docs"),
+    ]
+
+    def _build_home(self) -> QWidget:
+        """Accueil de l'onglet Recherche : suggestions, tendances, reprendre."""
+        home = QWidget()
+        home.setObjectName("home")
+        outer = QVBoxLayout(home)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setObjectName("homeScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        v = QVBoxLayout(content)
+        v.setContentsMargins(24, 24, 24, 24)
+        v.setSpacing(16)
+
+        hero = QLabel(tr("home.title"))
+        hero.setObjectName("homeTitle")
+        hint = QLabel(tr("home.hint"))
+        hint.setObjectName("homeHint")
+        hint.setWordWrap(True)
+        v.addWidget(hero)
+        v.addWidget(hint)
+
+        chips_label = QLabel(tr("home.chips"))
+        chips_label.setObjectName("subtitle")
+        v.addWidget(chips_label)
+        chips_row = QHBoxLayout()
+        chips_row.setSpacing(8)
+        self._chip_buttons = []
+        for key, qkey in self.HOME_CHIPS:
+            b = QPushButton(tr(key))
+            b.setObjectName("chip")
+            q = tr(qkey)
+            b.clicked.connect(lambda _checked=False, q=q: self.run_search(q))
+            chips_row.addWidget(b)
+            self._chip_buttons.append(b)
+        chips_row.addStretch(1)
+        v.addLayout(chips_row)
+
+        self.trend_title = QLabel(tr("home.trending"))
+        self.trend_title.setObjectName("sectionTitle")
+        self.trend_title.setVisible(False)
+        v.addWidget(self.trend_title)
+        self.trend_grid = QListWidget()
+        self.trend_grid.setObjectName("cardGrid")
+        self.trend_grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.trend_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
+        self.trend_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.trend_grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.trend_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.trend_grid.setIconSize(CARD_SIZE)
+        self.trend_grid.setGridSize(QSize(210, 310))
+        self.trend_grid.setSpacing(16)
+        self.trend_grid.setWordWrap(True)
+        self.trend_grid.setFixedHeight(320)
+        self.trend_grid.setVisible(False)
+        self.trend_grid.clicked.connect(self._on_trend_clicked)
+        v.addWidget(self.trend_grid)
+
+        self.resume_title = QLabel(tr("home.resume"))
+        self.resume_title.setObjectName("sectionTitle")
+        self.resume_title.setVisible(False)
+        v.addWidget(self.resume_title)
+        self.resume_list = QListWidget()
+        self.resume_list.setObjectName("resumeList")
+        self.resume_list.setFixedHeight(4 * 40 + 8)
+        self.resume_list.setVisible(False)
+        self.resume_list.clicked.connect(self._on_resume_clicked)
+        v.addWidget(self.resume_list)
+
+        v.addStretch(1)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
+        return home
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.ensure_home_loaded()
+
+    def ensure_home_loaded(self) -> None:
+        """Charge tendances + reprendre une seule fois (workers async existants)."""
+        if self._home_loaded or self._searched:
+            return
+        self._home_loaded = True
+        self._load_trends()
+        self._load_resume()
+
+    def _load_trends(self) -> None:
+        def fn() -> list:
+            out: list = []
+            try:
+                out += self.client.list("movies", "popular")[:6]
+            except Exception:
+                pass
+            try:
+                out += self.client.list("shows", "popular")[:6]
+            except Exception:
+                pass
+            return out[:12]
+
+        self._spawn("home_trends", _SearchWorker(fn), self._on_trends_done)
+
+    def _on_trends_done(self, results: list) -> None:
+        results = [r for r in results if isinstance(r, TorrentResult)]
+        self.trend_title.setVisible(bool(results))
+        self.trend_grid.setVisible(bool(results))
+        self.trend_grid.clear()
+        self._home_thumb_items.clear()
+        for r in results:
+            item = QListWidgetItem()
+            item.setSizeHint(CARD_SIZE + QSize(4, 4))
+            item.setData(Qt.ItemDataRole.UserRole, r)
+            item.setToolTip(r.title)
+            key = r.title
+            n = 2
+            while key in self._home_thumb_items:  # titres identiques : cle unique
+                key = f"{r.title}#{n}"
+                n += 1
+            self._home_thumb_items[key] = item
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, self._media_chip(r)))
+            self.trend_grid.addItem(item)
+            url = (
+                r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")
+                if isinstance(r.extra, dict)
+                else None
+            )
+            if url:
+                self.loader.request(key, url, r.title)
+
+    def _on_trend_clicked(self) -> None:
+        item = self.trend_grid.currentItem()
+        if item is None:
+            return
+        result = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(result, TorrentResult):
+            self.open_media.emit(result)  # la page detail appartient a MainWindow
+
+    def _load_resume(self) -> None:
+        if self.library is None:
+            return
+        hist = self.library.data.get("history", {})
+        entries = sorted(hist.items(), key=lambda kv: kv[1].get("last_played", 0), reverse=True)
+        entries = [(u, e) for u, e in entries if float(e.get("progress", 0) or 0) > 0][:4]
+        self.resume_title.setVisible(bool(entries))
+        self.resume_list.setVisible(bool(entries))
+        self.resume_list.clear()
+        for uri, e in entries:
+            pct = int(round(float(e.get("progress", 0) or 0) * 100))
+            item = QListWidgetItem(f'{e.get("title") or uri} — {pct}%')
+            item.setData(Qt.ItemDataRole.UserRole, (uri, e))
+            self.resume_list.addItem(item)
+
+    def _on_resume_clicked(self) -> None:
+        item = self.resume_list.currentItem()
+        if item is None:
+            return
+        data = item.data(Qt.ItemDataRole.UserRole)
+        if not data:
+            return
+        uri, e = data
+        self.play_requested.emit(
+            TorrentResult(
+                title=e.get("title") or "",
+                uri=uri,
+                media_type="movie",
+                extra={"local": True, "progress": float(e.get("progress", 0) or 0)},
+            )
+        )
 
     # --- tri + pagination (section Torrents) ---------------------------------
 
@@ -614,6 +807,7 @@ class SearchTab(QWidget):
             (self._local_thumb_items, lambda r: tr("search.local.chip")),
             (self._thumb_items, self._media_chip),
             (self._anime_thumb_items, self._anime_chip),
+            (self._home_thumb_items, self._media_chip),
         ):
             item = thumb_map.get(key)
             if item is None:
