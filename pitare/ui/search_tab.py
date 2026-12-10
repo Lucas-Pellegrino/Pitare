@@ -181,17 +181,17 @@ class SearchTab(QWidget):
 
         self.sec_local, self.sec_local_header, local_v = _make_section("search.section.local")
         self.local_grid = _make_grid()
-        self.local_grid.doubleClicked.connect(self._on_open_local)
+        self.local_grid.clicked.connect(self._on_open_local)  # simple clic, comme Catalogue/Anime
         local_v.addWidget(self.local_grid)
 
         self.sec_media, self.sec_media_header, media_v = _make_section("search.section.media")
         self.grid = _make_grid()
-        self.grid.doubleClicked.connect(self._on_open_media)  # double-clic = ouvrir la fiche
+        self.grid.clicked.connect(self._on_open_media)  # simple clic = ouvrir la fiche
         media_v.addWidget(self.grid)
 
         self.sec_anime, self.sec_anime_header, anime_v = _make_section("search.section.anime")
         self.anime_grid = _make_grid()
-        self.anime_grid.doubleClicked.connect(self._on_open_anime)
+        self.anime_grid.clicked.connect(self._on_open_anime)
         anime_v.addWidget(self.anime_grid)
 
         self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents")

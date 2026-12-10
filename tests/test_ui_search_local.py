@@ -85,3 +85,33 @@ def test_no_local_results_keeps_tmdb_only(app, tmp_path, monkeypatch):
     assert tab.grid.count() == 0
     tab.close()
     tab.deleteLater()
+
+
+def test_grids_single_click_open_media(app, tmp_path, monkeypatch):
+    """m1 : simple clic sur une carte = ouvrir la fiche (coherent avec
+    Catalogue/Anime qui utilisent clicked, plus double-clic)."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    r_media = TorrentResult(title="Film", uri="", media_type="movie", extra={"tmdb_id": 1})
+    r_anime = TorrentResult(title="Anime", uri="", media_type="show", extra={"anilist_id": 2, "anime": True})
+    r_local = TorrentResult(title="Local", uri="magnet:?l=1", media_type="torrent", extra={"local": True})
+    tab.tmdb_results = [r_media]
+    tab.anime_results = [r_anime]
+    tab._local_results = [r_local]
+    tab._render()
+    opened, played = [], []
+    tab.open_media.connect(opened.append)
+    tab.play_requested.connect(played.append)
+
+    tab.grid.setCurrentRow(0)
+    tab.grid.clicked.emit(tab.grid.model().index(0, 0))
+    tab.anime_grid.setCurrentRow(0)
+    tab.anime_grid.clicked.emit(tab.anime_grid.model().index(0, 0))
+    tab.local_grid.setCurrentRow(0)
+    tab.local_grid.clicked.emit(tab.local_grid.model().index(0, 0))
+
+    assert opened == [r_media, r_anime]
+    assert played == [r_local]  # entree locale avec uri : lecture directe au simple clic
+    tab.close()
+    tab.deleteLater()
