@@ -100,7 +100,9 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        top = QHBoxLayout()
+        top_widget = QWidget()
+        top_widget.setObjectName("topBar")
+        top = QHBoxLayout(top_widget)
         top.setContentsMargins(16, 12, 16, 12)
         top.setSpacing(12)
         self.global_search = QLineEdit()
@@ -124,7 +126,7 @@ class MainWindow(QMainWindow):
         self.daemon_label.clicked.connect(self._show_daemon_health)
         shadow(self.daemon_label, level=0)
         top.addWidget(self.daemon_label)
-        root.addLayout(top)
+        root.addWidget(top_widget)
 
         body = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(body, 1)
@@ -347,10 +349,12 @@ class MainWindow(QMainWindow):
                     providers=f'{h["providers_enabled"]}/{h["providers_total"]}',
                 )
             )
-            self.daemon_label.setStyleSheet("QPushButton#daemonPill { background: #30a46c; }")
+            t = tokens(self.settings.theme)
+            self.daemon_label.setStyleSheet(f"QPushButton#daemonPill {{ background: {t['ok']}; }}")
         else:
             self.daemon_label.setText(tr("daemon.offline"))
-            self.daemon_label.setStyleSheet("QPushButton#daemonPill { background: #e5484d; }")
+            t = tokens(self.settings.theme)
+            self.daemon_label.setStyleSheet(f"QPushButton#daemonPill {{ background: {t['danger']}; }}")
         self.daemon_label.setToolTip(self.client.base_url)
 
     def _daemon_health_menu_texts(self) -> list[str]:

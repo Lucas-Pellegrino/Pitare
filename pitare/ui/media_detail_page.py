@@ -250,6 +250,13 @@ class MediaDetailPage(QWidget):
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
         self.loader.request(f"poster:{tmdb_id}", poster, result.title)
         self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
+        # bannière placeholder sobre tant que le backdrop n'est pas arrivé
+        from .thumbnails import rounded_pixmap
+
+        self.banner.setPixmap(rounded_pixmap(
+            placeholder_pixmap(result.title, QSize(800, BANNER_HEIGHT)),
+            self.banner.width() or 800, BANNER_HEIGHT, 16,
+        ))
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
@@ -444,7 +451,8 @@ class MediaDetailPage(QWidget):
 
     def _populate_header(self, extra: dict) -> None:
         """Remplit meta + chips + casting depuis les infos disponibles (extra recherche + fiche daemon)."""
-        meta_parts = [str(extra.get("year") or ""), str(extra.get("media_type") or extra.get("type") or "")]
+        # l'année n'est pas répétée ici : elle est déjà en chip (évite le doublon)
+        meta_parts = [str(extra.get("media_type") or extra.get("type") or "")]
         rating = extra.get("rating")
         if isinstance(rating, (int, float)):
             meta_parts.append(f"\u2605 {rating:.1f}")
@@ -586,9 +594,11 @@ class MediaDetailPage(QWidget):
             self.streams_table.setItem(row, 1, QTableWidgetItem(stream.quality or "-"))
             size_item = NumericTableItem(format_size(stream.size) if stream.size else "-")
             size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
+            size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.streams_table.setItem(row, 2, size_item)
             seeds_item = NumericTableItem(str(stream.seeders))
             seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
+            seeds_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.streams_table.setItem(row, 3, seeds_item)
             self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
             rank_item = NumericTableItem(str(rank))

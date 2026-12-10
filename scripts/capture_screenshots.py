@@ -92,6 +92,8 @@ class Stub(BaseHTTPRequestHandler):
             self._json({"version": "stub", "settings_source": "file"})
         elif path == "/api/search":
             self._json(MEDIA)
+        elif path == "/api/search/torrents":
+            self._json(STREAMS)
         elif "/lists/" in path:
             self._json(MEDIA)
         elif "/seasons/" in path:
@@ -211,6 +213,12 @@ def main() -> int:
     wait_worker(window.detail_page._worker, 8000)
     pump(app, 60)
     window.grab().save(str(OUT / "07b-catalogue-seasons.png"))
+    # 07d: meme fiche, saison ouverte -> liste des episodes
+    if window.detail_page.list_area.count():
+        window.detail_page._on_item_clicked(window.detail_page.list_area.item(0))
+        wait_worker(window.detail_page._worker, 8000)
+        pump(app, 60)
+        window.grab().save(str(OUT / "07d-detail-episodes.png"))
     window._on_detail_back()
     pump(app)
 
@@ -255,11 +263,62 @@ def main() -> int:
     window.sidebar.set_current(0)
     pump(app, 10)
     window.grab().save(str(OUT / "13-tv-accent.png"))
+    app.setStyleSheet(stylesheet("dark"))  # retour au thème par défaut pour la suite
+    pump(app, 10)
 
     # 14: panneau du catalogue (saisons d'une serie)
     window.sidebar.set_current(1)
     pump(app, 30)
     window.grab().save(str(OUT / "14-catalogue-panel.png"))
+
+    # 15: mode Providers — table brute de torrents
+    window.sidebar.set_current(0)
+    window.search_tab.mode_filter.setCurrentIndex(1)
+    pump(app, 10)
+    window.search_tab.search_input.setText("dune")
+    window.search_tab._on_search()
+    wait_worker(window.search_tab._worker, 8000)
+    pump(app, 80)
+    window.grab().save(str(OUT / "15-search-raw.png"))
+    window.search_tab.mode_filter.setCurrentIndex(0)
+    pump(app, 10)
+
+    # 16: overlay de chargement (spinner + stats live)
+    window._show_busy("Chargement : Big Buck Bunny (2008)\nBuffer 42% · 2,3 Mo/s · 12 peers · 54 seeds")
+    pump(app, 20)
+    window.grab().save(str(OUT / "16-busy-overlay.png"))
+    window._hide_busy()
+    pump(app)
+
+    # 17: pile de toasts
+    window.notify("Lecture lancée : Big Buck Bunny (2008)", "success")
+    window.notify("Ajouté à la file : Sintel (2010)", "info")
+    window.notify("Échec du téléchargement d'un sous-titre", "error")
+    pump(app, 30)
+    window.grab().save(str(OUT / "17-toasts.png"))
+    window.toasts.hide()
+    pump(app)
+
+    # 18: onglet anime, panneau avancé ouvert
+    window.sidebar.set_current(2)
+    wait_worker(window.anime_tab._worker, 8000)
+    window.anime_tab.advanced_btn.setChecked(True)
+    pump(app, 60)
+    window.grab().save(str(OUT / "18-anime-advanced.png"))
+    window.anime_tab.advanced_btn.setChecked(False)
+
+    # 19: hover sur la première carte de la grille
+    window.sidebar.set_current(0)
+    window.search_tab.search_input.setText("Big Buck Bunny")
+    window.search_tab._on_search()
+    wait_worker(window.search_tab._worker, 8000)
+    pump(app, 80)
+    from PySide6.QtTest import QTest
+    if window.search_tab.grid.count():
+        rect = window.search_tab.grid.visualItemRect(window.search_tab.grid.item(0))
+        QTest.mouseMove(window.search_tab.grid.viewport(), rect.center())
+        pump(app, 10)
+    window.grab().save(str(OUT / "19-card-hover.png"))
 
     server.shutdown()
     print(f"{len(list(OUT.glob('*.png')))} captures dans {OUT}")

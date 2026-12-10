@@ -34,6 +34,9 @@ ICONS: dict[str, tuple[bool, str]] = {
     "alert": (False, '<path d="M12 4 2.8 19.5h18.4Z"/><path d="M12 10v4.2"/><path d="M12 17.3h.01" stroke-width="2.4"/>'),
     "info": (False, '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.8h.01" stroke-width="2.4"/>'),
     "arrow-left": (False, '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>'),
+    "arrow-right": (False, '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>'),
+    "chevron-left": (False, '<path d="m14.5 5.5-6.5 6.5 6.5 6.5"/>'),
+    "chevron-right": (False, '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>'),
     "loader": (False, '<path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/>'),
 }
 

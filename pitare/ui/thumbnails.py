@@ -16,6 +16,18 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
     digest = hashlib.sha256(title.encode("utf-8")).digest()
     c1 = QColor(digest[0], digest[1], digest[2])
     c2 = QColor(digest[3], digest[4], digest[5])
+    # assourdir vers un gris bleuté (55%) : identité par titre mais sobre, identique dark/light
+    gray = QColor(96, 106, 122)
+
+    def _mix(c: QColor, f: float = 0.55) -> QColor:
+        return QColor(
+            round(c.red() * (1 - f) + gray.red() * f),
+            round(c.green() * (1 - f) + gray.green() * f),
+            round(c.blue() * (1 - f) + gray.blue() * f),
+        )
+
+    c1 = _mix(c1)
+    c2 = _mix(c2)
     pix = QPixmap(size)
     pix.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pix)

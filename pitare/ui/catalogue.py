@@ -190,10 +190,15 @@ class CatalogueWidget(QWidget):
         llayout.addWidget(self.grid, 1)
 
         pager = QHBoxLayout()
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+
         self.prev_btn = QPushButton(tr("pager.prev"))
         self.prev_btn.setObjectName("secondary")
+        self.prev_btn.setIcon(ui_icons.icon("chevron-left", 14, ICON_COLOR))
         self.next_btn = QPushButton(tr("pager.next"))
         self.next_btn.setObjectName("secondary")
+        self.next_btn.setIcon(ui_icons.icon("chevron-right", 14, ICON_COLOR))
         self.page_label = QLabel("")
         self.page_label.setObjectName("subtitle")
         self.prev_btn.clicked.connect(self._prev_page)

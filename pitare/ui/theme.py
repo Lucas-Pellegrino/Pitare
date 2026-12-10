@@ -77,7 +77,13 @@ QLineEdit, QComboBox, QSpinBox {{
     color: {t['text']};
     selection-background-color: {t['accent']};
 }}
-QLineEdit#globalSearch {{ padding-left: 34px; }}  /* icône loupe peinte à gauche */
+QLineEdit#globalSearch, QLineEdit#searchInput {{ padding-left: 34px; }}  /* icône loupe à gauche */
+/* flèche des combos : chevron SVG embarqué (gris passe-partout) */
+QComboBox::drop-down {{ width: 26px; border: none; background: transparent; }}
+QComboBox::down-arrow {{
+    image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='%236B7280' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+    width: 12px; height: 12px;
+}}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {t['accent']}; outline: none; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {t['faint']}; background: {t['surface_2']}; }}
 QLineEdit::placeholder {{ color: {t['faint']}; }}
@@ -237,6 +243,7 @@ QListWidget#sidebar::item:selected {{
 }}
 
 /* --- zones structurelles --- */
+QWidget#topBar {{ border-bottom: 1px solid {t['border']}; }}
 QWidget#detailsPanel {{
     background: {t['bg_rail']};
     border-left: 1px solid {t['border']};
@@ -254,8 +261,11 @@ QListWidget#cardGrid::item {{
     border-radius: {r['card']}px;
     padding: 0px;
 }}
-QListWidget#cardGrid::item:hover {{ border: 2px solid {t['border_strong']}; }}
-QListWidget#cardGrid::item:selected {{ border: 2px solid {t['accent']}; }}
+QListWidget#cardGrid::item:hover {{ border: 2px solid {t['accent']}; }}
+QListWidget#cardGrid::item:selected {{
+    border: 2px solid {t['accent']};
+    background: {t['accent_soft']};
+}}
 
 /* --- onglets --- */
 QTabWidget::pane {{ border: none; background: transparent; }}
@@ -279,7 +289,11 @@ QCheckBox::indicator {{
     border: 1px solid {t['border_strong']};
     background: {t['input']};
 }}
-QCheckBox::indicator:checked {{ background: {t['accent']}; border: 1px solid {t['accent']}; }}
+QCheckBox::indicator:checked {{
+    background: {t['accent']};
+    border: 1px solid {t['accent']};
+    image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='11' height='11' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><path d='m5 13 4 4L19 7'/></svg>");
+}}
 QCheckBox:focus {{ border: none; }}
 
 /* --- sliders --- */

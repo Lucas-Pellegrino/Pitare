@@ -1,4 +1,5 @@
-"""Boite de dialogue des parametres (port daemon, cache, lecteur, sous-titres, theme)."""
+"""Boîte de dialogue des paramètres, groupée en sections (Daemon, Lecteur,
+Sous-titres, Comportement, Apparence) et internationalisée."""
 
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import Settings
+from ..i18n import tr
 
 
 class SettingsDialog(QDialog):
@@ -26,7 +28,6 @@ class SettingsDialog(QDialog):
 
         apply_dialog_shadow(self)
         self.settings = settings
-        from ..i18n import tr
 
         self.setWindowTitle(tr("sidebar.settings"))
 
@@ -40,82 +41,105 @@ class SettingsDialog(QDialog):
         sep.setObjectName("separator")
         sep.setFrameShape(QFrame.Shape.HLine)
         form.addRow(sep)
+
+        # --- Daemon ---
+        form.addRow(self._section(tr("settings.section.daemon")))
         self.port = QSpinBox()
         self.port.setRange(1, 65535)
         self.port.setValue(settings.daemon_port)
-        form.addRow("Port du daemon Elementum :", self.port)
+        form.addRow(tr("settings.daemon_port"), self.port)
 
         self.daemon_path = QLineEdit(settings.daemon_path)
-        form.addRow("Chemin du daemon :", self.daemon_path)
+        form.addRow(tr("settings.daemon_path"), self.daemon_path)
 
         self.cache_path = QLineEdit(settings.torrent_cache_path)
-        form.addRow("Cache torrents :", self.cache_path)
+        form.addRow(tr("settings.cache_path"), self.cache_path)
 
-        self.player_path = QLineEdit(settings.player_path)
-        form.addRow("Chemin du lecteur :", self.player_path)
-        self.player_choice = QComboBox()
-        self.player_choice.addItems(["auto (mpv puis vlc)", "mpv", "vlc"])
-        self.player_choice.setCurrentIndex({"auto": 0, "mpv": 1, "vlc": 2}.get(settings.player_choice, 0))
-        form.addRow("Lecteur :", self.player_choice)
+        self.install_dir = QLineEdit(settings.daemon_install_dir)
+        form.addRow(tr("settings.install_dir"), self.install_dir)
 
-        self.sub_lang = QLineEdit(settings.subtitle_language)
-        form.addRow("Langue des sous-titres :", self.sub_lang)
-
-        self.sub_fallback = QLineEdit(settings.subtitle_fallback_language)
-        form.addRow("Langue de repli (VO) :", self.sub_fallback)
-
-        self.os_user = QLineEdit(settings.opensubtitles_username)
-        form.addRow("OpenSubtitles (optionnel) :", self.os_user)
-
-        self.autostart = QCheckBox("Lancer le daemon automatiquement au demarrage")
+        self.autostart = QCheckBox(tr("settings.autostart"))
         self.autostart.setChecked(settings.autostart_daemon)
         form.addRow(self.autostart)
 
-        self.auto_next_ep = QCheckBox("Lire l'épisode suivant automatiquement à la fin d'un épisode")
-        self.auto_next_ep.setChecked(settings.auto_next_episode)
-        form.addRow(self.auto_next_ep)
-
-        self.auto_update = QCheckBox("Verifier/installer les mises a jour d'Elementum au lancement")
+        self.auto_update = QCheckBox(tr("settings.auto_update"))
         self.auto_update.setChecked(settings.auto_update_daemon)
         form.addRow(self.auto_update)
 
-        self.install_dir = QLineEdit(settings.daemon_install_dir)
-        form.addRow("Repertoire d'installation du daemon :", self.install_dir)
+        # --- Lecteur ---
+        form.addRow(self._section(tr("settings.section.player")))
+        self.player_path = QLineEdit(settings.player_path)
+        form.addRow(tr("settings.player_path"), self.player_path)
 
+        self.player_choice = QComboBox()
+        self.player_choice.addItems(["auto (mpv puis vlc)", "mpv", "vlc"])
+        self.player_choice.setCurrentIndex({"auto": 0, "mpv": 1, "vlc": 2}.get(settings.player_choice, 0))
+        form.addRow(tr("settings.player_choice"), self.player_choice)
+
+        # --- Sous-titres ---
+        form.addRow(self._section(tr("settings.section.subtitles")))
+        self.sub_lang = QLineEdit(settings.subtitle_language)
+        form.addRow(tr("settings.sub_lang"), self.sub_lang)
+
+        self.sub_fallback = QLineEdit(settings.subtitle_fallback_language)
+        form.addRow(tr("settings.sub_fallback"), self.sub_fallback)
+
+        self.os_user = QLineEdit(settings.opensubtitles_username)
+        form.addRow(tr("settings.os_user"), self.os_user)
+
+        self.ask_subtitles = QCheckBox(tr("settings.ask_subtitles"))
+        self.ask_subtitles.setChecked(settings.ask_subtitle_language)
+        form.addRow(self.ask_subtitles)
+
+        # --- Comportement ---
+        form.addRow(self._section(tr("settings.section.behavior")))
+        self.auto_next_ep = QCheckBox(tr("settings.auto_next"))
+        self.auto_next_ep.setChecked(settings.auto_next_episode)
+        form.addRow(self.auto_next_ep)
+
+        # --- Apparence ---
+        form.addRow(self._section(tr("settings.section.appearance")))
         self.theme = QComboBox()
         self.theme.addItems(["dark", "light"])
         self.theme.setCurrentText(settings.theme)
-        form.addRow("Theme :", self.theme)
+        form.addRow(tr("settings.theme"), self.theme)
 
         self.accent = QLineEdit(settings.accent_color)
-        form.addRow("Couleur d'accent (#RRGGBB) :", self.accent)
+        form.addRow(tr("settings.accent"), self.accent)
 
         self.density = QComboBox()
         self.density.addItems(["comfortable", "compact"])
         self.density.setCurrentText(settings.density)
-        form.addRow("Densite :", self.density)
+        form.addRow(tr("settings.density"), self.density)
 
-        self.tv_mode = QCheckBox("Mode TV (gros caracteres, navigation clavier)")
+        self.tv_mode = QCheckBox(tr("settings.tv_mode"))
         self.tv_mode.setChecked(settings.tv_mode)
         form.addRow(self.tv_mode)
 
         self.language = QComboBox()
         self.language.addItems(["fr", "en"])
         self.language.setCurrentText(settings.language)
-        form.addRow("Langue :", self.language)
+        form.addRow(tr("settings.language"), self.language)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
-        providers_btn = QPushButton("Gérer les providers (sources, Burst)...")
+        providers_btn = QPushButton(tr("settings.providers_btn"))
         providers_btn.setObjectName("secondary")
         providers_btn.clicked.connect(self._open_providers)
         row = QHBoxLayout()
         row.addWidget(providers_btn)
         row.addWidget(buttons)
         form.addRow(row)
+
+    @staticmethod
+    def _section(text: str) -> QLabel:
+        lbl = QLabel(text)
+        lbl.setObjectName("sectionLabel")
+        lbl.setContentsMargins(0, 8, 0, 0)
+        return lbl
 
     def _open_providers(self) -> None:
         from .providers_dialog import ProvidersDialog
@@ -125,12 +149,15 @@ class SettingsDialog(QDialog):
     def _on_accept(self) -> None:
         self.settings.daemon_port = self.port.value()
         self.settings.daemon_path = self.daemon_path.text().strip() or "elementum"
+
         self.settings.autostart_daemon = self.autostart.isChecked()
         self.settings.auto_next_episode = self.auto_next_ep.isChecked()
         self.settings.auto_update_daemon = self.auto_update.isChecked()
+        self.settings.ask_subtitle_language = self.ask_subtitles.isChecked()
         self.settings.daemon_install_dir = self.install_dir.text().strip()
         self.settings.torrent_cache_path = self.cache_path.text().strip()
         self.settings.player_path = self.player_path.text().strip() or "mpv"
+
         self.settings.player_choice = ["auto", "mpv", "vlc"][self.player_choice.currentIndex()]
         self.settings.subtitle_language = self.sub_lang.text().strip() or "fr"
         self.settings.subtitle_fallback_language = self.sub_fallback.text().strip() or "en"

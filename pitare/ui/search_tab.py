@@ -105,9 +105,17 @@ class SearchTab(QWidget):
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+
         self.search_input = QLineEdit()
+        self.search_input.setObjectName("searchInput")
         self.search_input.setPlaceholderText(tr("search.placeholder"))
         self.search_input.setClearButtonEnabled(True)
+        self.search_input.addAction(
+            ui_icons.icon("search", 16, ICON_COLOR),
+            QLineEdit.ActionPosition.LeadingPosition,
+        )
         self.search_input.returnPressed.connect(self._on_search)
         bar.addWidget(self.search_input, 1)
         search_btn = QPushButton(tr("search.button"))
@@ -181,10 +189,15 @@ class SearchTab(QWidget):
         self.pager_widget = QWidget()
         pager = QHBoxLayout(self.pager_widget)
         pager.setContentsMargins(0, 0, 0, 0)
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+
         self.prev_btn = QPushButton(tr("pager.prev"))
         self.prev_btn.setObjectName("secondary")
+        self.prev_btn.setIcon(ui_icons.icon("chevron-left", 14, ICON_COLOR))
         self.next_btn = QPushButton(tr("pager.next"))
         self.next_btn.setObjectName("secondary")
+        self.next_btn.setIcon(ui_icons.icon("chevron-right", 14, ICON_COLOR))
         self.page_label = QLabel("")
         self.page_label.setObjectName("subtitle")
         self.prev_btn.clicked.connect(self._prev_page)
@@ -419,9 +432,12 @@ class SearchTab(QWidget):
             title.setData(Qt.ItemDataRole.UserRole, r)
             self.table.setItem(row, 0, title)
             self.table.setItem(row, 1, QTableWidgetItem(r.quality or "-"))
-            self.table.setItem(row, 2, QTableWidgetItem(format_size(r.size) if r.size else "-"))
+            size_item = QTableWidgetItem(format_size(r.size) if r.size else "-")
+            size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.table.setItem(row, 2, size_item)
             seeds = QTableWidgetItem(str(r.seeders))
             seeds.setData(Qt.ItemDataRole.UserRole, r.seeders)
+            seeds.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 3, seeds)
             self.table.setItem(row, 4, QTableWidgetItem(r.source or "-"))
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
