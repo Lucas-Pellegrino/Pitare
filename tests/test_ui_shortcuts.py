@@ -304,6 +304,10 @@ def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
 
     window.client = SpyClient()
     window.library.set_tracking("tmdb:tv:1", True, title="Naruto", kind="tv", tmdb_id=1)
+    for ep in range(1, 13):  # saison 1 entièrement vue -> prochain = S02E01
+        window.library.mark_episode_watched("tmdb:tv:1", 1, ep)
+    window.library.mark_episode_watched("tmdb:tv:1", 2, 1)
+    window.library.mark_episode_watched("tmdb:tv:1", 2, 2)
     work = window.library.work("tmdb:tv:1")
     # saison 2 épisode 3 -> absolu = 12 + 3 = 15
     window._play_next_episode(work)
