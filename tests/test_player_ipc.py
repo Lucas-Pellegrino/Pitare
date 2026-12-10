@@ -1,9 +1,16 @@
 import json
 import socket
+import sys
 import threading
 from unittest import mock
 
+import pytest
+
 from pitare.player import Player
+
+# Ces tests couvrent le chemin IPC Unix socket (FakeSock) : sur Windows le
+# Player passe par un named pipe (CreateFileW), non mockable ici.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="IPC Unix socket uniquement")
 
 
 class FakeSock:

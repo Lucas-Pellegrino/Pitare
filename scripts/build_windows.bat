@@ -6,13 +6,11 @@ REM Installe TOUTES les deps du projet (PySide6, subliminal, requests) : sans
 REM PySide6, PyInstaller construit un exe qui plante au lancement (ImportError).
 pip install pyinstaller .
 
-REM 1. Binaire Elementum embarque : celui buildé depuis master par la CI si
-REM present, sinon repli sur le binaire publie (v0.1.119, sans l'API /api).
+REM 1. Binaire Elementum embarque : artefact CI buildé depuis vendor/elementum
+REM + nos patches (seule source avec l'API /api). Le binaire officiel publié
+REM (v0.1.119) n'a PAS l'API /api : ne jamais l'utiliser.
 if not exist build\bin\elementum.exe (
-  python scripts\fetch_elementum.py --platform-key windows_amd64 --dest build\bin || exit /b 1
-)
-if not exist build\bin\elementum.exe (
-  echo ECHEC: elementum.exe non telecharge & exit /b 1
+  echo ECHEC: build\bin\elementum.exe absent — télécharger l'artefact CI elementum-windows-x64 & exit /b 1
 )
 
 REM 2. mpv embarque (dernier zip 'full' x86_64 de mpv-player/mpv : mpv.exe + DLLs).

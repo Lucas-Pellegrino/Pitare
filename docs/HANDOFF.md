@@ -32,7 +32,7 @@ cd Pitare && git checkout main
 ```powershell
 winget install Python.Python.3.12
 pip install -e ".[test]"
-python -m pytest -q                          # 71 tests
+QT_QPA_PLATFORM=offscreen python -m pytest -q   # 305 tests, 100 % offline
 python main.py                               # lance l'app en mode dev
 ```
 
@@ -46,7 +46,7 @@ binaire via l'artefact CI du dernier run :
 `gh run list --workflow build-packages` puis `gh run download <id> -n elementum-windows-x64`,
 copier `elementum.exe` dans `%APPDATA%\pitare\bin\`. Plus de mise à jour automatique du daemon : les binaires officiels publiés (v0.1.x) n'ont pas l'API `/api`.
 
-## 4. Etat actuel (v0.2.0)
+## 4. Etat actuel (v0.3.0)
 
 Fonctionnel : lancement exe, daemon auto (master embarque, settings.json
 auto-genere/repare avec 264 defaults, port 65220, `-localHost=127.0.0.1`),

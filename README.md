@@ -50,26 +50,23 @@ pitare
 Le daemon est lance automatiquement au demarrage de l'app s'il n'est pas joignable
 (desactivable dans les parametres).
 
-### Mise a jour automatique du daemon (au lancement)
+### Daemon embarqué (aucun téléchargement)
 
-Au demarrage, Pitare interroge les releases officielles
-[`elgatito/elementum-binaries`](https://github.com/elgatito/elementum-binaries) et :
+Le binaire Elementum est **embarqué dans le paquet** (buildé par la CI depuis
+`vendor/elementum` + nos patches `patches/elementum/`, seule source avec l'API
+`/api`). Au lancement, il est extrait vers un chemin stable
+(`%APPDATA%\pitare\bin\elementum.exe` sous Windows, pour éviter que le pare-feu
+ne redemande une autorisation à chaque lancement) puis lancé automatiquement.
 
-1. **installe** le binaire Elementum s'il est absent (asset choisi selon la plateforme :
-   `linux arm64` pour RPi5, `linux amd64`, `windows amd64`) ;
-2. **met a jour** si la release distante est plus recente que la version installee
-   (comparee via un fichier `elementum.version` pose a cote du binaire) ;
-3. **lance** ensuite le daemon automatiquement.
-
-Le binaire est installe dans `~/.config/pitare/bin` (repertoire configurable dans
-les parametres). En cas d'echec reseau, l'app repli sur un daemon deja present dans
-le `PATH`. Tout est desactivable via « Verifier/installer les mises a jour d'Elementum
-au lancement » dans les parametres.
+Pas de mise à jour distante : les binaires officiels publiés
+(`elgatito/elementum-binaries`, v0.1.x) n'ont **pas** l'API `/api`. Dans
+Paramètres > Daemon : « Redémarrer le daemon » et « Purger le daemon extrait »
+(réinstallé au prochain lancement).
 
 ## Configuration
 
 Fichier JSON selon la plateforme (`~/.config/pitare/settings.json` sous Linux,
-`%APPDATA%\pitare` sous Windows) : port du daemon (7070 par defaut), prefixe d'API,
+`%APPDATA%\pitare` sous Windows) : port du daemon (65220 par defaut), prefixe d'API,
 chemin du cache torrents, chemin du lecteur externe, langue des sous-titres, compte
 OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
@@ -93,20 +90,19 @@ OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
 Les paquets embarquent **Pitare + le binaire Elementum** de la bonne architecture :
 aucune installation manuelle du daemon, et aucun telechargement au premier
-lancement si la machine est hors ligne (le binaire embarque sert alors de repli ;
-en ligne, la mise a jour auto vers la derniere release reste active).
+lancement (le binaire embarque, buildé depuis nos sources patchées, est extrait
+vers un chemin stable puis lancé).
 
 - **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
   `pitare_0.3.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
-  binaire `elementum` officiel, version lue depuis `pyproject.toml`). Installation : `sudo dpkg -i pitare_0.3.0_arm64.deb`
+  daemon `elementum` buildé depuis nos sources patchées (artefact CI), version lue depuis `pyproject.toml`). Installation : `sudo dpkg -i pitare_0.3.0_arm64.deb`
   (`mpv`, `libgl1`, `libegl1`, `libxkbcommon0` sont tires automatiquement via les
   dependances `apt` declarees). Lancement : `pitare` ou l'entree de bureau.
   Les .deb amd64 et arm64 sont aussi construits automatiquement par la CI
-  (`.github/workflows/build-packages.yml`) a chaque push sur `main`.
+  (`.github/workflows/build-packages.yml`) sur les tags `v*`.
 - **Windows x64** : `scripts/build_windows.bat` produit `pitare-windows-x64.zip`
   contenant un `pitare.exe` autonome (Pitare + Elementum + mpv embarques si
-  `build\mpv.exe` est fourni, sinon mpv doit etre installe sur la cible).
-- **AppImage** (Linux x86_64 / RPi5) : `scripts/build_appimage.sh` produit le
+  `build\mpv.exe` est fourni, sinon mpv portable dans le dossier de config).
   binaire autonome dans `dist/` (mpv attendu sur le systeme).
 
 Pour embarquer manuellement le daemon dans un autre paquet : récupérer
@@ -117,7 +113,7 @@ buildé depuis `vendor/elementum` + nos patches, seule source avec l'API `/api`)
 
 ```bash
 pip install -e ".[test]"
-python -m pytest -q --deselect tests/test_player_ipc.py   # test_player_ipc exige un vrai mpv
+QT_QPA_PLATFORM=offscreen python -m pytest -q   # 295 tests, 100 % offline (Qt offscreen)
 ```
 
 ## Licence

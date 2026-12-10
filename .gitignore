@@ -7,7 +7,6 @@ dist/
 venv/
 .pytest_cache/
 .ruff_cache/
-*.spec
 out/
 *.deb
 deb/

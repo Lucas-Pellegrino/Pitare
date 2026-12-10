@@ -25,8 +25,9 @@ pyinstaller --onefile --name pitare \
     --hidden-import PySide6.QtCore --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtGui \
     main.py
 
-# Embarque le binaire Elementum de la bonne archi dans /usr/bin (donc dans le PATH).
-python3 scripts/fetch_elementum.py --platform-key "${KEY}" --dest deb/pitare/usr/bin
+# Embarque le daemon buildé depuis vendor/elementum + nos patches (artefact CI
+# elementum-linux-<arch>) : seule source avec l'API /api. PAS le binaire officiel.
+cp "build/bin/elementum-${KEY}" deb/pitare/usr/bin/elementum
 
 mkdir -p deb/pitare/DEBIAN deb/pitare/usr/share/applications
 cp dist/pitare deb/pitare/usr/bin/pitare

@@ -23,9 +23,17 @@ jobs:
         run: |
           V="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
           echo "version=${V}" >> "$GITHUB_OUTPUT"
+          # Garde-fou : sur un tag v*, le tag doit porter la même version que pyproject
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            TAG_V="${GITHUB_REF#refs/tags/v}"
+            if [ "$TAG_V" != "$V" ]; then
+              echo "ERREUR: tag v$TAG_V mais pyproject version $V" >&2
+              exit 1
+            fi
+          fi
 
   deb-amd64:
-    needs: [version]
+    needs: [version, daemon-linux-amd64]
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     runs-on: ubuntu-24.04
@@ -34,6 +42,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: elementum-linux-amd64
+          path: build/bin
+      - run: cp build/bin/elementum build/bin/elementum-linux_amd64
       - run: sudo apt-get update && sudo apt-get install -y dpkg-dev
       - run: bash scripts/build_deb.sh
       - uses: actions/upload-artifact@v4
@@ -42,7 +55,7 @@ jobs:
           path: pitare_${{ needs.version.outputs.version }}_amd64.deb
 
   deb-arm64:
-    needs: [version]
+    needs: [version, daemon-linux-arm64]
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     # Pas de runner arm64 public gratuit : on build le .deb arm64 dans un
@@ -50,7 +63,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: elementum-linux-arm64
+          path: build/bin
       - uses: docker/setup-qemu-action@v3
+      - run: cp build/bin/elementum build/bin/elementum-linux_arm64
       - run: bash scripts/build_deb_arm64.sh
       - uses: actions/upload-artifact@v4
         with:
@@ -98,6 +116,57 @@ jobs:
           name: elementum-windows-x64
           path: build/bin/elementum.exe
 
+  # Factorisation du build daemon linux : mêmes patches, cible linux.
+  daemon-linux-amd64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Build elementum linux-amd64 depuis vendor/elementum + patches
+        run: |
+          export GOPATH="$(go env GOPATH)"
+          mkdir -p "$GOPATH" "$(go env GOCACHE)"
+          cd "$GITHUB_WORKSPACE"
+          for p in patches/elementum/*.patch; do
+            git apply --directory=vendor/elementum "$p"
+          done
+          cd vendor/elementum
+          BUNDLE_SOURCE=github make linux-x64
+          test -f build/linux_x64/elementum
+          mkdir -p "$GITHUB_WORKSPACE/build/bin"
+          cp build/linux_x64/elementum "$GITHUB_WORKSPACE/build/bin/elementum"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elementum-linux-amd64
+          path: build/bin/elementum
+
+  daemon-linux-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: Build elementum linux-arm64 depuis vendor/elementum + patches
+        run: |
+          export GOPATH="$(go env GOPATH)"
+          mkdir -p "$GOPATH" "$(go env GOCACHE)"
+          cd "$GITHUB_WORKSPACE"
+          for p in patches/elementum/*.patch; do
+            git apply --directory=vendor/elementum "$p"
+          done
+          cd vendor/elementum
+          BUNDLE_SOURCE=github make linux-arm64
+          test -f build/linux_arm64/elementum
+          mkdir -p "$GITHUB_WORKSPACE/build/bin"
+          cp build/linux_arm64/elementum "$GITHUB_WORKSPACE/build/bin/elementum"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: elementum-linux-arm64
+          path: build/bin/elementum
+
   exe-windows:
     env:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -120,8 +189,8 @@ jobs:
           path: pitare-windows-x64.zip
 
   release:
-    # Publie le zip Windows ET les .deb (amd64 + arm64/RPi5).
-    needs: [version, daemon-windows, exe-windows, deb-amd64, deb-arm64]
+    # Publie le zip Windows ET les .deb (amd64 + arm64/RPi5) + SHA256SUMS.
+    needs: [version, daemon-windows, daemon-linux-amd64, daemon-linux-arm64, exe-windows, deb-amd64, deb-arm64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     permissions:
@@ -140,6 +209,8 @@ jobs:
         with:
           path: artifacts
           name: pitare_${{ needs.version.outputs.version }}_arm64.deb
+      - name: SHA256SUMS
+        run: cd artifacts && sha256sum * > SHA256SUMS
       - name: Publish GitHub release with packages
         uses: softprops/action-gh-release@v2
         with:
@@ -147,3 +218,4 @@ jobs:
             artifacts/pitare-windows-x64.zip
             artifacts/pitare_${{ needs.version.outputs.version }}_amd64.deb
             artifacts/pitare_${{ needs.version.outputs.version }}_arm64.deb
+            artifacts/SHA256SUMS
