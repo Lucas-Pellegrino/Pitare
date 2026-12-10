@@ -900,3 +900,77 @@ def test_search_raw_partial_renders_progressively(app):
     gate.set()
     assert wait_search(tab)
     assert tab.table.rowCount() == 1
+
+
+def test_direct_search_clears_stale_local_section(app, tmp_path, monkeypatch):
+    """Apres une recherche globale (entrées locales), une recherche tapee dans
+    l'onglet ne doit plus afficher l'ancienne section 'Ma bibliothèque'."""
+    import pitare.ui.search_tab as st
+    from pitare.ui.search_tab import SearchTab
+
+    monkeypatch.setattr(st, "default_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
+    routes = [
+        ("/api/search", {"items": []}),
+        ("/api/search/torrents", []),
+    ]
+    client = ElementumClient(session=FakeSession(routes))
+    tab = SearchTab(client)
+    local = [TorrentResult(title="Film Local", uri="magnet:?x=1", media_type="torrent", extra={"local": True})]
+    tab.run_search("film", local=local)
+    assert wait_search(tab)
+    assert tab.sec_local.isVisibleTo(tab)  # section locale affichee
+    # nouvelle recherche directement dans l'onglet : la section locale doit disparaitre
+    tab.search_input.setText("autre chose")
+    tab._on_search()
+    assert wait_search(tab)
+    assert tab._local_results == []
+    assert not tab.sec_local.isVisibleTo(tab)
+
+
+def test_new_search_replaces_loading_one(app):
+    """Lancer une recherche pendant un chargement en cours annule la precedente."""
+    import time as _time
+
+    from pitare.ui.search_tab import SearchTab
+
+    client = ElementumClient(session=FakeSession([("/api/search", {"items": []})]))
+
+    def slow_search(query, media_type=None):
+        _time.sleep(1)
+        return []
+
+    client.search = slow_search
+    tab = SearchTab(client)
+    tab.search_input.setText("lent")
+    tab._on_search()
+    assert tab._loading
+    tab.search_input.setText("rapide")
+    tab._on_search()  # remplace la recherche en cours au lieu d'etre ignoree
+    assert wait_search(tab)
+    assert tab.search_input.text() == "rapide"
+    assert not tab._loading
+
+
+def test_stop_keeps_worker_reference_until_thread_ends(app):
+    """stop() ne laisse pas un QThread running sans reference (abort Qt au teardown)."""
+    import time as _time
+
+    from pitare.ui.search_tab import SearchTab
+
+    client = ElementumClient(session=FakeSession([("/api/search", {"items": []})]))
+
+    def slow_search(query, media_type=None):
+        _time.sleep(1)
+        return []
+
+    client.search = slow_search
+    tab = SearchTab(client)
+    tab.search_input.setText("lent")
+    tab._on_search()
+    tab.stop()
+    assert tab._workers == {}
+    deadline = _time.monotonic() + 5
+    while tab._graveyard and _time.monotonic() < deadline:
+        QTest.qWait(50)
+    assert tab._graveyard == []  # le worker annule a bien termine son thread

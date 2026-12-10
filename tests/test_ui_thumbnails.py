@@ -9,7 +9,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtGui import QImage, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
-from pitare.ui.thumbnails import CARD_SIZE, compose_card, placeholder_pixmap  # noqa: E402
+from pitare.ui.thumbnails import CARD_SIZE, allowed_thumb_url, compose_card, placeholder_pixmap  # noqa: E402
 
 
 @pytest.fixture(scope="module")
@@ -60,3 +60,15 @@ def test_placeholder_deterministe(app):
     a = placeholder_pixmap("Dune", CARD_SIZE)
     b = placeholder_pixmap("Dune", CARD_SIZE)
     assert a.toImage() == b.toImage()  # même hash -> même dégradé
+
+
+def test_allowed_thumb_url_whitelist():
+    """Seuls les hottes connus (TMDB, AniList) en HTTPS sont telecharges."""
+    assert allowed_thumb_url("https://image.tmdb.org/t/p/w342/abc.jpg")
+    assert allowed_thumb_url("https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/x.jpg")
+    assert not allowed_thumb_url("http://image.tmdb.org/t/p/w342/abc.jpg")  # pas de HTTP
+    assert not allowed_thumb_url("https://evil.example.com/x.jpg")  # hote inconnu
+    assert not allowed_thumb_url("https://image.tmdb.org.evil.com/x.jpg")  # sous-domaine malveillant
+    assert not allowed_thumb_url("file:///etc/passwd")
+    assert not allowed_thumb_url("https://127.0.0.1:65220/api/stream/x")  # pas le daemon en interne
+    assert not allowed_thumb_url("not a url")

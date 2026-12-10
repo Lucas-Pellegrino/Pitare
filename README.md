@@ -75,7 +75,7 @@ OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
 ## Fonctionnalites
 
-- Sidebar de navigation : **Recherche** (deux modes : TMDB -> grille de cartes avec posters puis page detail plein ecran film -> streams / serie -> saisons -> episodes -> streams ; **Providers** -> recherche brute texte libre sur les providers de torrents, clic = lecture directe, contenu libre de droits uniquement), **Catalogue** (listes TMDB officielles en grille de cartes, meme page detail plein ecran), Telechargements, Historique
+- Sidebar de navigation : **Recherche unifiée** (TMDB films/séries + AniList anime + providers de torrents lancés en parallèle ; les sections s'affichent au fur et à mesure des résultats : carte média/anime -> page detail plein ecran film -> streams / serie -> saisons -> episodes -> streams, torrent ou entrée de la bibliothèque -> lecture directe, contenu libre de droits uniquement), **Films** et **Séries** (listes TMDB officielles en grille de cartes, même page detail plein ecran), **Anime**, Telechargements, Historique
 - Page detail plein ecran : banniere backdrop, poster, metadonnees, synopsis, fil d'Ariane, Lecture / File d'attente / Favori / copier le magnet
 - Mini-lecteur persistant pilote par IPC mpv : pause, seek, volume, episode suivant
 - File d'attente, historique avec reprise (--start=%), favoris, marquer vu

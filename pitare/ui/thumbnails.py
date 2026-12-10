@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import urllib.parse
 from pathlib import Path
 
 import requests
@@ -10,6 +11,22 @@ from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 
 CARD_SIZE = QSize(200, 267)
+
+# Vignettes : uniquement HTTPS sur les hotes connus des metadonnees (TMDB, AniList).
+# Une URL fournie par un provider/metadata ne doit jamais pointer ailleurs (SSRF, scheme file:...).
+_THUMB_HOSTS = ("image.tmdb.org",)
+_THUMB_HOST_SUFFIXES = (".anilist.co",)
+
+
+def allowed_thumb_url(url: str) -> bool:
+    try:
+        parts = urllib.parse.urlparse(url)
+    except ValueError:
+        return False
+    if parts.scheme != "https" or not parts.hostname:
+        return False
+    host = parts.hostname.lower()
+    return host in _THUMB_HOSTS or any(host == s[1:] or host.endswith(s) for s in _THUMB_HOST_SUFFIXES)
 
 
 def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
@@ -104,7 +121,7 @@ class ThumbnailLoader(QObject):
             if not pix.isNull():
                 self.loaded.emit(key, pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
                 return
-        if not url:
+        if not url or not allowed_thumb_url(url):
             self.loaded.emit(key, placeholder_pixmap(title))
             return
         self._pending.add(key)

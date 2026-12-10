@@ -22,6 +22,11 @@ def test_unknown_key_returned_as_is():
     assert i18n.tr("no.such.key") == "no.such.key"
 
 
+def test_fr_en_key_parity():
+    """Toute cle FR a sa traduction EN et inversement."""
+    assert set(i18n.STRINGS["fr"]) == set(i18n.STRINGS["en"])
+
+
 def test_all_ui_strings_are_translated():
     """Aucune chaine FR en dur dans les widgets UI (hors tr())."""
     import pathlib

@@ -262,14 +262,20 @@ class SearchTab(QWidget):
         """
         self._local_results = list(local or [])
         self.search_input.setText(query)
-        self._on_search()
+        self._on_search(keep_local=True)
 
     # --- lancement parallèle des sources ------------------------------------
 
-    def _on_search(self) -> None:
+    def _on_search(self, keep_local: bool = False) -> None:
         query = self.search_input.text().strip()
-        if not query or self._loading:
+        if not query:
             return
+        if not keep_local:
+            # recherche tapee dans l'onglet : les entrees locales d'une recherche
+            # globale precedente ne correspondent plus a cette requete
+            self._local_results = []
+        if self._loading:
+            self._cancel_workers()  # une nouvelle recherche remplace celle en cours
         self.page = 0
         self._sort_col = -1
         self._sort_desc = False
@@ -294,7 +300,8 @@ class SearchTab(QWidget):
         def fn():
             return self.client.search_torrents(
                 query,
-                progress_cb=self._emit_progress,
+                # closure sur le worker lui-meme : pas de lecture de self._workers depuis le thread
+                progress_cb=lambda d, t, waiting: worker.progress.emit(d, t, waiting),
                 streams_cb=lambda s: worker.partial.emit(s),
             )
 
@@ -344,7 +351,7 @@ class SearchTab(QWidget):
             if r.uri in local_uris:
                 continue
             tmdb_id = r.extra.get("tmdb_id") if isinstance(r.extra, dict) else None
-            key = (r.media_type, tmdb_id)
+            key = (r.media_type, tmdb_id if tmdb_id else r.title)  # repli sur le titre si pas de tmdb_id
             if key in seen:
                 continue
             seen.add(key)
@@ -360,36 +367,43 @@ class SearchTab(QWidget):
         self.results = dedup_streams(list(self.results) + list(results))
         self._render()
 
-    def _on_cancel(self) -> None:
-        """Annule toutes les recherches en cours (workers terminent proprement)."""
+    def _cancel_workers(self) -> None:
+        """Annule tous les workers en cours. Ils restent references dans _graveyard
+        jusqu'a leur fin reelle : jamais de QThread detruit en vol (abort du process)."""
         for key, w in list(self._workers.items()):
-            if w.isRunning():
-                w.cancelled = True  # le resultat sera ignore quand le HTTP sera termine
+            if not w.isRunning():
+                continue
+            w.cancelled = True  # le resultat sera ignore quand le HTTP sera termine
+            try:
+                w.done.disconnect()
+                w.failed.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            if key == "raw":
                 try:
-                    w.done.disconnect()
-                    w.failed.disconnect()
+                    w.progress.disconnect(self._on_progress)
+                    w.partial.disconnect(self._on_partial)
                 except (TypeError, RuntimeError):
                     pass
-                if key == "raw":
-                    try:
-                        w.progress.disconnect(self._on_progress)
-                        w.partial.disconnect(self._on_partial)
-                    except (TypeError, RuntimeError):
-                        pass
-                # on garde la reference jusqu'a la fin reelle du thread (jamais de terminate)
-                self._graveyard.append(w)
-                w.finished.connect(lambda w=w: self._graveyard.remove(w) if w in self._graveyard else None)
+            self._graveyard.append(w)
+            w.finished.connect(lambda w=w: self._drop_from_graveyard(w))
         self._workers.clear()
+
+    def _drop_from_graveyard(self, w) -> None:
+        try:
+            if w in self._graveyard:
+                self._graveyard.remove(w)
+        except RuntimeError:
+            pass  # widget detruit entre-temps : plus rien a faire
+
+    def _on_cancel(self) -> None:
+        """Annule toutes les recherches en cours (workers terminent proprement)."""
+        self._cancel_workers()
         self._set_loading(False)
         self.empty_label.setText(tr("search.cancelled"))
         self.empty_box.setVisible(True)
         self.scroll.setVisible(False)
         self.count_label.setText("")
-
-    def _emit_progress(self, done: int, total: int, waiting: list) -> None:
-        w = self._workers.get("raw")
-        if w is not None:
-            w.progress.emit(done, total, waiting)
 
     def _on_progress(self, done: int, total: int, waiting: list) -> None:
         if not self._loading:
@@ -420,11 +434,12 @@ class SearchTab(QWidget):
             self.count_label.setText(message)
 
     def stop(self) -> None:
-        """Arrete les workers en cours (fermeture fenetre / destruction du widget)."""
-        for key, worker in list(self._workers.items()):
-            worker.cancelled = True
-            worker.wait(2000)
-        self._workers.clear()
+        """Arrete les workers en cours (fermeture fenetre / destruction du widget).
+        Ils passent dans _graveyard : la reference n'est lachee qu'a leur fin reelle
+        (sinon Qt aborte avec 'QThread: Destroyed while thread is still running')."""
+        self._cancel_workers()
+        for w in list(self._graveyard):
+            w.wait(2000)
 
     def _any_results(self) -> bool:
         return bool(self._local_results or self.tmdb_results or self.anime_results or self.results)
@@ -514,11 +529,16 @@ class SearchTab(QWidget):
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             grid.addItem(item)
-            thumb_map[r.title] = item
+            key = r.title
+            n = 2
+            while key in thumb_map:  # deux titres identiques dans la section : cle unique
+                key = f"{r.title}#{n}"
+                n += 1
+            thumb_map[key] = item
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip_fn(r)))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             if url:
-                self.loader.request(r.title, url, r.title)
+                self.loader.request(key, url, r.title)
 
     def _render_raw(self) -> None:
         has = bool(self.results)
