@@ -769,6 +769,29 @@ def test_play_failure_does_not_auto_fallback(app, monkeypatch):
     assert window.current is None  # aucun repli auto : current reste à None
     window._on_stop()
 
+
+def test_play_failed_never_modal_in_offscreen(app):
+    """Régression crash CI (Fatal Python error: Aborted) : _on_play_failed ne doit
+    JAMAIS ouvrir de QMessageBox modale en QT_QPA_PLATFORM=offscreen, même via un
+    signal de worker tardif. Aucun monkeypatch de QMessageBox ici : si une modale
+    s'ouvrait, le process avorterait et la suite crasherait."""
+    from pitare.config import load_settings
+    from pitare.player import Player
+    from pitare.ui.main_window import MainWindow
+
+    client = ElementumClient(session=FakeSession([
+        ("/api/system/info", {"version": "stub"}),
+        ("/api/providers", []),
+        ("/api/torrents", {"torrents": []}),
+    ]))
+    window = MainWindow(load_settings(), client, Player("mpv"))
+    notified = []
+    window.notify = lambda msg, kind="info": notified.append((msg, kind))
+    window._on_play_failed("boom")  # ne doit pas avorter en offscreen
+    assert notified and notified[0][1] == "error"
+    window._on_stop()
+
+
 def test_play_overlay_shows_live_stats(app):
     """L'overlay de lancement affiche buffer %, vitesse, peers, seeds en live."""
     from pitare.config import load_settings

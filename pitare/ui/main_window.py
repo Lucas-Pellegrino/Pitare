@@ -18,7 +18,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -39,6 +38,7 @@ from ..subtitles import download_subtitle, subtitle_search_name
 from . import icons as ui_icons
 from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget
+from .dialogs import warn
 from .downloads_view import DownloadsView
 from .library_view import LibraryView
 from .media_detail_page import MediaDetailPage
@@ -593,7 +593,7 @@ class MainWindow(QMainWindow):
         self._play_worker = None
         self._hide_busy()
         self.notify(tr("toast.play_failed").format(message=message), "error")
-        QMessageBox.warning(self, tr("play.no_stream_title"), message)
+        warn(self, tr("play.no_stream_title"), message)
 
     def _sync_queue(self) -> None:
         """Pousse l'état de self.queue vers le panneau + le compteur du mini-lecteur."""
@@ -785,7 +785,7 @@ class MainWindow(QMainWindow):
         stream_url = session.get("stream_url")
         if not stream_url:
             self._hide_busy()
-            QMessageBox.warning(self, tr("play.no_stream_title"), tr("play.no_stream_body"))
+            warn(self, tr("play.no_stream_title"), tr("play.no_stream_body"))
             return
         self.session_id = session.get("id")
         if start_percent is None:
@@ -803,7 +803,7 @@ class MainWindow(QMainWindow):
                 self._sub_timer.start()
         except PlayerError as exc:
             self._hide_busy()
-            QMessageBox.warning(self, tr("player.error_title"), str(exc))
+            warn(self, tr("player.error_title"), str(exc))
             return
         self._hide_busy()
         self.current = result

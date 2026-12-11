@@ -7,7 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from .config import Settings, default_config_dir, load_settings, save_settings
 from .daemon.client import ElementumClient
@@ -220,7 +220,9 @@ def main() -> int:
             window._refresh_daemon_label()
             return
         log_path = default_config_dir() / "daemon" / "elementum.log"
-        QMessageBox.warning(
+        from .ui.dialogs import warn
+
+        warn(
             window,
             "Daemon Elementum absent",
             "Le daemon Elementum n'est pas joignable sur "
