@@ -186,6 +186,7 @@ def main() -> int:
     from .i18n import set_language, tr
 
     _setup_file_logging()
+    log.info("pitare demarre, log fichier actif handlers=%s", logging.getLogger("pitare").handlers)
     settings = load_settings()
     set_language(settings.language)
     qt_app = QApplication.instance() or QApplication(sys.argv)

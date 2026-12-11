@@ -694,6 +694,10 @@ class MainWindow(QMainWindow):
         info_hash = str(result.extra.get("info_hash") or "")
 
         def fn(progress_cb=lambda s: None):
+            import logging as _logging
+            _logging.getLogger("pitare").info("play worker: title=%r sub_lang=%s langs_settings=%s/%s ask=%s",
+                                               result.title, sub_lang, self.settings.subtitle_language,
+                                               self.settings.subtitle_fallback_language, self.settings.ask_subtitle_language)
             session = self.client.play(result.uri, tmdb_id, kind, season, episode,
                                        file_index=file_index, info_hash=info_hash,
                                        progress_cb=progress_cb)
