@@ -30,36 +30,12 @@ if not exist build\mpv.exe (
   echo INFO: mpv non embarque - choix exe leger, telecharge au premier lancement
 )
 
-REM 3. Exe onefile avec binaires embarques (--windowed : pas de console, les
-REM erreurs sont journalisees dans %APPDATA%\pitare\pitare-crash.log)
-if exist build\mpv.exe (
-  REM zip 'full' : on embarque tout le dossier (mpv.exe + DLLs) a la racine du bundle
-  if exist build\mpv\mpv.exe (
-    pyinstaller --onefile --windowed --name pitare ^
-      --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
-      --add-data "pitare\providers\blocked_providers.json;pitare\providers" ^
-      --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
-      --add-binary "build\bin\elementum.exe;." ^
-      --add-data "build\mpv;." ^
-      main.py
-  ) else (
-    pyinstaller --onefile --windowed --name pitare ^
-      --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
-      --add-data "pitare\providers\blocked_providers.json;pitare\providers" ^
-      --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
-      --add-binary "build\bin\elementum.exe;." ^
-      --add-binary "build\mpv.exe;." ^
-      main.py
-  )
-) else (
-  pyinstaller --onefile --windowed --name pitare ^
-    --add-data "pitare\providers\legal_providers.json;pitare\providers" ^
-    --add-data "pitare\providers\blocked_providers.json;pitare\providers" ^
-    --add-data "pitare\daemon\elementum_default_settings.json;pitare\daemon" ^
-    --add-binary "build\bin\elementum.exe;." ^
-    main.py
-  echo "ATTENTION: mpv non embarque, installez mpv sur la cible ou fournissez build\mpv.exe"
-)
+REM 3. Exe onefile via le SPEC versionne (pitare.spec) : collect_submodules/
+REM collect_data_files pour subliminal/babelfish/guessit — sinon l'exe CI aurait
+REM 'subliminal non installe' (imports dans des try/except non detectes).
+REM Daemon embarque : build\bin\elementum.exe (binaire par defaut du spec).
+REM mpv NON embarque (exe leger) : telecharge au premier lancement.
+pyinstaller --clean --noconfirm pitare.spec
 if not exist dist\pitare.exe (
   echo ECHEC: dist\pitare.exe introuvable & exit /b 1
 )

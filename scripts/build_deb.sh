@@ -18,18 +18,17 @@ esac
 VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
 
 pip install pyinstaller PySide6 requests subliminal
-pyinstaller --onefile --name pitare \
-    --add-data "pitare/providers/legal_providers.json:pitare/providers" \
-    --add-data "pitare/providers/blocked_providers.json:pitare/providers" \
-    --add-data "pitare/daemon/elementum_default_settings.json:pitare/daemon" \
-    --hidden-import PySide6.QtCore --hidden-import PySide6.QtWidgets --hidden-import PySide6.QtGui \
-    main.py
+# Spec versionné (collect_submodules subliminal/babelfish/... : sinon l'exe du deb
+# aurait 'subliminal non installe'). Daemon NON embarque dans l'exe (PITARE_DAEMON_BIN
+# vide) : il est installe a part dans /usr/bin/elementum, trouve via le PATH.
+PITARE_DAEMON_BIN="" pyinstaller --clean --noconfirm pitare.spec
+
+mkdir -p deb/pitare/usr/bin deb/pitare/DEBIAN deb/pitare/usr/share/applications
 
 # Embarque le daemon buildé depuis vendor/elementum + nos patches (artefact CI
 # elementum-linux-<arch>) : seule source avec l'API /api. PAS le binaire officiel.
 cp "build/bin/elementum-${KEY}" deb/pitare/usr/bin/elementum
 
-mkdir -p deb/pitare/DEBIAN deb/pitare/usr/share/applications
 cp dist/pitare deb/pitare/usr/bin/pitare
 cat > deb/pitare/usr/share/applications/pitare.desktop <<'EOF'
 [Desktop Entry]

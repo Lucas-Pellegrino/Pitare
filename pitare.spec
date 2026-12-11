@@ -1,6 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+import os
+
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 # Sous-titres (subliminal) : importes dans un try/except d'une fonction, PyInstaller
@@ -13,10 +15,16 @@ sub_imports = (collect_submodules('subliminal') + collect_submodules('babelfish'
                + collect_submodules('guessit') + collect_submodules('rebulk')
                + ['dogpile.cache', 'stevedore'])
 
+# Daemon embarque : build Windows local/CI -> build/bin/elementum.exe (defaut).
+# .deb Linux : PITARE_DAEMON_BIN vide -> PAS de daemon embarque (installe a la
+# place dans /usr/bin/elementum, trouve via le PATH).
+_daemon_bin = os.environ.get("PITARE_DAEMON_BIN", "build/bin/elementum.exe")
+_daemon_binaries = [(_daemon_bin, ".")] if _daemon_bin and os.path.exists(_daemon_bin) else []
+
 a = Analysis(
     ['main.py'],
     pathex=[],
-    binaries=[('build/bin/elementum.exe', '.')],
+    binaries=_daemon_binaries,
     datas=[('pitare/providers/legal_providers.json', 'pitare/providers'), ('pitare/providers/blocked_providers.json', 'pitare/providers'), ('pitare/daemon/elementum_default_settings.json', 'pitare/daemon')] + sub_datas,
     hiddenimports=sub_imports,
     hookspath=[],
