@@ -43,7 +43,7 @@ from ..i18n import tr
 from ..media import format_size
 from .carousel import CarouselList
 from .section import CollapsibleSection
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
 
 RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.seeds", "raw.col.source"]
 RAW_PAGE_SIZE = 50
@@ -655,7 +655,7 @@ class SearchTab(QWidget):
                 key = f"{r.title}#{n}"
                 n += 1
             self._home_thumb_items[key] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, self._media_chip(r)))
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, self._media_chip(r), **card_flags(r)))
             self.trend_grid.addItem(item)
             url = (
                 r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")
@@ -850,7 +850,7 @@ class SearchTab(QWidget):
                 key = f"{r.title}#{n}"
                 n += 1
             thumb_map[key] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip_fn(r)))
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip_fn(r), **card_flags(r)))
             self._card_hover[id(item)] = (item, None)  # (item, bd_key) pour le hover preview
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             if url:
@@ -1009,7 +1009,7 @@ class SearchTab(QWidget):
 
         r = item.data(Qt.ItemDataRole.UserRole)
         chip = self._media_chip(r) if isinstance(r, TorrentResult) else ""
-        item.setIcon(compose_card(bd, r.title if isinstance(r, TorrentResult) else "", chip))
+        item.setIcon(compose_card(bd, r.title if isinstance(r, TorrentResult) else "", chip, **card_flags(r) if isinstance(r, TorrentResult) else {}))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
@@ -1028,7 +1028,7 @@ class SearchTab(QWidget):
                 continue
             result = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(result, TorrentResult):
-                item.setIcon(compose_card(pix, result.title, chip_fn(result)))
+                item.setIcon(compose_card(pix, result.title, chip_fn(result), **card_flags(result)))
 
     def enqueue_row(self, row: int) -> None:
         """Emet enqueue_requested pour le torrent de la ligne `row` (testable sans menu)."""

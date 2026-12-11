@@ -22,7 +22,7 @@ from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from .carousel import CarouselList
 from .flow_layout import FlowLayout
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
 
 # Listes TMDB par onglet : "movies" (Films) et "shows" (Séries / TV) — le daemon
 # ne connaît que ces deux kinds (api/movies/lists, api/shows/lists).
@@ -359,7 +359,7 @@ class CatalogueWidget(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality, **card_flags(r)))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -399,4 +399,4 @@ class CatalogueWidget(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
-            item.setIcon(compose_card(pix, result.title, result.quality))
+            item.setIcon(compose_card(pix, result.title, result.quality, **card_flags(result)))

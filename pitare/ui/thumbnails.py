@@ -8,7 +8,7 @@ from pathlib import Path
 
 import requests
 from PySide6.QtCore import QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap
 
 CARD_SIZE = QSize(200, 267)
 
@@ -162,9 +162,23 @@ def rounded_pixmap(pix: QPixmap, width: int, height: int, radius: int = 16) -> Q
     return out
 
 
-def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0) -> QPixmap:
+def card_flags(r) -> dict:
+    """Flags de carte depuis l'extra d'un TorrentResult (état daemon : vu / progression)."""
+    extra = r.extra if isinstance(getattr(r, "extra", None), dict) else {}
+    try:
+        progress = float(extra.get("progress") or -1.0)
+    except (TypeError, ValueError):
+        progress = -1.0
+    if not (0.0 <= progress < 1.0):
+        progress = -1.0
+    return {"progress": progress, "watched": bool(extra.get("watched"))}
+
+
+def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0,
+                 watched: bool = False) -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
-    chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte."""
+    chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte.
+    `watched` dessine un badge coche en haut à gauche ; `progress` (0..1) une barre en bas."""
     card = QPixmap(CARD_SIZE)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)
@@ -194,6 +208,20 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
         p.drawRoundedRect(cx, cy, chip_w, chip_h, chip_h // 2, chip_h // 2)
         p.setPen(QColor(255, 255, 255))
         p.drawText(cx, cy, chip_w, chip_h, Qt.AlignmentFlag.AlignCenter, quality)
+    if watched:
+        # badge « vu » : disque accent en haut à gauche + coche blanche
+        r = 11
+        cx, cy = 10 + r, 10 + r
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(accent))
+        p.drawEllipse(cx - r, cy - r, 2 * r, 2 * r)
+        p.setPen(QPen(QColor(255, 255, 255), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        from PySide6.QtGui import QPainterPath as _QP
+        check = _QP()
+        check.moveTo(cx - 5.5, cy + 0.5)
+        check.lineTo(cx - 1.5, cy + 4.5)
+        check.lineTo(cx + 6.0, cy - 4.5)
+        p.drawPath(check)
     # titre avec ombre portée, wrap sur 2 lignes max avec « … » (lisible sur n'importe quel poster)
     p.setFont(QFont("DejaVu Sans", 12, QFont.Weight.Bold))
     metrics = p.fontMetrics()

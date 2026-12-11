@@ -137,3 +137,19 @@ def test_card_title_contrast_on_lightest_placeholder(app):
         contrast = (1.0 + 0.05) / (lum + 0.05)
         worst = min(worst, contrast)
     assert worst >= 4.5, f"contraste titre le plus faible: {worst:.2f}"
+
+
+def test_compose_card_watched_badge_changes_pixels(app):
+    from pitare.ui.thumbnails import compose_card
+    plain = compose_card(placeholder_pixmap("X"), "X", "")
+    watched = compose_card(placeholder_pixmap("X"), "X", "", watched=True)
+    assert plain.toImage() != watched.toImage()  # badge « vu » dessiné en plus
+
+
+def test_card_flags_reads_extra():
+    from pitare.daemon.client import TorrentResult
+    from pitare.ui.thumbnails import card_flags
+    r = TorrentResult(title="A", uri="", extra={"watched": True, "progress": 0.42})
+    assert card_flags(r) == {"progress": 0.42, "watched": True}
+    r2 = TorrentResult(title="B", uri="", extra={})
+    assert card_flags(r2) == {"progress": -1.0, "watched": False}

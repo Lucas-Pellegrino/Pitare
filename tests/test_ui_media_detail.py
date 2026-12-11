@@ -184,3 +184,88 @@ def test_back_from_person_returns_to_media(app, tmp_path, monkeypatch):
     assert page._stack[-1][0] == "streams" and page._view == "streams"
     page.close()
     page.deleteLater()
+
+
+class WatchedClient(PersonClient):
+    def __init__(self):
+        super().__init__()
+        self.watched_calls = []
+
+    def mark_watched(self, kind, tmdb_id, season=None, episode=None):
+        self.watched_calls.append(("watched", kind, tmdb_id, season, episode))
+
+    def mark_unwatched(self, kind, tmdb_id, season=None, episode=None):
+        self.watched_calls.append(("unwatched", kind, tmdb_id, season, episode))
+
+    def show(self, tmdb_id):
+        return {"seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 1, "watched": False}]}
+
+    def season(self, tmdb_id, n):
+        return {"season_number": n, "episodes": [
+            {"tmdb_id": 101, "season_number": n, "episode_number": 1, "name": "Pilot", "watched": False}]}
+
+
+def _show_result():
+    return TorrentResult(title="Game of Thrones", uri="magnet:g", media_type="show",
+                         extra={"tmdb_id": 1399})
+
+
+def test_mark_episode_also_marks_daemon(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    from pitare.library import Library
+    client = WatchedClient()
+    page = MediaDetailPage(client=client)
+    page.library = Library(tmp_path / "lib.json")
+    page.show_media(_show_result())
+    _wait_workers(page)
+    page.open_season(1)
+    _wait_workers(page)
+    _, payload = page._stack[-1]
+    ep = payload["episodes"][0]
+    page._mark_episode("tmdb:show:1399", 1, 1, True, ep=ep)
+    _wait_workers(page)
+    assert ("watched", "episode", 1399, 1, 1) in client.watched_calls
+    assert ep.get("watched") is True
+    page.close()
+    page.deleteLater()
+
+
+def test_watched_button_toggles_daemon_for_movie(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = WatchedClient()
+    page = MediaDetailPage(client=client)
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    page.watched_btn.click()  # -> vu
+    _wait_workers(page)
+    assert ("watched", "movie", 550, None, None) in client.watched_calls
+    media = page._stack[0][1]
+    assert media.extra.get("watched") is True
+    assert page.watched_btn.isChecked()
+    page.watched_btn.click()  # -> non vu
+    _wait_workers(page)
+    assert ("unwatched", "movie", 550, None, None) in client.watched_calls
+    assert media.extra.get("watched") is False
+    page.close()
+    page.deleteLater()
+
+
+def test_season_mark_marks_daemon(app, tmp_path, monkeypatch):
+    """Marquage d'une saison vu/non vu : appel daemon /api/watched/season + flag local."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = WatchedClient()
+    page = MediaDetailPage(client=client)
+    page.show_media(_show_result())
+    _wait_workers(page)
+    assert page._view == "seasons"
+    season = {"season_number": 1, "watched": False}
+    page._daemon_mark("season", 1399, 1, None, True, season)
+    _wait_workers(page)
+    assert ("watched", "season", 1399, 1, None) in client.watched_calls
+    assert season["watched"] is True
+    page._daemon_mark("season", 1399, 1, None, False, season)
+    _wait_workers(page)
+    assert ("unwatched", "season", 1399, 1, None) in client.watched_calls
+    assert season["watched"] is False
+    page.close()
+    page.deleteLater()

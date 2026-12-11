@@ -135,6 +135,11 @@ class MediaDetailPage(QWidget):
         self.trailer_btn.setVisible(False)
         self.trailer_btn.setToolTip(tr("detail.trailer.tip"))
         self.trailer_btn.clicked.connect(self._open_trailer)
+        self.watched_btn = QPushButton(ui_icons.icon("check", 16, _tokens(self._theme)["text"]), "")
+        self.watched_btn.setObjectName("secondary")
+        self.watched_btn.setCheckable(True)
+        self.watched_btn.setToolTip(tr("episode.ctx.mark_watched"))
+        self.watched_btn.toggled.connect(self._toggle_daemon_watched)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
 
@@ -152,7 +157,7 @@ class MediaDetailPage(QWidget):
         from .hero_banner import HeroBanner
         self.hero = HeroBanner()
         self.content_layout.addWidget(self.hero)
-        for _btn in (self.back_btn, self.fav_btn, self.track_btn, self.trailer_btn):
+        for _btn in (self.back_btn, self.fav_btn, self.track_btn, self.trailer_btn, self.watched_btn):
             self.hero.actions_row.addWidget(_btn)
         self.hero.breadcrumb.setText("")
         self.breadcrumb = self.hero.breadcrumb  # alias utilisé par _render
@@ -304,6 +309,7 @@ class MediaDetailPage(QWidget):
         self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
         self._set_view("media")
         self._update_library_buttons(result)
+        self._update_watched_button()
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
@@ -576,6 +582,7 @@ class MediaDetailPage(QWidget):
                 extra[k] = detail.get(k)
         media.extra = extra
         self._populate_header(extra)
+        self._update_watched_button()  # reflète extra.watched renvoyé par le daemon
 
     def _open_trailer(self) -> None:
         """Ouvre la bande-annonce YouTube dans le navigateur."""
@@ -703,6 +710,49 @@ class MediaDetailPage(QWidget):
             if name == "media" and isinstance(payload, TorrentResult):
                 return int(payload.extra.get("tmdb_id") or 0)
         return 0
+
+    def _media_result(self):
+        for name, payload in self._stack:
+            if name == "media" and isinstance(payload, TorrentResult):
+                return payload
+        return None
+
+    def _update_watched_button(self) -> None:
+        """Bouton « vu » du hero : reflète extra.watched (état daemon), actif si tmdb_id."""
+        media = self._media_result()
+        extra = media.extra if isinstance(media, TorrentResult) and isinstance(media.extra, dict) else {}
+        self.watched_btn.setEnabled(bool(int(extra.get("tmdb_id") or 0)))
+        self.watched_btn.blockSignals(True)
+        self.watched_btn.setChecked(bool(extra.get("watched")))
+        self.watched_btn.blockSignals(False)
+
+    def _toggle_daemon_watched(self, on: bool) -> None:
+        """Marque le média courant vu/non vu côté daemon (POST/DELETE /api/watched/{kind})."""
+        media = self._media_result()
+        if not isinstance(media, TorrentResult):
+            return
+        extra = media.extra if isinstance(media.extra, dict) else {}
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        if not tmdb_id:
+            return
+        kind = "show" if media.media_type in SHOW_TYPES else "movie"
+        fn = (lambda: self.client.mark_watched(kind, tmdb_id)) if on else (lambda: self.client.mark_unwatched(kind, tmdb_id))
+        self._start_detail_fetch(fn)  # appel court, en thread
+        extra["watched"] = bool(on)
+        media.extra = extra
+        self._update_watched_button()
+
+    def _daemon_mark(self, kind: str, tmdb_id: int, season: int | None, episode: int | None,
+                     watched: bool, holder: dict | None = None) -> None:
+        """Marque vu/non vu côté daemon (saison, épisode) + état local immédiat."""
+        if watched:
+            fn = lambda: self.client.mark_watched(kind, tmdb_id, season=season, episode=episode)
+        else:
+            fn = lambda: self.client.mark_unwatched(kind, tmdb_id, season=season, episode=episode)
+        self._start_detail_fetch(fn)
+        if isinstance(holder, dict):
+            holder["watched"] = bool(watched)
+        self._render()
 
     def _set_view(self, view: str) -> None:
         self._view = view
@@ -850,10 +900,15 @@ class MediaDetailPage(QWidget):
                 item.setSizeHint(QSize(0, 64))
                 item.setData(Qt.ItemDataRole.UserRole, season)
                 self.list_area.addItem(item)
+                meta = tr("detail.episode_count").format(count=season.get("episode_count", "?"))
+                if season.get("watched"):
+                    meta += " · " + tr("episode.badge.watched")
+                elif season.get("watched_episodes"):
+                    meta += f" · {season['watched_episodes']}/{season.get('episode_count', '?')}"
                 self.list_area.setItemWidget(item, RowWidget(
                     title=tr("detail.default_season").format(n=season.get("season_number")),
                     subtitle=str(season.get("name") or ""),
-                    meta=tr("detail.episode_count").format(count=season.get("episode_count", "?")),
+                    meta=meta,
                     icon=placeholder_pixmap(f"S{season.get('season_number')}", QSize(44, 44)),
                 ))
         elif name == "episodes":
@@ -872,7 +927,8 @@ class MediaDetailPage(QWidget):
                 self.list_area.addItem(item)
                 ep_number = int(ep.get("episode_number") or 0)
                 meta = str(ep.get("air_date") or "")
-                if wkey and lib.is_episode_watched(wkey, season_number, ep_number):
+                watched = bool(ep.get("watched")) or (wkey and lib is not None and lib.is_episode_watched(wkey, season_number, ep_number))
+                if watched:
                     meta = (meta + " · " if meta else "") + tr("episode.badge.watched")
                 self.list_area.setItemWidget(item, RowWidget(
                     title=tr("detail.episode_label").format(n=ep_number, name=ep.get("name") or ""),
@@ -1003,7 +1059,28 @@ class MediaDetailPage(QWidget):
         self.streams_table.sortByColumn(6, Qt.SortOrder.AscendingOrder)
 
     def _on_list_context_menu(self, pos) -> None:
-        """Menu contextuel de la liste : sur un épisode -> Lire / marquer vu ou non vu."""
+        """Menu contextuel de la liste : saison -> marquer la saison vu/non vu (daemon) ;
+        épisode -> Lire / marquer vu ou non vu (bibliothèque locale + daemon)."""
+        if self._view == "seasons":
+            item = self.list_area.itemAt(pos)
+            if item is None:
+                return
+            season = item.data(Qt.ItemDataRole.UserRole)
+            if not isinstance(season, dict):
+                return
+            tmdb_id = self._tmdb_id()
+            if not tmdb_id:
+                return
+            sn = int(season.get("season_number") or 0)
+            menu = QMenu(self)
+            if season.get("watched"):
+                menu.addAction(tr("episode.ctx.mark_unwatched"),
+                               lambda: self._daemon_mark("season", tmdb_id, sn, None, False, season))
+            else:
+                menu.addAction(tr("episode.ctx.mark_watched"),
+                               lambda: self._daemon_mark("season", tmdb_id, sn, None, True, season))
+            menu.exec(self.list_area.viewport().mapToGlobal(pos))
+            return
         if self._view != "episodes":
             return
         item = self.list_area.itemAt(pos)
@@ -1024,17 +1101,24 @@ class MediaDetailPage(QWidget):
             wkey = work_key_of(media)
             if lib.is_episode_watched(wkey, season_number, ep_number):
                 menu.addAction(tr("episode.ctx.mark_unwatched"),
-                               lambda: self._mark_episode(wkey, season_number, ep_number, False))
+                               lambda: self._mark_episode(wkey, season_number, ep_number, False, ep=ep))
             else:
                 menu.addAction(tr("episode.ctx.mark_watched"),
-                               lambda: self._mark_episode(wkey, season_number, ep_number, True))
+                               lambda: self._mark_episode(wkey, season_number, ep_number, True, ep=ep))
         menu.exec(self.list_area.viewport().mapToGlobal(pos))
 
-    def _mark_episode(self, work_key: str, season: int, episode: int, watched: bool) -> None:
+    def _mark_episode(self, work_key: str, season: int, episode: int, watched: bool, ep: dict | None = None) -> None:
         if watched:
             self.library.mark_episode_watched(work_key, season, episode)
         else:
             self.library.mark_episode_unwatched(work_key, season, episode)
+        if isinstance(ep, dict):
+            ep["watched"] = bool(watched)
+        tmdb_id = self._tmdb_id()
+        if tmdb_id:
+            # état « vu » aussi côté daemon (situr brut: /api/watched/episode)
+            self._daemon_mark("episode", tmdb_id, season, episode, watched, ep)
+            return  # _daemon_mark appelle déjà _render()
         self._render()  # réaffiche les badges « vu »
 
     def _on_item_clicked(self, item: QListWidgetItem) -> None:
