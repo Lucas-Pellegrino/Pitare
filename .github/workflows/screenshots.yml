@@ -30,16 +30,6 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-dejavu-core
       - run: pip install PySide6 requests && pip install -e . --no-deps
       - run: QT_QPA_PLATFORM=offscreen python3 scripts/capture_screenshots.py
-      # Fallback si create-pull-request échoue (réglage repo « Actions may create
-      # PRs » désactivé) : on pousse la branche directement, la PR se fera à la main.
-      - name: Commit + push branche (fallback)
-        if: failure()
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots/
-          git commit -m "docs: captures d'écran auto-régénérées" || echo "rien à committer"
-          git push origin HEAD:chore/screenshots-auto
       - uses: peter-evans/create-pull-request@v6
         if: success()
         with:
@@ -48,3 +38,19 @@ jobs:
           title: "docs: captures d'écran auto-régénérées"
           body: "Régénération automatique des captures après modif de l'interface."
           delete-branch: true
+      # Fallback si create-pull-request échoue (réglage repo « Actions may create
+      # PRs » désactivé) : on pousse la branche directement, la PR se fera à la main.
+      # NB : ce step DOIT rester APRES create-pull-request, sinon `if: failure()`
+      # est évalué avant l'échec et ne se déclenche jamais.
+      - name: Commit + push branche (fallback)
+        if: failure()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/
+          if git diff --cached --quiet; then
+            echo "Aucun changement de captures à committer."
+          else
+            git commit -m "docs: captures d'écran auto-régénérées"
+            git push --force-with-lease origin HEAD:chore/screenshots-auto
+          fi
