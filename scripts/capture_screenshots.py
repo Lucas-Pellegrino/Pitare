@@ -182,6 +182,17 @@ def main() -> int:
     pump(app)
     window.grab().save(str(OUT / "01-main-window.png"))
 
+    # 22: sidebar en rail replié (R12) + badges (R13)
+    window.sidebar.set_collapsed(True)
+    window.sidebar.set_badge(4, "2")
+    window.sidebar.set_badge(5, "1")
+    pump(app, 40)
+    window.grab().save(str(OUT / "22-sidebar-rail.png"))
+    window.sidebar.set_badge(4, None)
+    window.sidebar.set_badge(5, None)
+    window.sidebar.set_collapsed(False)
+    pump(app)
+
     # 20: command palette ouverte avec résultats live
     from pitare.ui.command_palette import CommandPalette
     pal = CommandPalette(window)

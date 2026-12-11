@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
         self._daemon_timer = QTimer(self)
         self._daemon_timer.setInterval(10000)
         self._daemon_timer.timeout.connect(self._refresh_daemon_label)
+        self._daemon_timer.timeout.connect(self._refresh_badges)
         self._daemon_timer.start()
 
         self.setWindowTitle(tr("app.title"))
@@ -142,7 +143,11 @@ class MainWindow(QMainWindow):
         body = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(body, 1)
 
-        self.sidebar = NavSidebar(tr, settings.theme)
+        self.sidebar = NavSidebar(
+            tr, settings.theme,
+            collapsed=settings.sidebar_collapsed,
+            on_toggle=self._on_sidebar_toggled,
+        )
         body.addWidget(self.sidebar)
 
         self.stack = QStackedWidget()
@@ -487,6 +492,23 @@ class MainWindow(QMainWindow):
             self.downloads.stop()
         if row == 5:
             self.library_view.refresh()
+
+    def _on_sidebar_toggled(self, collapsed: bool) -> None:
+        """Persiste le choix rail/étendu de la sidebar."""
+        self.settings.sidebar_collapsed = collapsed
+        from ..config import save_settings
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+
+    def _refresh_badges(self) -> None:
+        """Badges sidebar : téléchargements actifs (dernier health en cache) + lectures en cours."""
+        h = getattr(self, "_health", None) or {}
+        n_dl = int(h.get("torrents_active") or 0) if isinstance(h, dict) else 0
+        self.sidebar.set_badge(4, str(n_dl) if n_dl else None)  # Téléchargements
+        n_ongoing = len(self.library.resumable_entries())
+        self.sidebar.set_badge(5, str(n_ongoing) if n_ongoing else None)  # Bibliothèque
 
     def _refresh_daemon_label(self) -> None:
         """Santé du daemon en arrière-plan (health() = 3 requêtes : ne bloque pas l'UI)."""

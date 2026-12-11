@@ -241,6 +241,7 @@ QListWidget#sidebar::item {{
     font-weight: 600;
 }}
 QListWidget#sidebar::item:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
+QLabel#navBadge {{ background: {t['accent']}; color: #ffffff; border-radius: 9px; font-size: 11px; font-weight: 700; }}
 QListWidget#sidebar::item:selected {{
     background: {t['accent_soft']};
     border-left: 3px solid {t['accent']};

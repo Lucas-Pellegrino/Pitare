@@ -333,3 +333,27 @@ def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
     assert calls, "le fallback multi-query doit etre déclenché"
     assert calls[0]["absolute"] == 15
     assert calls[0]["season"] == 2 and calls[0]["episode"] == 3
+
+
+def test_sidebar_collapses_to_rail_and_persists(app, window):
+    """R12 : le bouton replie la sidebar en rail (64px, labels masqués) et persiste le choix."""
+    assert window.sidebar.width() == 224
+    saved = []
+    window.sidebar._on_toggle = lambda c: saved.append(c)
+    window.sidebar.set_collapsed(True)
+    assert window.sidebar.width() == 64
+    assert window.sidebar.is_collapsed()
+    assert window.sidebar._nav_items[0][0].text() == ""  # label masqué en rail
+    assert saved == [True]
+    window.sidebar.set_collapsed(False)
+    assert window.sidebar.width() == 224
+    assert window.sidebar._nav_items[0][0].text() != ""
+
+
+def test_sidebar_badges(app, window):
+    """R13 : set_badge affiche/enlève un compteur sur l'item."""
+    window.sidebar.set_badge(5, "3")
+    assert window.sidebar._badges.get(5) == "3"
+    assert window.sidebar._badge_labels[5].isVisibleTo(window.sidebar.list.viewport())
+    window.sidebar.set_badge(5, None)
+    assert 5 not in window.sidebar._badges
