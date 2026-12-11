@@ -498,12 +498,18 @@ class ElementumClient:
         items = data if isinstance(data, list) else data.get("streams", data.get("items", []))
         return dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
 
-    def list(self, media_kind: str, list_name: str, genre: int | None = None, page: int = 1) -> list[TorrentResult]:
-        """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}."""
+    def list(self, media_kind: str, list_name: str, genre: int | None = None, year: int | None = None,
+             page: int = 1, limit: int | None = None) -> list[TorrentResult]:
+        """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}.
+        `list_name="by_genre"` filtre côté serveur (genre requis, year optionnel)."""
         kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
         params: dict[str, Any] = {"page": int(page)}
         if genre:
             params["genre"] = int(genre)
+        if year:
+            params["year"] = int(year)
+        if limit:
+            params["limit"] = int(limit)
         data = self._get(f"api/{kind}/lists/{quote(str(list_name), safe='')}", params=params, timeout=60.0)
         page_items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
         if not isinstance(page_items, list):
@@ -517,6 +523,77 @@ class ElementumClient:
     def season(self, tmdb_id: int, season_number: int) -> dict:
         """Saison avec ses episodes : GET /api/shows/{id}/seasons/{s}."""
         return self._get(f"api/shows/{int(tmdb_id)}/seasons/{int(season_number)}", timeout=60.0)
+
+    def movie(self, tmdb_id: int) -> dict:
+        """Fiche film : GET /api/movies/{id} (details + cast/crew/videos/images comme les shows)."""
+        return self._get(f"api/movies/{int(tmdb_id)}", timeout=60.0)
+
+    def person(self, tmdb_id: int) -> dict:
+        """Fiche personne (acteur/réalisateur) : GET /api/people/{id}."""
+        return self._get(f"api/people/{int(tmdb_id)}", timeout=60.0)
+
+    def person_credits(self, tmdb_id: int) -> dict:
+        """Filmographie : GET /api/people/{id}/credits -> {"movies": [MediaItem...], "shows": [...]}."""
+        return self._get(f"api/people/{int(tmdb_id)}/credits", timeout=60.0)
+
+    def genres(self, media_kind: str) -> list[dict]:
+        """Genres TMDB localises (param lang) : /api/movies/genres ou /api/shows/genres."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        data = self._get(f"api/{kind}/genres", timeout=30.0)
+        return [g for g in data if isinstance(g, dict)] if isinstance(data, list) else []
+
+    def trakt(self, media_kind: str, chart: str, page: int = 1) -> list[TorrentResult]:
+        """Chart Trakt public (sans compte) : /api/trakt/{movies|shows}/lists/{trending|popular|anticipated|watched|played}."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        data = self._get(f"api/trakt/{kind}/lists/{quote(str(chart), safe='')}",
+                         params={"page": int(page)}, timeout=60.0)
+        items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise DaemonError(f"format de reponse inattendu pour trakt/{kind}/lists/{chart}")
+        return [self._media_to_result(i) for i in items if isinstance(i, dict)]
+
+    def library_list(self, media_kind: str, page: int = 1) -> list[TorrentResult]:
+        """Bibliothèque Elementum : /api/library/movies ou /api/library/shows."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        data = self._get(f"api/library/{kind}", params={"page": int(page)}, timeout=60.0)
+        items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise DaemonError(f"format de reponse inattendu pour library/{kind}")
+        return [self._media_to_result(i) for i in items if isinstance(i, dict)]
+
+    def library_add(self, media_kind: str, tmdb_id: int) -> None:
+        """Ajoute un film/serie a la bibliothèque Elementum : POST /api/library/{kind}/{id} (204)."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        self._post(f"api/library/{kind}/{int(tmdb_id)}")
+
+    def library_remove(self, media_kind: str, tmdb_id: int) -> None:
+        """Retire un film/serie de la bibliothèque Elementum : DELETE /api/library/{kind}/{id} (204)."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        self._delete(f"api/library/{kind}/{int(tmdb_id)}")
+
+    def mark_watched(self, kind: str, tmdb_id: int, season: int | None = None, episode: int | None = None) -> None:
+        """POST /api/watched/{movie|show|season|episode} — 'season' exige season, 'episode' exige season+episode."""
+        payload: dict[str, Any] = {"tmdb_id": int(tmdb_id)}
+        if season is not None:
+            payload["season"] = int(season)
+        if episode is not None:
+            payload["episode"] = int(episode)
+        self._post(f"api/watched/{quote(str(kind), safe='')}", payload=payload)
+
+    def mark_unwatched(self, kind: str, tmdb_id: int, season: int | None = None, episode: int | None = None) -> None:
+        """DELETE /api/watched/{kind} avec le meme body que mark_watched."""
+        payload: dict[str, Any] = {"tmdb_id": int(tmdb_id)}
+        if season is not None:
+            payload["season"] = int(season)
+        if episode is not None:
+            payload["episode"] = int(episode)
+        self._request("DELETE", f"api/watched/{quote(str(kind), safe='')}", payload=payload)
+
+    def next_up(self, page: int = 1) -> list[dict]:
+        """GET /api/tracker/shows/progress — 'next up' par série. DaemonError(409) sans tracker."""
+        data = self._get("api/tracker/shows/progress", params={"page": int(page)}, timeout=60.0)
+        items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+        return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
     def streams(
         self,

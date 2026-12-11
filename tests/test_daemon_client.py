@@ -914,3 +914,82 @@ def test_lang_does_not_override_explicit_param():
     c.set_lang("fr")
     c._get("api/search", params={"query": "x", "type": "movie", "lang": "de"})
     assert seen["lang"] == "de"
+
+
+def test_movie_detail_path():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/movies/603")
+        return make_response({"tmdb_id": 603, "runtime": 136})
+    assert client_with(handler).movie(603)["runtime"] == 136
+
+
+def test_person_and_credits_paths():
+    urls = []
+    def handler(method, url, params=None, payload=None):
+        urls.append(url)
+        return make_response({"movies": [], "shows": []})
+    c = client_with(handler)
+    c.person(6384)
+    c.person_credits(6384)
+    assert urls[0].endswith("/api/people/6384")
+    assert urls[1].endswith("/api/people/6384/credits")
+
+
+def test_genres_kind_mapping():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/shows/genres")
+        return make_response([{"id": 18, "name": "Drame"}])
+    assert client_with(handler).genres("shows") == [{"id": 18, "name": "Drame"}]
+
+
+def test_trakt_chart_maps_media_items():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/trakt/movies/lists/trending")
+        assert params["page"] == 2
+        return make_response({"items": [{"type": "movie", "tmdb_id": 603, "title": "Matrix", "year": 1999,
+                                         "overview": "", "poster": None, "backdrop": None, "rating": 8.2, "genres": []}]})
+    out = client_with(handler).trakt("movies", "trending", page=2)
+    assert out[0].title == "Matrix" and out[0].extra["tmdb_id"] == 603 and out[0].media_type == "movie"
+
+
+def test_library_list_add_remove():
+    calls = []
+    def handler(method, url, params=None, payload=None):
+        calls.append((method, url, payload))
+        return make_response({"items": []}, status=204 if method in ("POST", "DELETE") else 200)
+    c = client_with(handler)
+    c.library_list("shows")
+    c.library_add("movies", 603)
+    c.library_remove("movies", 603)
+    assert calls[0][1].endswith("/api/library/shows")
+    assert calls[1][0] == "POST" and calls[1][1].endswith("/api/library/movies/603")
+    assert calls[2][0] == "DELETE" and calls[2][1].endswith("/api/library/movies/603")
+
+
+def test_mark_watched_unwatched_payload():
+    calls = []
+    def handler(method, url, params=None, payload=None):
+        calls.append((method, url, payload))
+        return make_response({}, status=204)
+    c = client_with(handler)
+    c.mark_watched("episode", 1396, season=2, episode=5)
+    c.mark_unwatched("movie", 603)
+    assert calls[0][0] == "POST" and calls[0][1].endswith("/api/watched/episode")
+    assert calls[0][2] == {"tmdb_id": 1396, "season": 2, "episode": 5}
+    assert calls[1][0] == "DELETE" and calls[1][1].endswith("/api/watched/movie") and calls[1][2] == {"tmdb_id": 603}
+
+
+def test_next_up_path():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/tracker/shows/progress")
+        return make_response({"items": [{"show": {"tmdb_id": 1399}, "season": 3, "episode": 1}]})
+    out = client_with(handler).next_up()
+    assert out[0]["season"] == 3
+
+
+def test_list_supports_year_and_limit():
+    def handler(method, url, params=None, payload=None):
+        assert url.endswith("/api/movies/lists/by_genre")
+        assert params["genre"] == 28 and params["year"] == 2013 and params["limit"] == 100 and params["page"] == 3
+        return make_response({"items": []})
+    client_with(handler).list("movies", "by_genre", genre=28, year=2013, page=3, limit=100)
