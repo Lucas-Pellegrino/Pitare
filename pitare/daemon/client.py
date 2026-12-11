@@ -115,14 +115,39 @@ def _title_score(title: str, torrent_name: str) -> float:
     return sum(1 for t in toks if t in name) / len(toks)
 
 
+_SXXEYY_ALL_RE = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})")
+# numéro d'épisode "nu" : précédé d'un tiret ou de "E" isolé ("- 27", " E27") —
+# exclut les années (19xx/20xx > 999), les résolutions ("1080p" collé), les
+# tailles ("1.3 Go" : le chiffre est suivi d'un point, pas de \b exploitable ici)
+_EP_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(?:-\s*(\d{1,3})(?![0-9.])|\s[Ee]\s*(\d{1,3})\b)")
+
+
+def _episode_conflict(name: str, season: int, episode: int, absolute: int | None) -> bool:
+    """True si le titre du torrent désigne CLAIREMENT un autre épisode que
+    (season, episode) : un SxxEyy présent mais différent, ou un numéro isolé
+    ("- 27", " E27") qui n'est ni l'épisode ni le numéro absolu demandé.
+    Les packs de saison sans marqueur ("Saison 2 Complete") ne sont pas des conflits."""
+    name = name or ""
+    pairs = _SXXEYY_ALL_RE.findall(name)
+    if pairs and all((int(s), int(e)) != (season, episode) for s, e in pairs):
+        return True
+    cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+    if cands and all(c != episode and c != absolute for c in cands):
+        return True
+    return False
+
+
 def _sort_episode_streams(results: list, season: int, episode: int, title: str = "",
                           absolute: int | None = None) -> list:
-    """Tri de pertinence pour un episode : les torrents SxxEyy (l'episode demande)
-    d'abord, puis le numéro absolu si fourni (anime : "Titre - 27", "Titre E27"),
-    puis pertinence par rapport au titre de la serie, puis seeders.
+    """Filtre + tri de pertinence pour un episode : on écarte les torrents qui
+    désignent un autre épisode (SxxEyy différent, numéro isolé différent), puis
+    on trie : SxxEyy de l'épisode demandé d'abord, puis le numéro absolu si fourni
+    (anime : "Titre - 27", "Titre E27"), puis pertinence par rapport au titre de la
+    serie, puis seeders.
 
     Sans cela, les providers renvoient les memes packs de saison ou des contenus
-    sans rapport en tete pour chaque episode.
+    sans rapport en tete pour chaque episode. Si le filtre éliminait tout, on
+    garde la liste d'origine (mieux vaut du bruit que rien).
     """
     pat = re.compile(rf"S{season:02d}E{episode:02d}", re.IGNORECASE)
     # numéro absolu : token isolé ("- 27", " E27", " 27") — le lookbehind exclut
@@ -135,6 +160,9 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
             return True
         return bool(abs_pat and abs_pat.search(name))
 
+    filtered = [r for r in results if not _episode_conflict(r.title, season, episode, absolute)]
+    if filtered:
+        results = filtered
     return sorted(
         results,
         key=lambda r: (

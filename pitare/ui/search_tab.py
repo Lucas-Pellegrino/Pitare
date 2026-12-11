@@ -41,6 +41,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams
 from ..i18n import tr
 from ..media import format_size
+from .carousel import CarouselList
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
@@ -171,7 +172,7 @@ class SearchTab(QWidget):
         layout.addWidget(self.skeletons)
 
         def _make_grid():
-            grid = QListWidget()
+            grid = CarouselList()
             grid.setObjectName("cardGrid")
             grid.setViewMode(QListWidget.ViewMode.IconMode)
             grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
@@ -573,7 +574,7 @@ class SearchTab(QWidget):
         self.sec_trends.header.grid_toggled.connect(lambda g: self._on_grid_toggled("home_trends", g))
         v.addWidget(self.sec_trends)
         self.trend_title = self.sec_trends.header.title_label  # compat (titre seul, pas de compteur)
-        self.trend_grid = QListWidget()
+        self.trend_grid = CarouselList()
         self.trend_grid.setObjectName("cardGrid")
         self.trend_grid.setViewMode(QListWidget.ViewMode.IconMode)
         self.trend_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)

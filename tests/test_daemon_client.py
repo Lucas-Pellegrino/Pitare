@@ -760,3 +760,46 @@ def test_streams_progressive_multi_all_fail_raises():
     c = client_with(handler)
     with pytest.raises(DaemonError):
         c.streams_progressive_multi("X", 1, 1)
+
+
+def test_sort_episode_streams_filters_other_episodes():
+    """Les torrents d'un AUTRE épisode (SxxEyy différent, numéro isolé différent)
+    sont écartés ; les packs sans marqueur d'épisode restent."""
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    rs = [
+        TorrentResult(title="Serie demo S01E02 1080p", uri="u1", seeders=100),
+        TorrentResult(title="Serie demo - The Final Season - 27 VOSTFR", uri="u2", seeders=67),
+        TorrentResult(title="Serie demo S03E01 1080p", uri="u3", seeders=50),
+        TorrentResult(title="Serie demo Saison 1 complete 1080p", uri="u4", seeders=30),
+        TorrentResult(title="Serie demo 2026 1080p BluRay", uri="u5", seeders=10),  # année : pas un épisode
+    ]
+    out = _sort_episode_streams(rs, 1, 2, "Serie demo")
+    uris = [r.uri for r in out]
+    assert "u1" in uris and "u4" in uris and "u5" in uris
+    assert "u2" not in uris and "u3" not in uris
+    assert out[0].uri == "u1"  # l'épisode exact en premier
+
+
+def test_sort_episode_streams_filter_fallback_keeps_all():
+    """Si tout est en conflit d'épisode, on garde la liste (mieux que rien)."""
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    rs = [
+        TorrentResult(title="Serie demo S03E01 1080p", uri="u1", seeders=5),
+        TorrentResult(title="Serie demo S04E02 1080p", uri="u2", seeders=3),
+    ]
+    out = _sort_episode_streams(rs, 1, 2, "Serie demo")
+    assert len(out) == 2
+
+
+def test_episode_conflict_absolute_number():
+    """Le numéro absolu demandé n'est pas un conflit ('- 27' pour épisode 27)."""
+    from pitare.daemon.client import _episode_conflict
+
+    assert not _episode_conflict("Naruto - 27 1080p", 2, 3, absolute=27)
+    assert _episode_conflict("Naruto - 28 1080p", 2, 3, absolute=27)
+    assert _episode_conflict("Naruto S02E27 1080p", 2, 3, absolute=None)
+    assert not _episode_conflict("Naruto S02E03 1080p", 2, 3, absolute=27)
+    assert not _episode_conflict("Naruto Saison 2 Complete", 2, 3, absolute=27)
+    assert not _episode_conflict("Naruto 2026 1080p WEB-DL", 2, 3, absolute=27)

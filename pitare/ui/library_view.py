@@ -31,6 +31,7 @@ from ..daemon.client import TorrentResult
 from ..i18n import tr
 from ..library import Library
 from . import icons as ui_icons
+from .carousel import CarouselList
 from .empty_state import ICON_COLOR
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
@@ -157,7 +158,7 @@ class LibraryView(QWidget):
     # --- structure -------------------------------------------------------------
 
     def _make_grid(self) -> QListWidget:
-        grid = QListWidget()
+        grid = CarouselList()
         grid.setObjectName("cardGrid")
         grid.setViewMode(QListWidget.ViewMode.IconMode)
         grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)

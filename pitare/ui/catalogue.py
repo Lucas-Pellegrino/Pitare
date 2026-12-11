@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
+from .carousel import CarouselList
+from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 # Listes TMDB par onglet : "movies" (Films) et "shows" (Séries / TV) — le daemon
@@ -142,8 +144,8 @@ class CatalogueWidget(QWidget):
         layout.addLayout(bar)
         # le compteur vit dans la ligne des filtres (A12) : jamais rogné par la 1re ligne
 
-        # filtres sur une seconde ligne : la barre ne tient pas en 1360px sinon
-        bar = QHBoxLayout()
+        # filtres sur une seconde ligne : FlowLayout pour wrapper si la fenetre est etroite
+        bar = FlowLayout()
         bar.setSpacing(8)
         self.quality_filter = QComboBox()
         self.quality_filter.addItems([tr("filter.quality.all"), "720p", "1080p", "2160p", "4K"])
@@ -197,9 +199,11 @@ class CatalogueWidget(QWidget):
         llayout = QVBoxLayout(left)
         llayout.setContentsMargins(0, 0, 0, 0)
         llayout.setSpacing(8)
-        self.grid = QListWidget()
+        self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.grid.setFlow(QListWidget.Flow.TopToBottom)  # vraie grille qui wrappe
+        self.grid.setWrapping(True)
         self.grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
         self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # la grille s'ajuste en largeur
         self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)

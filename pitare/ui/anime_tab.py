@@ -36,6 +36,8 @@ from ..anime import (
 from ..config import default_config_dir
 from ..daemon.client import ElementumClient
 from ..i18n import tr
+from .carousel import CarouselList
+from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 log = logging.getLogger(__name__)
@@ -150,7 +152,7 @@ class AnimeTab(QWidget):
         layout.addLayout(bar)
 
         # --- ligne de filtres (tous les filtres de Page.media, cote AniList) ---
-        fbar = QHBoxLayout()
+        fbar = FlowLayout()
         fbar.setSpacing(8)
 
         def _combo(values, label_key):
@@ -203,7 +205,7 @@ class AnimeTab(QWidget):
 
         # --- panneau avance (repliable) ---
         self.advanced_panel = QWidget()
-        abar = QHBoxLayout(self.advanced_panel)
+        abar = FlowLayout(self.advanced_panel)
         abar.setContentsMargins(0, 0, 0, 0)
         abar.setSpacing(8)
         abar.addWidget(QLabel(tr("anime.filter.source")))
@@ -243,9 +245,11 @@ class AnimeTab(QWidget):
         self.advanced_panel.setVisible(False)
         layout.addWidget(self.advanced_panel)
 
-        self.grid = QListWidget()
+        self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.grid.setFlow(QListWidget.Flow.TopToBottom)  # vraie grille qui wrappe
+        self.grid.setWrapping(True)
         self.grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
         self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # la grille s'ajuste en largeur
         self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)

@@ -604,6 +604,10 @@ class MediaDetailPage(QWidget):
                 parts.append(payload.title)
             elif name == "episodes" and isinstance(payload, dict):
                 parts.append(str(payload.get("name") or tr("detail.default_season").format(n=payload.get("season_number"))))
+            elif name == "streams" and self.current_episode is not None:
+                # on précise l'épisode ouvert (la vue streams est toujours liée à un épisode ou un film)
+                s, e = self.current_episode
+                parts.append(f"S{s:02d}E{e:02d}")
             elif name in ("seasons", "streams"):
                 parts.append(names.get(name, name))
         return " \u203A ".join(p for p in parts if p)

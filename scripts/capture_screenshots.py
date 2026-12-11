@@ -271,6 +271,21 @@ def main() -> int:
         wait_worker(window.detail_page._worker, 8000)
         pump(app, 60)
         window.grab().save(str(OUT / "07d-detail-episodes.png"))
+
+    # 07f: episode ouvert -> streams (le junk d'autres episodes est filtre) + breadcrumb SxxEyy
+    _streams_backup = list(STREAMS)
+    globals()["STREAMS"] = [
+        {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Serie demo S01E01 1080p WEB-DL", "provider": "StubA", "size_bytes": 1_000_000_000, "seeds": 120, "resolution": "1080p", "info_hash": "a" * 40},
+        {"uri": "magnet:?xt=urn:btih:" + "b" * 40, "name": "Serie demo - The Final Season - 27 VOSTFR [WEB 1080p]", "provider": "StubB", "size_bytes": 1_300_000_000, "seeds": 67, "resolution": "1080p", "info_hash": "b" * 40},
+        {"uri": "magnet:?xt=urn:btih:" + "c" * 40, "name": "Serie demo S03E01 1080p", "provider": "StubC", "size_bytes": 900_000_000, "seeds": 50, "resolution": "1080p", "info_hash": "c" * 40},
+        {"uri": "magnet:?xt=urn:btih:" + "d" * 40, "name": "Serie demo Saison 1 complete 1080p", "provider": "StubD", "size_bytes": 8_000_000_000, "seeds": 30, "resolution": "1080p", "info_hash": "d" * 40},
+    ]
+    if window.detail_page.list_area.count():
+        window.detail_page._on_item_clicked(window.detail_page.list_area.item(0))  # episode 1
+        wait_worker(window.detail_page._worker, 8000)
+        pump(app, 60)
+        window.grab().save(str(OUT / "07f-detail-episode-streams.png"))
+    globals()["STREAMS"] = _streams_backup
     window._on_detail_back()
     pump(app)
 

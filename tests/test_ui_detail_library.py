@@ -234,3 +234,26 @@ def test_hero_lib_badge(app, tmp_path):
     assert "42%" in txt  # en cours
     page.close()
     page.deleteLater()
+
+
+def test_breadcrumb_shows_current_episode(app, tmp_path):
+    """En vue streams d'une série, le breadcrumb indique l'épisode ouvert (SxxEyy)."""
+    page = MediaDetailPage(client=StubClient())
+    page.library = Library(tmp_path / "lib.json")
+    show = TorrentResult(title="Serie demo", uri="magnet:s", media_type="show",
+                         extra={"tmdb_id": 1})
+    page._stack = [
+        ("media", show),
+        ("seasons", {"seasons": [{"season_number": 2, "episode_count": 12}]}),
+        ("episodes", {"season_number": 2, "name": "Season 2", "episodes": []}),
+        ("streams", []),
+    ]
+    page.current_episode = (2, 5)
+    page._set_view("streams")
+    assert "S02E05" in page.breadcrumb.text()
+    # sans épisode courant (film) : pas de SxxEyy
+    page.current_episode = None
+    page._set_view("streams")
+    assert "S02E05" not in page.breadcrumb.text()
+    page.close()
+    page.deleteLater()

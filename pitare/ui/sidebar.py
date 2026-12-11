@@ -7,13 +7,14 @@ R13 : badges compteurs à droite des items (bibliothèque en cours, télécharge
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -154,6 +155,12 @@ class NavSidebar(QWidget):
         self._collapsed = collapsed
         w = RAIL_W if collapsed else EXPANDED_W
         self.setFixedWidth(w)
+        # la sidebar vit dans un QSplitter : setFixedWidth ne réajuste pas la
+        # section courante du splitter (la place reste vide jusqu'au prochain
+        # resize de la fenêtre) -> on force la répartition immédiatement.
+        sp = self.parentWidget()
+        if isinstance(sp, QSplitter):
+            QTimer.singleShot(0, lambda: sp.setSizes([w, max(200, sp.width() - w - sp.handleWidth())]))
         self.name_label.setVisible(not collapsed)
         self.nav_label.setVisible(not collapsed)
         self.collapse_btn.setToolTip(self.tr("sidebar.expand") if collapsed else self.tr("sidebar.collapse"))

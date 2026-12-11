@@ -62,7 +62,7 @@ class HeroBanner(QWidget):
         self.overview_label = QLabel("")
         self.overview_label.setObjectName("heroOverview")
         self.overview_label.setWordWrap(True)
-        self.overview_label.setMaximumHeight(40)  # 2 lignes max
+        self.overview_label.setMaximumHeight(2 * self.overview_label.fontMetrics().lineSpacing() + 6)  # 2 lignes max
         right.addWidget(self.overview_label)
         self.cast_label = QLabel("")
         self.cast_label.setObjectName("heroCast")
@@ -83,6 +83,11 @@ class HeroBanner(QWidget):
             self.poster.setPixmap(pix)
 
     def paintEvent(self, event) -> None:
+        # la police du QSS n'est appliquée qu'après le premier paint : on
+        # recalcule la hauteur max du synopsis (2 lignes) avec la vraie police
+        h = 2 * self.overview_label.fontMetrics().lineSpacing() + 6
+        if self.overview_label.maximumHeight() != h:
+            self.overview_label.setMaximumHeight(h)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if self._backdrop is not None:
