@@ -178,7 +178,7 @@ class SearchTab(QWidget):
         def _make_section(title_key: str, key: str, allow_grid: bool = False, container=None):
             sec = CollapsibleSection(tr(title_key), allow_grid=allow_grid)
             (container or self.sections_layout).addWidget(sec)
-            sec.header.toggled.connect(lambda expanded, k=key: self._on_section_toggled(k, expanded))
+            sec.collapsed_changed.connect(lambda c, k=key: self._on_section_toggled(k, not c))
             if allow_grid:
                 sec.header.grid_toggled.connect(lambda g, k=key: self._on_grid_toggled(k, g))
             return sec, sec.header.title_label, sec.body_layout
@@ -542,7 +542,7 @@ class SearchTab(QWidget):
 
         self.sec_trends = CollapsibleSection(tr("home.trending"), allow_grid=True)
         self.sec_trends.setVisible(False)
-        self.sec_trends.header.toggled.connect(lambda e: self._on_section_toggled("home_trends", e))
+        self.sec_trends.collapsed_changed.connect(lambda c: self._on_section_toggled("home_trends", not c))
         self.sec_trends.header.grid_toggled.connect(lambda g: self._on_grid_toggled("home_trends", g))
         v.addWidget(self.sec_trends)
         self.trend_title = self.sec_trends.header.title_label  # compat (titre seul, pas de compteur)
@@ -564,7 +564,7 @@ class SearchTab(QWidget):
 
         self.sec_resume = CollapsibleSection(tr("home.resume"))
         self.sec_resume.setVisible(False)
-        self.sec_resume.header.toggled.connect(lambda e: self._on_section_toggled("home_resume", e))
+        self.sec_resume.collapsed_changed.connect(lambda c: self._on_section_toggled("home_resume", not c))
         v.addWidget(self.sec_resume)
         self.resume_title = self.sec_resume.header.title_label  # compat
         self.resume_list = QListWidget()

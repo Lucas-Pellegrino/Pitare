@@ -94,6 +94,8 @@ class SectionHeader(QWidget):
 class CollapsibleSection(QWidget):
     """Une section : header + body. set_collapsed(True) masque le body, garde le header."""
 
+    collapsed_changed = Signal(bool)  # True = repliée (émis par set_collapsed ET set_collapsed_animated)
+
     def __init__(self, title: str = "", allow_grid: bool = False, parent=None) -> None:
         super().__init__(parent)
         v = QVBoxLayout(self)
@@ -126,10 +128,12 @@ class CollapsibleSection(QWidget):
         """Collapse synchrone (tests, rendu initial)."""
         self.body.setVisible(not collapsed)
         self._set_header_expanded_silent(not collapsed)
+        self.collapsed_changed.emit(collapsed)
 
     def set_collapsed_animated(self, collapsed: bool, duration: int = 200) -> None:
         """Collapse animé (200 ms OutCubic) : le header tourne tout de suite, le body se replie."""
         self._set_header_expanded_silent(not collapsed)
+        self.collapsed_changed.emit(collapsed)
         if not self.isVisible() or self.body.sizeHint().height() <= 0:
             self.set_collapsed(collapsed)
             return

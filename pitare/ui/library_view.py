@@ -128,7 +128,7 @@ class LibraryView(QWidget):
         self._grid_mode: dict[str, bool] = {}
         for key in SECTION_KEYS:
             sec = CollapsibleSection(tr(f"library.section.{key}"), allow_grid=True)
-            sec.header.toggled.connect(lambda expanded, k=key: self._on_section_toggled(k, expanded))
+            sec.collapsed_changed.connect(lambda c, k=key: self._on_section_toggled(k, not c))
             sec.header.grid_toggled.connect(lambda g, k=key: self._on_grid_toggled(k, g))
             self.body.addWidget(sec)
             grid = self._make_grid()
