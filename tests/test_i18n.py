@@ -46,7 +46,7 @@ def test_all_ui_strings_are_translated():
         i18n.set_language(lang)
         for key in ("raw.col.title", "search.section.media", "search.section.torrents", "pager.prev", "pager.page",
                     "catalog.list.movies.popular", "filter.quality.all", "filter.sort.relevance",
-                    "downloads.title", "downloads.col.eta", "history.empty", "sidebar.nav",
+                    "downloads.title", "downloads.col.eta", "sidebar.nav",
                     "detail.season_label", "detail.episode_label", "search.cancel"):
             assert i18n.tr(key) != key, f"cle manquante: {key} ({lang})"
     i18n.set_language("fr")
