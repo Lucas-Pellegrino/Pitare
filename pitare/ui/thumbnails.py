@@ -198,7 +198,7 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
         truncated = True
     if truncated:
         text = text.rstrip() + "…"
-    rect = QRect(10, CARD_SIZE.height() - 10 - 2 * line_h, max_w, 2 * line_h)
+    rect = QRect(10, CARD_SIZE.height() - 18 - 2 * line_h, max_w, 2 * line_h)  # marge sous le titre (bord arrondi + barre de progression)
     p.setPen(QColor(0, 0, 0, 130))
     p.drawText(rect.adjusted(0, 1, 0, 1), int(flags), text)
     p.setPen(QColor(255, 255, 255))
