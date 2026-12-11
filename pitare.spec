@@ -1,18 +1,24 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
-from PyInstaller.utils.hooks import collect_data_files
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-# babelfish a besoin de ses tables data (iso-*.txt) a runtime : sans elles,
-# Language.fromietf plante dans l'exe onefile (_MEI.../babelfish/data/... absent)
-babelfish_datas = collect_data_files('babelfish')
+# Sous-titres (subliminal) : importes dans un try/except d'une fonction, PyInstaller
+# ne les detecte pas -> 'subliminal non installe' dans l'exe. babelfish charge ses
+# converters (alpha2, alpha3, opensubtitles...) via entry points -> collect_submodules.
+# Sans les data files, Language.fromietf plante (_MEI.../babelfish/data/... absent).
+sub_datas = (collect_data_files('babelfish') + collect_data_files('subliminal')
+             + collect_data_files('guessit'))
+sub_imports = (collect_submodules('subliminal') + collect_submodules('babelfish')
+               + collect_submodules('guessit') + collect_submodules('rebulk')
+               + ['dogpile.cache', 'stevedore'])
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[('build/bin/elementum.exe', '.')],
-    datas=[('pitare/providers/legal_providers.json', 'pitare/providers'), ('pitare/providers/blocked_providers.json', 'pitare/providers'), ('pitare/daemon/elementum_default_settings.json', 'pitare/daemon')] + babelfish_datas,
-    hiddenimports=[],
+    datas=[('pitare/providers/legal_providers.json', 'pitare/providers'), ('pitare/providers/blocked_providers.json', 'pitare/providers'), ('pitare/daemon/elementum_default_settings.json', 'pitare/daemon')] + sub_datas,
+    hiddenimports=sub_imports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

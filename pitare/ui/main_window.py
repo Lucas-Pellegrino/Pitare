@@ -50,6 +50,14 @@ from .theme import shadow
 from .tokens import tokens
 
 
+def resume_percent(library, uri: str) -> float | None:
+    """Pourcentage de reprise d'une lecture, ou None. Uniquement une lecture en cours
+    (0.02 <= p < 0.98) : à 100% (épisode vu), --start=100% lancerait le player sur la
+    dernière frame -> fermeture immédiate."""
+    p = library.get_progress(uri)
+    return p * 100 if 0.02 <= p < 0.98 else None
+
+
 class _PlayWorker(QThread):
     """Handshake /api/playback (+ sous-titres) dans un thread : le daemon met
     parfois ~30 s a bufferiser, l'UI affiche un loader pendant ce temps."""
@@ -781,7 +789,7 @@ class MainWindow(QMainWindow):
             return
         self.session_id = session.get("id")
         if start_percent is None:
-            start_percent = self.library.get_progress(result.uri) * 100 or None
+            start_percent = resume_percent(self.library, result.uri)
         try:
             self.player.play(stream_url, sub_path, start_percent,
                              subtitle_lang=self.settings.subtitle_language)

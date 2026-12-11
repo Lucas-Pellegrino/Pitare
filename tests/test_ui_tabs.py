@@ -1009,3 +1009,19 @@ def test_all_card_grids_have_dragdrop_disabled(app, tmp_path, monkeypatch):
     cat.stop()
     an.stop()
 
+
+
+def test_resume_percent_ignored_when_watched(tmp_path):
+    """progress=1.0 (épisode vu) -> None (pas de --start=100%, player sur la dernière frame)."""
+    from pitare.library import Library
+    from pitare.ui.main_window import resume_percent
+
+    lib = Library(tmp_path / "lib.json")
+    uri = "magnet:?xt=urn:btih:" + "c" * 40
+    lib.record_play(uri, "Ep", 1.0)
+    assert resume_percent(lib, uri) is None  # 100% ignoré -> lecture depuis le début
+    lib.record_play(uri, "Ep", 0.42)
+    assert resume_percent(lib, uri) == 42.0  # en cours -> reprise
+    lib.record_play(uri, "Ep", 0.0)
+    assert resume_percent(lib, uri) is None  # jamais vu
+
