@@ -104,6 +104,7 @@ class SearchTab(QWidget):
         self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
         self._collapsed: dict[str, bool] = {}  # cle de section -> repliee
         self._grid_mode: dict[str, bool] = {}  # cle de section catalogue -> grille complete (sinon carrousel)
+        self._resume_entry: dict | None = None  # entrée affichée dans le hero « Reprendre »
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self._loading = False
         self.page = 0
@@ -524,6 +525,17 @@ class SearchTab(QWidget):
         v.addWidget(hero)
         v.addWidget(hint)
 
+        # hero « Reprendre la lecture » pleine largeur (visible si une lecture est en cours)
+        from .hero_banner import HeroBanner
+
+        self.resume_hero = HeroBanner(height=260)
+        self.resume_hero.setVisible(False)
+        v.addWidget(self.resume_hero)
+        self.resume_play_btn = QPushButton(tr("library.ctx.resume"))
+        self.resume_play_btn.setObjectName("primary")
+        self.resume_play_btn.clicked.connect(self._on_resume_hero_clicked)
+        self.resume_hero.actions_row.addWidget(self.resume_play_btn)
+
         chips_label = QLabel(tr("home.chips"))
         chips_label.setObjectName("subtitle")
         v.addWidget(chips_label)
@@ -653,6 +665,7 @@ class SearchTab(QWidget):
             return
         # lectures en cours uniquement (0.02 < progress < 0.98) : jamais les terminées à 100 %
         entries = [(e["uri"], e) for e in self.library.resumable_entries()][:4]
+        self._fill_resume_hero(entries[0][1] if entries else None)
         self.sec_resume.setVisible(bool(entries))
         if entries:
             self.sec_resume.set_collapsed(self._collapsed.get("home_resume", False))
@@ -662,6 +675,39 @@ class SearchTab(QWidget):
             item = QListWidgetItem(tr("home.resume_item").format(title=e.get("title") or uri, pct=pct))
             item.setData(Qt.ItemDataRole.UserRole, (uri, e))
             self.resume_list.addItem(item)
+
+    def _fill_resume_hero(self, entry: dict | None) -> None:
+        """Hero 'Reprendre' en haut de la home : la lecture en cours la plus récente."""
+        if entry is None:
+            self.resume_hero.setVisible(False)
+            self._resume_entry = None
+            return
+        self._resume_entry = entry
+        self.resume_hero.setVisible(True)
+        title = entry.get("title") or entry.get("uri", "")
+        pct = int(round(float(entry.get("progress") or 0) * 100))
+        self.resume_hero.title_label.setText(title)
+        self.resume_hero.meta_label.setText(tr("home.resume_item").format(title="", pct=pct).strip(" —"))
+        self.resume_hero.overview_label.setText("")
+        self.resume_hero.set_backdrop(None)
+        url = entry.get("poster") or entry.get("backdrop")
+        if url:
+            self.loader.request(f"resume:{entry.get('uri', '')}", url, title)
+
+    def _on_resume_hero_clicked(self) -> None:
+        entry = getattr(self, "_resume_entry", None)
+        if not entry:
+            return
+        uri = entry.get("uri", "")
+        if uri:
+            self.play_requested.emit(
+                TorrentResult(
+                    title=entry.get("title") or "",
+                    uri=uri,
+                    media_type="movie",
+                    extra={"local": True, "progress": float(entry.get("progress") or 0)},
+                )
+            )
 
     def _on_resume_clicked(self) -> None:
         if not self._claim_open("home_resume"):
@@ -904,6 +950,9 @@ class SearchTab(QWidget):
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
+            return
+        if key.startswith("resume:"):  # backdrop du hero « Reprendre » de la home
+            self.resume_hero.set_backdrop(pix)
             return
         for thumb_map, chip_fn in (
             (self._local_thumb_items, lambda r: tr("search.local.chip")),

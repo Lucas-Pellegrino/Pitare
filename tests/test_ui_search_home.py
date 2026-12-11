@@ -106,3 +106,29 @@ def test_chip_launches_search(app, monkeypatch):
     tab._chip_buttons[0].click()
     assert calls == [tr("home.query.movies2026")]
     tab.close()
+
+
+def test_resume_hero_visible_and_click_plays(app):
+    """Home : le hero « Reprendre » est visible si une lecture est en cours ; clic -> lecture."""
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab._load_resume()
+    assert tab.resume_hero.isVisibleTo(tab)
+    assert "Serie test" in tab.resume_hero.title_label.text()  # la plus récente
+    got = []
+    tab.play_requested.connect(got.append)
+    tab._on_resume_hero_clicked()
+    assert got and got[0].uri == "magnet:?xt=8"
+    tab.close()
+
+
+def test_resume_hero_hidden_when_nothing_resumable(app):
+    class EmptyLib:
+        data = {"history": {}}
+
+        def resumable_entries(self):
+            return []
+
+    tab = SearchTab(FakeClient(), EmptyLib())
+    tab._load_resume()
+    assert not tab.resume_hero.isVisibleTo(tab)
+    tab.close()

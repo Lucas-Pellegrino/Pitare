@@ -17,10 +17,10 @@ POSTER_W, POSTER_H = 120, 180
 
 
 class HeroBanner(QWidget):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, parent=None, height: int = HERO_HEIGHT) -> None:
         super().__init__(parent)
         self._backdrop: QPixmap | None = None
-        self.setFixedHeight(HERO_HEIGHT)
+        self.setFixedHeight(height)
         self.setObjectName("heroBanner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
