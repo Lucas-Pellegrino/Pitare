@@ -3,6 +3,23 @@
 Ces règles ont été écrites après un retour utilisateur sévère. Elles priment sur
 toute habitude par défaut.
 
+## Méthode superpowers — invocation obligatoire
+0. **Invoquer le skill superpowers pertinent AVANT toute action ou réponse**, même à
+   1 % de pertinence (règle de `superpowers:using-superpowers`). Les skills de
+   processus (brainstorming, debugging) priment sur les habitudes par défaut ;
+   ce AGENTS.md prime sur les skills.
+
+   | Situation | Skill à invoquer avant d'agir |
+   |---|---|
+   | Nouvelle fonctionnalité, idée, modification de comportement | `superpowers:brainstorming` |
+   | Spec validée, tâche multi-étapes | `superpowers:writing-plans` |
+   | Implémentation d'une feature ou d'un bugfix | `superpowers:test-driven-development` |
+   | Bug, test qui échoue, comportement inattendu | `superpowers:systematic-debugging` |
+   | 2+ problèmes indépendants à investiguer | `superpowers:dispatching-parallel-agents` |
+   | Tâche terminée, grosse feature, avant merge | `superpowers:requesting-code-review` |
+   | Avant d'affirmer « c'est bon / ça passe » | `superpowers:verification-before-completion` |
+   | Fin de branche de feature | `superpowers:finishing-a-development-branch` |
+
 ## Processus
 1. **Plan avant code, toujours.** Annoncer scope + étapes + critère de vérification
    avant la première édition de fichier. Aucun traitement « à l'arrache ».
