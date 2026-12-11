@@ -520,6 +520,7 @@ class MediaDetailPage(QWidget):
             self.track_btn.setEnabled(False)
             self.fav_btn.setChecked(False)
             self.track_btn.setChecked(False)
+            self.hero.lib_badge.setVisible(False)
             return
         self.fav_btn.setEnabled(True)
         self.track_btn.setEnabled(True)
@@ -529,6 +530,17 @@ class MediaDetailPage(QWidget):
         self.track_btn.setChecked(lib.is_tracking(key))
         self.fav_btn.blockSignals(False)
         self.track_btn.blockSignals(False)
+        # badge « dans ma bibliothèque » dans le hero
+        parts = []
+        if lib.is_favorite_key(key):
+            parts.append(tr("detail.favorite"))
+        if lib.is_tracking(key):
+            parts.append(tr("detail.tracking"))
+        prog = lib.data["works"].get(key, {}).get("last_progress")
+        if prog is not None and 0.02 <= float(prog) < 0.98:
+            parts.append(tr("detail.lib_badge.ongoing").format(pct=int(round(float(prog) * 100))))
+        self.hero.lib_badge.setText(" · ".join(parts))
+        self.hero.lib_badge.setVisible(bool(parts))
 
     def _tmdb_id(self) -> int:
         for name, payload in self._stack:

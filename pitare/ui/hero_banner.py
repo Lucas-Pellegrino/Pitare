@@ -36,9 +36,16 @@ class HeroBanner(QWidget):
 
         right = QVBoxLayout()
         right.setSpacing(6)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(8)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("heroBreadcrumb")
-        right.addWidget(self.breadcrumb)
+        top_row.addWidget(self.breadcrumb)
+        top_row.addStretch(1)
+        self.lib_badge = QLabel("")  # « Dans ma bibliothèque » : favori / suivi / en cours
+        self.lib_badge.setObjectName("heroLibBadge")
+        top_row.addWidget(self.lib_badge)
+        right.addLayout(top_row)
         self.title_label = QLabel("")
         self.title_label.setObjectName("heroTitle")
         self.title_label.setWordWrap(True)

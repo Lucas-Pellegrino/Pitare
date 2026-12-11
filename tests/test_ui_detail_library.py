@@ -219,3 +219,18 @@ def test_streams_quality_chips_filter(app, tmp_path):
     assert page.streams_table.rowCount() == 2  # seeders >= 10 uniquement
     page.close()
     page.deleteLater()
+
+
+def test_hero_lib_badge(app, tmp_path):
+    """Le hero affiche le badge 'dans ma bibliothèque' (favori/suivi/en cours)."""
+    lib = Library(tmp_path / "lib.json")
+    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
+    lib.record_play("magnet:f", "Fight Club", 0.42, extra={"work_key": "tmdb:movie:550"})
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    page.show_media(_movie_result())
+    txt = page.hero.lib_badge.text()
+    assert page.hero.lib_badge.isVisibleTo(page)
+    assert "42%" in txt  # en cours
+    page.close()
+    page.deleteLater()
