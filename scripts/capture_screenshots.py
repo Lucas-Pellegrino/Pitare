@@ -205,6 +205,13 @@ def main() -> int:
     pump(app)
     window.grab().save(str(OUT / "02-search-results.png"))
 
+
+    # 21: skeletons shimmer pendant le chargement (simulé, avant toute recherche)
+    window.search_tab._set_loading(True, "Recherche…")
+    pump(app, 30)
+    window.grab().save(str(OUT / "21-search-loading.png"))
+    window.search_tab._set_loading(False)
+
     # 03: fiche ouverte plein ecran (film -> streams)
     if window.search_tab.grid.count():
         window.search_tab.grid.setCurrentRow(0)

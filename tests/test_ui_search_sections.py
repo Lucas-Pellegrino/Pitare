@@ -222,3 +222,21 @@ def test_collapse_animated(app):
     QTest.qWait(320)
     assert sec.body.isVisibleTo(sec)
     sec.close()
+
+
+def test_skeletons_shown_during_loading(app):
+    """Pendant une recherche sans résultats encore arrivés, les skeletons shimmer s'affichent."""
+    tab = make_tab()
+    tab.results = []
+    tab.tmdb_results = []
+    tab.anime_results = []
+    tab._local_results = []
+    tab._loading = False
+    tab._render()
+    assert not tab.skeletons.isVisibleTo(tab)
+    tab._set_loading(True, "Recherche…")
+    assert tab.skeletons.isVisibleTo(tab)  # loading et aucun résultat -> shimmer
+    assert not tab.scroll.isVisibleTo(tab)
+    tab._set_loading(False)
+    assert not tab.skeletons.isVisibleTo(tab)
+    tab.close()

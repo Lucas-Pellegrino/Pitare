@@ -107,6 +107,7 @@ class SearchTab(QWidget):
         self._resume_entry: dict | None = None  # entrée affichée dans le hero « Reprendre »
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self._loading = False
+        self._search_active = False  # une recherche est en cours (vs workers home)
         self.page = 0
         self._sort_col = -1
         self._sort_desc = False
@@ -159,6 +160,13 @@ class SearchTab(QWidget):
         self.sections_layout.setSpacing(20)
         self.scroll.setWidget(self.sections)
         layout.addWidget(self.scroll, 1)
+
+        # skeletons shimmer pendant le chargement (quand aucune section n'a encore de résultats)
+        from .skeleton import skeleton_row
+
+        self.skeletons = skeleton_row(8)
+        self.skeletons.setVisible(False)
+        layout.addWidget(self.skeletons)
 
         def _make_grid():
             grid = QListWidget()
@@ -319,6 +327,7 @@ class SearchTab(QWidget):
         self.tmdb_results = []
         self.anime_results = []
         self.retry_btn.setVisible(False)
+        self._search_active = True
         self._set_loading(True, tr("search.running"))
         self._render()
         self._spawn("tmdb", _SearchWorker(lambda: self.client.search(query)), self._on_tmdb_done)
@@ -365,7 +374,9 @@ class SearchTab(QWidget):
         worker = self._workers.pop(key, None)
         cancel_worker(worker, self._graveyard)  # lache la reference apres la fin reelle du thread
         handler(results)
-        if not self._workers:
+        # éteint le chargement seulement à la fin d'une recherche en cours (pas les workers home)
+        if not self._workers and self._search_active:
+            self._search_active = False
             self._set_loading(False)
             self._render()  # met à jour le résumé (count_label) une fois le chargement terminé
 
@@ -466,9 +477,10 @@ class SearchTab(QWidget):
         self._loading = loading
         self.empty_label.setText(message)
         has = self._any_results()
-        self.empty_box.setVisible(not has and self._searched)
+        self.empty_box.setVisible(not has and self._searched and not loading)
         self.home.setVisible(not self._searched)
         self.scroll.setVisible(has)
+        self.skeletons.setVisible(loading and not has)  # shimmer pendant la recherche
         self.cancel_btn.setVisible(loading)
         self.progress_bar.setVisible(loading)
         if loading:
@@ -770,8 +782,9 @@ class SearchTab(QWidget):
     def _render(self) -> None:
         has = self._any_results()
         self.scroll.setVisible(has)
-        # l'empty state n'apparait qu'après une recherche : avant, c'est l'accueil (home)
-        self.empty_box.setVisible(not has and self._searched)
+        self.skeletons.setVisible(self._loading and not has)  # shimmer pendant la recherche
+        # l'empty state n'apparait qu'après une recherche terminée sans résultat (ni en chargement)
+        self.empty_box.setVisible(not has and self._searched and not self._loading)
         if not has and not self._loading:
             self.empty_label.setText(tr("search.empty_results"))
         self._render_grid_section(
