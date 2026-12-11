@@ -121,3 +121,66 @@ def test_no_detail_no_trailer_no_tagline(app, tmp_path, monkeypatch):
     assert page.tagline_label.text() == ""
     page.close()
     page.deleteLater()
+
+
+PERSON = {"tmdb_id": 819, "name": "Edward Norton", "biography": "Acteur americain.",
+          "birthday": "1969-08-18", "place_of_birth": "Boston, USA",
+          "known_for_department": "Acting", "profile": None}
+CREDITS = {
+    "movies": [{"type": "movie", "tmdb_id": 550, "title": "Fight Club", "year": 1999,
+                "overview": "", "poster": None, "backdrop": None, "rating": 8.4, "genres": []}],
+    "shows": [{"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011,
+               "overview": "", "poster": None, "backdrop": None, "rating": 8.5, "genres": []}],
+}
+
+
+class PersonClient(StubClient):
+    def __init__(self):
+        super().__init__()
+        self.person_calls = []
+
+    def person(self, tmdb_id):
+        self.person_calls.append(tmdb_id)
+        return dict(PERSON)
+
+    def person_credits(self, tmdb_id):
+        return dict(CREDITS)
+
+
+def test_person_page_renders_header_and_credits(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = PersonClient()
+    page = MediaDetailPage(client=client)
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    page.show_person(819)
+    _wait_workers(page)
+    assert client.person_calls == [819]
+    assert page.title_label.text() == "Edward Norton"
+    assert "Acting" in page.meta_label.text()
+    assert "1969-08-18" in page.meta_label.text()
+    assert page.overview_label.text() == "Acteur americain."
+    assert page.person_grid.count() == 2  # 1 film + 1 serie
+    assert page.person_grid.isVisibleTo(page) or page._view == "person"
+    # clic sur une carte -> fiche du média correspondant
+    page.person_grid.setCurrentRow(0)
+    page.person_grid.itemClicked.emit(page.person_grid.item(0))
+    _wait_workers(page)
+    assert page._stack[0][0] == "media" and page._stack[0][1].title == "Fight Club"
+    page.close()
+    page.deleteLater()
+
+
+def test_back_from_person_returns_to_media(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=PersonClient())
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    page.show_person(819)
+    _wait_workers(page)
+    assert page._stack[-1][0] == "person"
+    page.back()
+    # la vue sous "person" est "streams" (fiche film) : back() y revient, pas aux résultats
+    assert page._stack[-1][0] == "streams" and page._view == "streams"
+    page.close()
+    page.deleteLater()

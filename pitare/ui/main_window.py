@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
         self.detail_page.favorite_toggled.connect(self._toggle_favorite)
         self.detail_page.tracking_toggled.connect(self._toggle_tracking)
         self.detail_page.back_requested.connect(self._on_detail_back)
+        self.detail_page.person_requested.connect(self.detail_page.show_person)  # cast cliquable -> page acteur
         self.detail_page.play_requested.connect(lambda s: self._play(s))
         self.detail_page.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.detail_page)  # index 6

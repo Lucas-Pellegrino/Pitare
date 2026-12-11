@@ -38,11 +38,12 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
 from ..media import format_size
+from .carousel import CarouselList
 from .rows import NumericTableItem
-from .thumbnails import CARD_SIZE, ThumbnailLoader, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
-LIST_VIEWS = ("media", "seasons", "episodes", "streams")
+LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
 
 
 class _FetchWorker(QThread):
@@ -263,6 +264,24 @@ class MediaDetailPage(QWidget):
         self.streams_table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.streams_table.setMinimumHeight(320)
 
+        # page personne : grille de cartes (filmographie) — masquée hors vue "person"
+        self.person_grid = CarouselList()
+        self.person_grid.setObjectName("cardGrid")
+        self.person_grid.setViewMode(QListWidget.ViewMode.IconMode)
+        self.person_grid.setFlow(QListWidget.Flow.TopToBottom)
+        self.person_grid.setWrapping(True)
+        self.person_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
+        self.person_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.person_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.person_grid.setIconSize(CARD_SIZE)
+        self.person_grid.setSpacing(16)
+        self.person_grid.setWordWrap(True)
+        self.person_grid.clicked.connect(self._on_person_card_clicked)
+        self.person_grid.itemActivated.connect(self._on_person_card_clicked)
+        self.person_grid.setVisible(False)
+        self.content_layout.addWidget(self.person_grid, 1)
+        self._person_thumb_items: dict[str, object] = {}  # cle vignette -> item
+
         self.placeholder = QLabel(tr("panel.empty"))
         self.placeholder.setObjectName("placeholder")
         self.placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -314,6 +333,24 @@ class MediaDetailPage(QWidget):
             if tmdb_id:
                 # fiche film (runtime, tagline, cast, videos...) : enrichit le header en parallèle
                 self._start_detail_fetch(lambda: self.client.movie(tmdb_id))
+
+    def show_person(self, tmdb_id: int) -> None:
+        """Page personne : fiche (nom, bio, naissance) + filmographie en cartes.
+        Le résultat est empilé comme vue "person" ; back() revient à la fiche média."""
+        self._stop_worker()
+        self._intent = None
+        self._start_fetch("person", lambda: {
+            "person": self.client.person(int(tmdb_id)),
+            "credits": self.client.person_credits(int(tmdb_id)),
+        })
+
+    def _on_person_card_clicked(self) -> None:
+        item = self.person_grid.currentItem()
+        if item is None:
+            return
+        r = item.data(Qt.ItemDataRole.UserRole)
+        if isinstance(r, TorrentResult):
+            self.show_media(r)
 
     def _anime_fallback_media(self):
         """TorrentResult anime courant sans tmdb_id, ou None."""
@@ -462,6 +499,14 @@ class MediaDetailPage(QWidget):
         La racine 'media' n'est pas un niveau de navigation (elle n'affiche que le
         header) : retour direct aux resultats depuis sa fille (streams film, saisons serie).
         """
+        if self._stack and self._stack[-1][0] == "person":
+            # retour de la page personne -> vue précédente (streams/saisons/media), pas les résultats
+            self._stop_worker()
+            self._stack.pop()
+            self._intent = None
+            self._set_list_state("ready")
+            self._set_view(self._stack[-1][0] if self._stack else "empty")
+            return
         if len(self._stack) <= 1 or (len(self._stack) == 2 and self._stack[0][0] == "media"):
             self.back_requested.emit()
             return
@@ -592,8 +637,18 @@ class MediaDetailPage(QWidget):
         if key.startswith("poster:"):
             from .hero_banner import POSTER_W, POSTER_H
             self.hero.set_poster(rounded_pixmap(pix, POSTER_W, POSTER_H, 10))
+        elif key.startswith("person:"):
+            from .hero_banner import POSTER_W, POSTER_H
+            self.hero.set_poster(rounded_pixmap(pix, POSTER_W, POSTER_H, 10))
         elif key.startswith("banner:"):
             self.hero.set_backdrop(pix)
+        else:
+            # vignette de la grille filmographie (page personne)
+            item = self._person_thumb_items.get(key)
+            if item is not None:
+                r = item.data(Qt.ItemDataRole.UserRole)
+                if isinstance(r, TorrentResult):
+                    item.setIcon(compose_card(pix, r.title, r.quality))
 
     # --- rendu ---------------------------------------------------------------
 
@@ -723,6 +778,9 @@ class MediaDetailPage(QWidget):
                 parts.append(payload.title)
             elif name == "episodes" and isinstance(payload, dict):
                 parts.append(str(payload.get("name") or tr("detail.default_season").format(n=payload.get("season_number"))))
+            elif name == "person" and isinstance(payload, dict):
+                person = payload.get("person") or {}
+                parts.append(str(person.get("name") or tr("person.title")))
             elif name == "streams" and self.current_episode is not None:
                 # on précise l'épisode ouvert (la vue streams est toujours liée à un épisode ou un film)
                 s, e = self.current_episode
@@ -743,6 +801,7 @@ class MediaDetailPage(QWidget):
         # le hero (backdrop/poster/titre/meta/synopsis/actions) reste visible pendant le chargement de la liste
         self.hero.setVisible(has_content)
         self.list_area.setVisible(self._view in ("seasons", "episodes") and self._list_state != "loading")
+        self.person_grid.setVisible(self._view == "person" and self._list_state != "loading")
         # pendant le chargement NDJSON, la table apparait des qu'un 1er resultat partiel arrive
         self.streams_table.setVisible(self._view == "streams" and (self._list_state != "loading" or bool(self.streams)))
         self.no_streams_label.setVisible(
@@ -824,6 +883,55 @@ class MediaDetailPage(QWidget):
         elif name == "streams":
             self.streams = list(payload or [])
             self._render_streams_table()
+        elif name == "person":
+            data = payload if isinstance(payload, dict) else {}
+            person = data.get("person") or {}
+            credits = data.get("credits") or {}
+            name_txt = str(person.get("name") or "")
+            self.title_label.setText(name_txt)
+            meta_parts = []
+            if person.get("known_for_department"):
+                meta_parts.append(str(person["known_for_department"]))
+            if person.get("birthday"):
+                meta_parts.append(str(person["birthday"]))
+            if person.get("place_of_birth"):
+                meta_parts.append(str(person["place_of_birth"]))
+            self.meta_label.setText(" \u00b7 ".join(meta_parts))
+            self.tagline_label.setText("")
+            while self.chips_row.count():
+                w = self.chips_row.takeAt(0).widget()
+                if w is not None:
+                    w.deleteLater()
+            self.chips_row.addStretch(1)
+            self.overview_label.setText(str(person.get("biography") or ""))
+            self.cast_label.setText("")
+            self.trailer_btn.setVisible(False)
+            self.hero.set_backdrop(None)
+            from .thumbnails import rounded_pixmap
+            from .hero_banner import POSTER_W, POSTER_H
+
+            pid = int(person.get("tmdb_id") or 0)
+            profile = person.get("profile")
+            if pid and profile:
+                self.loader.request(f"person:{pid}", profile, name_txt)
+            self.hero.set_poster(rounded_pixmap(placeholder_pixmap(name_txt or "?", CARD_SIZE), POSTER_W, POSTER_H, 10))
+            # filmographie : films + séries en cartes cliquables
+            self.person_grid.clear()
+            self._person_thumb_items.clear()
+            items = [m for m in (credits.get("movies") or []) if isinstance(m, dict)]
+            items += [s for s in (credits.get("shows") or []) if isinstance(s, dict)]
+            for m in items:
+                r = ElementumClient._media_to_result(m)
+                item = QListWidgetItem()
+                item.setSizeHint(CARD_SIZE + QSize(4, 4))
+                item.setData(Qt.ItemDataRole.UserRole, r)
+                item.setToolTip(r.title)
+                item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
+                self.person_grid.addItem(item)
+                self._person_thumb_items[r.title] = item
+                url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")
+                if url:
+                    self.loader.request(r.title, url, r.title)
 
     def _set_quality_filter(self, q: str) -> None:
         self._quality_filter = q
