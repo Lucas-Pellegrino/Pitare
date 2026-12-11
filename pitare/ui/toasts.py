@@ -43,6 +43,16 @@ class ToastStack(QWidget):
     def eventFilter(self, obj, event) -> bool:
         if obj is self.parentWidget() and event.type() == QEvent.Type.Resize:
             self.resize_to_parent()
+        # pause de l'auto-dismiss quand la souris survole le toast (Material 3)
+        timer = getattr(obj, "_toast_timer", None)
+        if timer is not None:
+            if event.type() == QEvent.Type.Enter and timer.isActive():
+                obj._toast_remaining = timer.remainingTime()  # remainingTime() == -1 une fois stoppé
+                timer.stop()
+            elif event.type() == QEvent.Type.Leave and not timer.isActive():
+                remaining = getattr(obj, "_toast_remaining", 0)
+                if remaining > 0:
+                    timer.start(remaining)
         return super().eventFilter(obj, event)
 
     def set_theme(self, theme: str) -> None:
@@ -91,8 +101,15 @@ class ToastStack(QWidget):
 
         self._layout.addWidget(outer)
         close.clicked.connect(lambda _=False, o=outer: self._fade_out(o))
+        outer.installEventFilter(self)  # pause de l'auto-dismiss au survol
+        if action is not None:
+            timeout_ms = 0  # un toast avec action ne disparaît jamais seul (Material 3)
         if timeout_ms > 0:
-            QTimer.singleShot(timeout_ms, lambda o=outer: self._fade_out(o))
+            t = QTimer(outer)
+            t.setSingleShot(True)
+            t.timeout.connect(lambda o=outer: self._fade_out(o))
+            t.start(timeout_ms)
+            outer._toast_timer = t  # ref + gestion pause au survol
 
         self.setVisible(True)
         self.resize_to_parent()

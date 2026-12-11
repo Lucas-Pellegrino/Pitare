@@ -4,7 +4,7 @@ import os
 
 import pytest
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from pitare.ui.toasts import ToastStack
 
@@ -91,5 +91,44 @@ def test_push_with_action_fires_on_click(app):
     assert btns, "bouton d'action du toast introuvable"
     QTest.mouseClick(btns[0], Qt.MouseButton.LeftButton)
     assert fired == [1]
+    host.close()
+    host.deleteLater()
+
+
+def test_toast_pauses_on_hover(app):
+    """L'auto-dismiss est mis en pause au survol du toast et reprend à la sortie."""
+    from PySide6.QtCore import QEvent, QPointF
+    from PySide6.QtGui import QEnterEvent
+
+    host = QWidget()
+    host.resize(800, 600)
+    host.show()
+    stack = ToastStack(host)
+    stack.push("pause me", "info", timeout_ms=300)
+    QTest.qWait(50)
+    outer = stack.findChildren(QWidget, "toast")[0].parentWidget()
+    # survol : le timer est stoppé
+    enter = QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5))
+    QApplication.sendEvent(outer, enter)
+    QTest.qWait(500)  # > timeout, mais le toast est toujours là (pause)
+    assert "pause me" in _texts(stack)
+    # sortie du survol : le timer reprend avec le temps restant
+    leave = QEvent(QEvent.Type.Leave)
+    QApplication.sendEvent(outer, leave)
+    QTest.qWait(700)
+    assert "pause me" not in _texts(stack)
+    host.close()
+    host.deleteLater()
+
+
+def test_toast_with_action_never_auto_dismisses(app):
+    """Un toast avec action ne disparaît pas tout seul (Material 3)."""
+    host = QWidget()
+    host.resize(800, 600)
+    host.show()
+    stack = ToastStack(host)
+    stack.push("Action", "info", timeout_ms=200, action=lambda: None, action_label="Go")
+    QTest.qWait(600)
+    assert stack.findChildren(QPushButton, "toastAction"), "le toast action doit rester visible"
     host.close()
     host.deleteLater()
