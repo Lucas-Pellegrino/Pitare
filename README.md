@@ -126,7 +126,7 @@ sources publiees.
 
 ## Captures d\x27\xc3\xa9cran
 
-Voir [`docs/screenshots/`](docs/screenshots/) — **régénérées automatiquement** par la CI (`.github/workflows/screenshots.yml`) à chaque modification de `pitare/ui/` :
+Voir [`docs/screenshots/`](docs/screenshots/) — régénérées en local après chaque modification de `pitare/ui/` (`QT_QPA_PLATFORM=offscreen py -3.12 scripts/capture_screenshots.py`) :
 
 | Capture | Vue |
 |---|---|

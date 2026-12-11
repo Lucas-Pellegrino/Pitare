@@ -44,8 +44,9 @@ toute habitude par défaut.
    contrastes WCAG et vérifie la présence des états dans le QSS. Toute évolution
    UI doit garder ces tests au vert.
 8. **Captures d'écran** : `scripts/capture_screenshots.py` (Qt offscreen, stub API)
-   régénère `docs/screenshots/*.png` ; la CI les régénère automatiquement à chaque
-   modif de `pitare/ui/**` (`.github/workflows/screenshots.yml`).
+   régénère `docs/screenshots/*.png` **en local** :
+   `QT_QPA_PLATFORM=offscreen QT_QPA_FONTDIR=/c/Windows/Fonts py -3.12 scripts/capture_screenshots.py`
+   → à lancer et committer après toute modif de `pitare/ui/**` (pas de CI dessus).
 
 ## Mémoire projet (leçons actées)
 - **Aucune hypothèse sans fait concret** : ne pas supposer une cause sans preuve
@@ -60,10 +61,3 @@ toute habitude par défaut.
 10. Providers préconfigurés = **uniquement contenu libre de droits** ; ajout de
     providers tiers avec avertissement de responsabilité.
 11. Licence GPL v3 (cohérence avec Elementum).
-
-## Piège CI identifié (2026-12-08)
-12. **Course CI captures** : un run `screenshots` lancé sur un ancien commit peut
-    auto-committer par-dessus une capture plus récente. Après chaque push touchant
-    `pitare/ui/**`, vérifier que le dernier commit sur `docs/screenshots/` provient
-    d'un run au SHA courant (`gh run list --workflow screenshots.yml`), sinon
-    re-déclencher (push d'un touch sur `pitare/ui/**`).
