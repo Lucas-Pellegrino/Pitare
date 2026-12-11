@@ -104,6 +104,13 @@ class Stub(BaseHTTPRequestHandler):
             self._json({"type": "show", "tmdb_id": 1, "title": "Serie demo",
                         "seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 2}],
                         "number_of_seasons": 1})
+        elif path.startswith("/api/movies/") and "/streams" not in path:
+            self._json({"type": "movie", "tmdb_id": 1, "title": "Big Buck Bunny (2008)", "year": 2008,
+                        "runtime": 10, "tagline": "A giant rabbit takes revenge.",
+                        "cast": [{"tmdb_id": 819, "name": "Edward Norton", "character": "Narrator", "profile": None},
+                                 {"tmdb_id": 287, "name": "Brad Pitt", "character": "Tyler Durden", "profile": None}],
+                        "videos": [{"name": "Official Trailer", "site": "YouTube", "key": "vKQi3bBA1y8", "type": "Trailer", "language": "en"}],
+                        "genres": ["Drame"], "rating": 8.4, "overview": "Un film de demo."})
         elif "/streams" in path:
             self._json(STREAMS)
         elif path == "/api/torrents":
@@ -133,9 +140,10 @@ def pump(app, n=20):
         app.processEvents()
 
 
-def wait_worker(worker, timeout=5000):
-    if worker is not None and worker.isRunning():
-        worker.wait(timeout)
+def wait_worker(worker, timeout=5000, extra=None):
+    for w in [worker, extra]:
+        if w is not None and w.isRunning():
+            w.wait(timeout)
     QApplication.instance().processEvents()
 
 
@@ -227,7 +235,7 @@ def main() -> int:
     if window.search_tab.grid.count():
         window.search_tab.grid.setCurrentRow(0)
         window.search_tab._on_open_media()
-        wait_worker(window.detail_page._worker, 8000)
+        wait_worker(window.detail_page._worker, 8000, getattr(window.detail_page, '_detail_worker', None))
         pump(app, 60)
     window.grab().save(str(OUT / "03-search-detail.png"))
     window._on_detail_back()
@@ -262,13 +270,13 @@ def main() -> int:
     from pitare.daemon.client import TorrentResult
     show = TorrentResult(title="Serie demo", uri="", media_type="show", extra={"tmdb_id": 1})
     window._show_detail(show)
-    wait_worker(window.detail_page._worker, 8000)
+    wait_worker(window.detail_page._worker, 8000, getattr(window.detail_page, '_detail_worker', None))
     pump(app, 60)
     window.grab().save(str(OUT / "07b-catalogue-seasons.png"))
     # 07d: meme fiche, saison ouverte -> liste des episodes
     if window.detail_page.list_area.count():
         window.detail_page._on_item_clicked(window.detail_page.list_area.item(0))
-        wait_worker(window.detail_page._worker, 8000)
+        wait_worker(window.detail_page._worker, 8000, getattr(window.detail_page, '_detail_worker', None))
         pump(app, 60)
         window.grab().save(str(OUT / "07d-detail-episodes.png"))
 
@@ -282,7 +290,7 @@ def main() -> int:
     ]
     if window.detail_page.list_area.count():
         window.detail_page._on_item_clicked(window.detail_page.list_area.item(0))  # episode 1
-        wait_worker(window.detail_page._worker, 8000)
+        wait_worker(window.detail_page._worker, 8000, getattr(window.detail_page, '_detail_worker', None))
         pump(app, 60)
         window.grab().save(str(OUT / "07f-detail-episode-streams.png"))
     globals()["STREAMS"] = _streams_backup

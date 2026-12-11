@@ -83,6 +83,7 @@ class MediaDetailPage(QWidget):
     enqueue_requested = Signal(object)  # meme stream, mais pour la file d'attente
     favorite_toggled = Signal(object)  # TorrentResult courant -> bascule favori dans la bibliothèque
     tracking_toggled = Signal(object)  # TorrentResult courant -> bascule suivi dans la bibliothèque
+    person_requested = Signal(int)  # tmdb_id d'un membre du cast cliqué -> page personne
 
     def __init__(self, client: ElementumClient) -> None:
         super().__init__()
@@ -93,13 +94,16 @@ class MediaDetailPage(QWidget):
         self._view = "empty"
         self._list_state = "idle"  # idle | loading | ready | error — indépendant de la vue (header visible pendant le chargement)
         self._worker: _FetchWorker | None = None
+        self._detail_worker: _FetchWorker | None = None  # fetch fiche détaillée (movie/show) en parallèle des streams
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
+        self._trailer_key = ""  # cle YouTube de la bande-annonce courante ("" = pas de BA)
         self.streams: list[TorrentResult] = []
         self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
         self.library = None  # Library renseignée par MainWindow (boutons favori/suivi)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
         self.destroyed.connect(self.loader.stop)  # stoppe les fetchs de vignettes en vol au teardown
+        self.destroyed.connect(self._stop_worker)  # jamais de QThread détruit en vol (abort natif)
 
         self.setObjectName("detailPage")
 
@@ -125,6 +129,11 @@ class MediaDetailPage(QWidget):
         self.track_btn.setCheckable(True)
         self.track_btn.setToolTip(tr("detail.tracking"))
         self.track_btn.toggled.connect(lambda _on: self._emit_library_signal(self.tracking_toggled))
+        self.trailer_btn = QPushButton(ui_icons.icon("play", 16, _tokens(self._theme)["text"]), " " + tr("detail.trailer"))
+        self.trailer_btn.setObjectName("secondary")
+        self.trailer_btn.setVisible(False)
+        self.trailer_btn.setToolTip(tr("detail.trailer.tip"))
+        self.trailer_btn.clicked.connect(self._open_trailer)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
 
@@ -142,7 +151,7 @@ class MediaDetailPage(QWidget):
         from .hero_banner import HeroBanner
         self.hero = HeroBanner()
         self.content_layout.addWidget(self.hero)
-        for _btn in (self.back_btn, self.fav_btn, self.track_btn):
+        for _btn in (self.back_btn, self.fav_btn, self.track_btn, self.trailer_btn):
             self.hero.actions_row.addWidget(_btn)
         self.hero.breadcrumb.setText("")
         self.breadcrumb = self.hero.breadcrumb  # alias utilisé par _render
@@ -154,7 +163,12 @@ class MediaDetailPage(QWidget):
         self.chips_widget = self.hero.chips_widget
         self.chips_row = self.hero.chips_row
         self.overview_label = self.hero.overview_label
+        self.tagline_label = self.hero.tagline_label
         self.cast_label = self.hero.cast_label
+        # casting en liens cliquables : <a href="person:<tmdb_id>">Acteur</a>
+        self.cast_label.setTextFormat(Qt.TextFormat.RichText)
+        self.cast_label.setOpenExternalLinks(False)
+        self.cast_label.linkActivated.connect(self._on_cast_link)
 
         # liste de contenu (seasons / episodes) — lignes riches, grande zone cliquable
         self.list_area = QListWidget()
@@ -297,6 +311,9 @@ class MediaDetailPage(QWidget):
                 ),
                 streaming=True,
             )
+            if tmdb_id:
+                # fiche film (runtime, tagline, cast, videos...) : enrichit le header en parallèle
+                self._start_detail_fetch(lambda: self.client.movie(tmdb_id))
 
     def _anime_fallback_media(self):
         """TorrentResult anime courant sans tmdb_id, ou None."""
@@ -479,7 +496,57 @@ class MediaDetailPage(QWidget):
         self._cancel_event.set()  # stoppe aussi les émissions des threads internes multi-query
         worker, self._worker = self._worker, None
         cancel_worker(worker, self._graveyard)
+        cancel_worker(self._detail_worker, self._graveyard)  # fetch fiche détaillée aussi
+        self._detail_worker = None
         self._cancel_event = threading.Event()  # nouvel event pour la prochaine recherche
+
+    def _start_detail_fetch(self, fn: Callable) -> None:
+        """Fetch de la fiche détaillée (movie/show) en parallèle : n'affecte que le
+        header (tagline, cast, vidéos...), jamais la vue courante (streams/seasons)."""
+        from .workers import cancel_worker
+
+        cancel_worker(self._detail_worker, self._graveyard)
+        worker = _FetchWorker(fn)
+        worker.done.connect(self._on_media_detail_done)
+        worker.failed.connect(lambda _msg: None)  # détail optionnel : pas d'erreur UI
+        self._detail_worker = worker
+        worker.start()
+
+    def _on_media_detail_done(self, detail: object) -> None:
+        """Fusionne la fiche détaillée dans l'extra du média courant, puis re-rend le header."""
+        from .workers import cancel_worker
+
+        cancel_worker(self._detail_worker, self._graveyard)
+        self._detail_worker = None
+        if not isinstance(detail, dict):
+            return
+        media = next((p for n, p in self._stack if n == "media"), None)
+        if not isinstance(media, TorrentResult):
+            return
+        extra = dict(media.extra) if isinstance(media.extra, dict) else {}
+        for k in ("tagline", "runtime", "release_date", "cast", "crew", "videos", "images",
+                  "external_ids", "genres", "status", "number_of_seasons", "episode_runtime",
+                  "number_of_episodes", "overview", "rating", "year"):
+            if detail.get(k) not in (None, "", []):
+                extra[k] = detail.get(k)
+        media.extra = extra
+        self._populate_header(extra)
+
+    def _open_trailer(self) -> None:
+        """Ouvre la bande-annonce YouTube dans le navigateur."""
+        if not self._trailer_key:
+            return
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        QDesktopServices.openUrl(QUrl(f"https://www.youtube.com/watch?v={self._trailer_key}"))
+
+    def _on_cast_link(self, href: str) -> None:
+        if href.startswith("person:"):
+            try:
+                self.person_requested.emit(int(href.split(":", 1)[1]))
+            except ValueError:
+                pass
 
     def _on_fetch_done(self, payload: object) -> None:
         if self._intent is None:
@@ -596,6 +663,8 @@ class MediaDetailPage(QWidget):
         if isinstance(rating, (int, float)):
             meta_parts.append(f"\u2605 {rating:.1f}")
         self.meta_label.setText(" \u00B7 ".join(p for p in meta_parts if p))
+        tagline = extra.get("tagline")
+        self.tagline_label.setText(str(tagline) if tagline else "")
         # chips
         while self.chips_row.count():
             w = self.chips_row.takeAt(0).widget()
@@ -623,12 +692,27 @@ class MediaDetailPage(QWidget):
             c.setObjectName("chip")
             self.chips_row.addWidget(c)
         self.chips_row.addStretch(1)
-        # casting
+        # casting : liens cliquables person:<tmdb_id> quand l'id TMDB est connu
         cast = extra.get("cast") or []
-        names = [str(m.get("name") or "") for m in cast[:6] if isinstance(m, dict) and m.get("name")]
-        self.cast_label.setText((tr("detail.cast") + " " + ", ".join(names)) if names else "")
+        links = []
+        for m in cast[:6]:
+            if not isinstance(m, dict) or not m.get("name"):
+                continue
+            pid = m.get("tmdb_id")
+            name = str(m["name"])
+            if pid:
+                links.append(f'<a href="person:{int(pid)}" style="color:inherit;text-decoration:none">{name}</a>')
+            else:
+                links.append(name)
+        self.cast_label.setText((tr("detail.cast") + " " + ", ".join(links)) if links else "")
         overview = extra.get("overview")
         self.overview_label.setText(str(overview) if overview else "")
+        # bande-annonce : première vidéo YouTube de type Trailer
+        videos = extra.get("videos") or []
+        trailer = next((v for v in videos if isinstance(v, dict)
+                       and v.get("site") == "YouTube" and v.get("type") == "Trailer" and v.get("key")), None)
+        self._trailer_key = str(trailer["key"]) if trailer else ""
+        self.trailer_btn.setVisible(bool(self._trailer_key))
 
     def _breadcrumb(self) -> str:
         names = {"media": "", "seasons": tr("detail.seasons"), "episodes": tr("detail.episodes"), "streams": tr("panel.streams")}

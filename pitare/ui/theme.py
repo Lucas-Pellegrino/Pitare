@@ -356,6 +356,7 @@ QLabel#breadcrumb {{ color: {t['muted']}; font-size: {ty['body']}px; }}
 QWidget#heroBanner {{ background: transparent; }}
 QLabel#heroTitle {{ color: #ffffff; font-size: 24px; font-weight: 700; }}
 QLabel#heroMeta {{ color: rgba(255,255,255,0.85); }}
+QLabel#heroTagline {{ color: rgba(255,255,255,0.7); font-size: 13px; font-style: italic; }}
 QLabel#heroOverview {{ color: rgba(255,255,255,0.85); font-size: 13px; }}
 QLabel#heroCast {{ color: rgba(255,255,255,0.6); font-size: 12px; }}
 QLabel#heroBreadcrumb {{ color: rgba(255,255,255,0.6); font-size: 11px; font-weight: 700; text-transform: uppercase; }}
