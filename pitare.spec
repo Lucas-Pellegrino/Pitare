@@ -35,12 +35,28 @@ _pyside_dir = os.path.dirname(_PySide6.__file__)
 _plugins_root = os.path.join(_pyside_dir, "Qt", "plugins")
 if not os.path.isdir(_plugins_root):
     _plugins_root = os.path.join(_pyside_dir, "plugins")
+# Whitelist : UNIQUEMENT les categories utiles a l'app. Tout le reste (webview ->
+# Qt6WebEngineCore 195 Mo, multimedia -> avcodec, sqldrivers, qmltooling, canbus,
+# sensors, designer, assetimporters...) alourdit l'exe pour rien via leurs deps
+# link-time.
+_QT_PLUGIN_KEEP = {
+    "platforms", "imageformats", "iconengines", "platforminputcontexts",
+    "platformthemes", "xcbglintegrations", "egldeviceintegrations",
+    "wayland-decoration-client", "wayland-graphics-integration-client",
+    "wayland-shell-integration", "generic", "styles", "tls",
+}
 _qt_plugin_binaries = []
 if os.path.isdir(_plugins_root):
     for _src in _glob.glob(os.path.join(_plugins_root, "**", "*"), recursive=True):
-        if os.path.isfile(_src) and (_src.endswith((".so", ".dll", ".dylib")) or ".so." in _src):
-            _dest = os.path.dirname(os.path.relpath(_src, os.path.dirname(_pyside_dir)))
-            _qt_plugin_binaries.append((_src, _dest))
+        if not os.path.isfile(_src):
+            continue
+        if not (_src.endswith((".so", ".dll", ".dylib")) or ".so." in _src):
+            continue
+        _rel = os.path.relpath(_src, _plugins_root)
+        if _rel.split(os.sep)[0] not in _QT_PLUGIN_KEEP:
+            continue
+        _dest = os.path.dirname(os.path.relpath(_src, os.path.dirname(_pyside_dir)))
+        _qt_plugin_binaries.append((_src, _dest))
 
 a = Analysis(
     ['main.py'],
@@ -51,7 +67,21 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=[
+        # Gros modules Qt jamais importes par l'app (WebEngine ~195 Mo, Qml/Quick,
+        # 3D, Designer, Multimedia...) : evite qu'un hook ou une dependance
+        # transitive ne les tire dans le bundle.
+        "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebChannel",
+        "PySide6.QtWebView", "PySide6.QtPdf", "PySide6.QtQml", "PySide6.QtQuick",
+        "PySide6.QtQuick3D", "PySide6.QtQuickWidgets", "PySide6.Qt3DCore",
+        "PySide6.Qt3DRender", "PySide6.Qt3DAnimation", "PySide6.Qt3DExtras",
+        "PySide6.Qt3DInput", "PySide6.Qt3DLogic", "PySide6.QtDesigner",
+        "PySide6.QtMultimedia", "PySide6.QtMultimediaWidgets", "PySide6.QtHelp",
+        "PySide6.QtLocation", "PySide6.QtPositioning", "PySide6.QtSensors",
+        "PySide6.QtSerialPort", "PySide6.QtTextToSpeech", "PySide6.QtCharts",
+        "PySide6.QtDataVisualization", "PySide6.QtRemoteObjects",
+        "PySide6.QtScxml", "PySide6.QtStateMachine",
+    ],
     noarchive=False,
     optimize=0,
 )
