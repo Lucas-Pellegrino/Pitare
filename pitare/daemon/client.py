@@ -122,6 +122,25 @@ _SXXEYY_ALL_RE = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})")
 _EP_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(?:-\s*(\d{1,3})(?![0-9.])|\s[Ee]\s*(\d{1,3})\b)")
 
 
+def episode_cell_label(name: str, season: int, episode: int, absolute: int | None = None) -> tuple[str, bool]:
+    """Label de la colonne Épisode de la table des streams :
+    ('S02E03', True) si le torrent correspond exactement à l'épisode demandé
+    (SxxEyy identique, ou numéro isolé égal à l'épisode ou au numéro absolu),
+    sinon le marqueur brut ('S03E01', '#27') avec exact=False, et ('', False)
+    pour les packs sans marqueur d'épisode."""
+    name = name or ""
+    m = _SXXEYY_ALL_RE.search(name)
+    if m:
+        s, e = int(m.group(1)), int(m.group(2))
+        return f"S{s:02d}E{e:02d}", (s, e) == (season, episode)
+    cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+    if cands:
+        c = cands[0]
+        exact = c == episode or c == absolute
+        return (f"S{season:02d}E{episode:02d}" if exact else f"#{c}", exact)
+    return "", False
+
+
 def _episode_conflict(name: str, season: int, episode: int, absolute: int | None) -> bool:
     """True si le titre du torrent désigne CLAIREMENT un autre épisode que
     (season, episode) : un SxxEyy présent mais différent, ou un numéro isolé

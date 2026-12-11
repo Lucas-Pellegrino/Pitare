@@ -257,3 +257,28 @@ def test_breadcrumb_shows_current_episode(app, tmp_path):
     assert "S02E05" not in page.breadcrumb.text()
     page.close()
     page.deleteLater()
+
+
+def test_streams_table_episode_column(app, tmp_path):
+    """Colonne Épisode : visible seulement pour un épisode, SxxEyy exact en gras,
+    pack sans marqueur en « — » ; cachée pour un film."""
+    from pitare.daemon.client import TorrentResult
+    page = MediaDetailPage(client=StubClient())
+    page.library = Library(tmp_path / "lib.json")
+    page.current_episode = (1, 2)
+    page._view = "streams"
+    page.streams = [
+        TorrentResult(title="Serie demo S01E02 1080p", uri="magnet:a", seeders=5),
+        TorrentResult(title="Serie demo Saison 1 complete", uri="magnet:b", seeders=3),
+    ]
+    page._render_streams_table()
+    assert not page.streams_table.isColumnHidden(1)
+    assert page.streams_table.item(0, 1).text() == "S01E02"
+    assert page.streams_table.item(0, 1).font().bold()
+    assert page.streams_table.item(1, 1).text() == "—"
+    # film : colonne cachée
+    page.current_episode = None
+    page._render_streams_table()
+    assert page.streams_table.isColumnHidden(1)
+    page.close()
+    page.deleteLater()

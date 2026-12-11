@@ -803,3 +803,16 @@ def test_episode_conflict_absolute_number():
     assert not _episode_conflict("Naruto S02E03 1080p", 2, 3, absolute=27)
     assert not _episode_conflict("Naruto Saison 2 Complete", 2, 3, absolute=27)
     assert not _episode_conflict("Naruto 2026 1080p WEB-DL", 2, 3, absolute=27)
+
+
+def test_episode_cell_label():
+    """Colonne Épisode : SxxEyy exact -> ('S02E03', True) ; numéro absolu égal à
+    l'épisode demandé -> normalisé en SxxE03 exact ; autre marqueur -> brut, non exact."""
+    from pitare.daemon.client import episode_cell_label
+
+    assert episode_cell_label("Shingeki no Kyojin S02E03 1080p", 2, 3, 28) == ("S02E03", True)
+    assert episode_cell_label("Shingeki no Kyojin S2 - 28 [1080p]", 2, 3, 28) == ("S02E03", True)
+    assert episode_cell_label("Shingeki no Kyojin S2 - 27 [1080p]", 2, 3, 28) == ("#27", False)
+    assert episode_cell_label("Shingeki no Kyojin S03E01 1080p", 2, 3, 28) == ("S03E01", False)
+    assert episode_cell_label("Shingeki no Kyojin Saison 2 complete", 2, 3, 28) == ("", False)
+    assert episode_cell_label("Film 2026 1080p WEB-DL", 2, 3, 28) == ("", False)

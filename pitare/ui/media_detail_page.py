@@ -168,14 +168,14 @@ class MediaDetailPage(QWidget):
         self.list_area.customContextMenuRequested.connect(self._on_list_context_menu)
         self.content_layout.addWidget(self.list_area, 1)
 
-        # streams : table triable (titre, qualite, taille, seeders, source) + colonne rang cachee
-        # (colonne 5 = ordre de pertinence renvoye par le client, tri initial)
-        self.streams_table = QTableWidget(0, 6)
+        # streams : table triable (titre, episode, qualite, taille, seeders, source)
+        # + colonne rang cachee (colonne 6 = ordre de pertinence renvoye par le client, tri initial)
+        self.streams_table = QTableWidget(0, 7)
         self.streams_table.setObjectName("streamsTable")
         self.streams_table.setHorizontalHeaderLabels(
-            [tr("raw.col.title"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), ""]
+            [tr("raw.col.title"), tr("raw.col.episode"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), ""]
         )
-        self.streams_table.setColumnHidden(5, True)
+        self.streams_table.setColumnHidden(6, True)
         self.streams_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.streams_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.streams_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -183,7 +183,7 @@ class MediaDetailPage(QWidget):
         self.streams_table.verticalHeader().setVisible(False)
         self.streams_table.setSortingEnabled(True)
         self.streams_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for c in (1, 2, 3, 4):
+        for c in (1, 2, 3, 4, 5):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
         self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -360,6 +360,14 @@ class MediaDetailPage(QWidget):
             absolute = episode  # anime mono-saison synthétique : l'absolu = l'épisode
         return alt, absolute
 
+    def _absolute_episode(self) -> int | None:
+        """Numéro absolu de l'épisode courant (numérotation anime), ou None."""
+        if self.current_episode is None:
+            return None
+        season, ep = self.current_episode
+        _alt, absolute = self._episode_search_params(season, ep)
+        return absolute
+
     def open_episode(self, season: int, episode: int) -> None:
         """Épisode -> streams via recherches multiples en parallèle (SxxEyy d'abord,
         puis variantes, numéro absolu, titres alternatifs — voir episode_queries)."""
@@ -429,6 +437,9 @@ class MediaDetailPage(QWidget):
         self._stop_worker()
         self._intent = (view_name, fn)
         self._set_list_state("loading")  # le header reste visible, seule la zone liste charge
+        # la vue passe tout de suite : les resultats partiels NDJSON (streams)
+        # s'affichent pendant la recherche au lieu d'un « Chargement… » aveugle
+        self._set_view(view_name)
         worker = _FetchWorker(fn, streaming=streaming)
         worker.done.connect(self._on_fetch_done)
         worker.failed.connect(self._on_fetch_failed)
@@ -599,6 +610,7 @@ class MediaDetailPage(QWidget):
     def _breadcrumb(self) -> str:
         names = {"media": "", "seasons": tr("detail.seasons"), "episodes": tr("detail.episodes"), "streams": tr("panel.streams")}
         parts = []
+        added_ep = False
         for name, payload in self._stack:
             if name == "media" and isinstance(payload, TorrentResult):
                 parts.append(payload.title)
@@ -608,8 +620,14 @@ class MediaDetailPage(QWidget):
                 # on précise l'épisode ouvert (la vue streams est toujours liée à un épisode ou un film)
                 s, e = self.current_episode
                 parts.append(f"S{s:02d}E{e:02d}")
+                added_ep = True
             elif name in ("seasons", "streams"):
                 parts.append(names.get(name, name))
+        # pendant le chargement NDJSON la vue est déjà "streams" mais la stack
+        # ne contient pas encore ce niveau : on ajoute l'épisode quand même
+        if not added_ep and self._view == "streams" and self.current_episode is not None:
+            s, e = self.current_episode
+            parts.append(f"S{s:02d}E{e:02d}")
         return " \u203A ".join(p for p in parts if p)
 
     def _render(self) -> None:
@@ -724,29 +742,44 @@ class MediaDetailPage(QWidget):
         """Peuple la table depuis self.streams filtrés (appelé aussi a chaque resultat partiel NDJSON)."""
         self.streams_table.setSortingEnabled(False)  # remplissage dans l'ordre de pertinence
         self.streams_table.setRowCount(0)
-        self.streams_filters.setVisible(bool(self.streams))
+        self.streams_filters.setVisible(self._view == "streams" and bool(self.streams))
+        # colonne Épisode visible uniquement pour un épisode de série
+        has_episode = self.current_episode is not None
+        self.streams_table.setColumnHidden(1, not has_episode)
+        from ..daemon.client import episode_cell_label
+        from .tokens import tokens as _tokens
+        accent = _tokens(self._theme)["accent"]
         for rank, stream in enumerate(self._filtered_streams()):
             row = self.streams_table.rowCount()
             self.streams_table.insertRow(row)
             title = QTableWidgetItem(stream.title)
             title.setData(Qt.ItemDataRole.UserRole, stream)
             self.streams_table.setItem(row, 0, title)
-            self.streams_table.setItem(row, 1, QTableWidgetItem(stream.quality or "-"))
+            ep_label, ep_exact = (episode_cell_label(stream.title, *self.current_episode, self._absolute_episode()) if has_episode else ("", False))
+            ep_item = QTableWidgetItem(ep_label or "—")
+            if ep_exact:
+                f = ep_item.font()
+                f.setBold(True)
+                ep_item.setFont(f)
+                from PySide6.QtGui import QColor
+                ep_item.setForeground(QColor(accent))
+            self.streams_table.setItem(row, 1, ep_item)
+            self.streams_table.setItem(row, 2, QTableWidgetItem(stream.quality or "-"))
             size_item = NumericTableItem(format_size(stream.size) if stream.size else "-")
             size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
             size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.streams_table.setItem(row, 2, size_item)
+            self.streams_table.setItem(row, 3, size_item)
             seeds_item = NumericTableItem(str(stream.seeders))
             seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
             seeds_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.streams_table.setItem(row, 3, seeds_item)
-            self.streams_table.setItem(row, 4, QTableWidgetItem(stream.source or "-"))
+            self.streams_table.setItem(row, 4, seeds_item)
+            self.streams_table.setItem(row, 5, QTableWidgetItem(stream.source or "-"))
             rank_item = NumericTableItem(str(rank))
             rank_item.setData(Qt.ItemDataRole.UserRole, rank)
-            self.streams_table.setItem(row, 5, rank_item)
+            self.streams_table.setItem(row, 6, rank_item)
         self.streams_table.setSortingEnabled(True)
         # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
-        self.streams_table.sortByColumn(5, Qt.SortOrder.AscendingOrder)
+        self.streams_table.sortByColumn(6, Qt.SortOrder.AscendingOrder)
 
     def _on_list_context_menu(self, pos) -> None:
         """Menu contextuel de la liste : sur un épisode -> Lire / marquer vu ou non vu."""

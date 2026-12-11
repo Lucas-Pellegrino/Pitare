@@ -90,14 +90,18 @@ def ndjson_route(query_substr, streams):
 
 
 def wait_view(page, expected, timeout=5.0):
-    """Attend la vue attendue : wait bloquant sur le worker + pompage pour delivrer les signaux."""
+    """Attend la vue attendue : wait bloquant sur le worker + pompage pour delivrer les signaux.
+    Pour les vues de liste (seasons/episodes/streams), attend aussi que le fetch soit
+    termine (etat ready) : la vue passe desormais immediatement au debut du fetch."""
     deadline = time.monotonic() + timeout
-    while page.view != expected and time.monotonic() < deadline:
+    def done():
+        return page.view == expected and (expected not in ("seasons", "episodes", "streams") or page._list_state == "ready")
+    while not done() and time.monotonic() < deadline:
         w = page._worker
         if w is not None and w.isRunning():
             w.wait(200)
         QTest.qWait(20)
-    return page.view == expected
+    return done()
 
 
 def wait_search(tab, timeout=5.0):
@@ -612,7 +616,7 @@ def test_detail_header_renders_immediately_while_list_loads(app):
                           extra={"tmdb_id": 603, "year": 1999, "rating": 8.7, "overview": "Un film culte."})
     page.show_media(media)
     # immédiatement : header visible, liste en chargement
-    assert page.view == "media"
+    assert page.view == "streams"  # la vue cible est atteinte des le debut du fetch
     assert page._list_state == "loading"
     assert page.title_label.text() == "The Matrix"
     assert page.loading_label.isVisibleTo(page)
@@ -701,7 +705,7 @@ def test_detail_streams_table_keeps_relevance_order_and_loading_progress(app):
     # ordre de pertinence conservé : Matrix d'abord malgré 1 seed, junk 999 seeds en dernier
     assert page.streams_table.item(0, 0).text().startswith("Matrix")
     assert page.streams_table.item(1, 0).text().startswith("ZZZ")
-    assert page.streams_table.isColumnHidden(5)  # colonne rang cachee
+    assert page.streams_table.isColumnHidden(6)  # colonne rang cachee
 
 
 def test_detail_streams_table_gets_vertical_space(app):
