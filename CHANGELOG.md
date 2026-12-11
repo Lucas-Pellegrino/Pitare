@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## Unreleased
+
+### Catalogue Films/Séries — exploitation des API daemon TMDB/Trakt
+- Métadonnées TMDB **localisées** (`lang` = langue de l'UI, fr/en) sur tous les appels : titres, synopsis, genres
+- Listes **trending** TMDB + charts **Trakt** publics (trending/anticipated films, trending/most watched séries) dans les onglets Films/Séries
+- Filtres **genre/année côté serveur** (`by_genre`) et **pagination serveur** (`page`/`limit`) au lieu du filtrage local d'une seule page
+- **Fiche film complète** (`/api/movies/{id}`) : durée, tagline, casting, images, vidéos — avec bouton **Bande-annonce** (YouTube)
+- **Cast cliquable** → page **acteur** (`/people/{id}` + filmographie) avec grille de ses films/séries cliquables
+- **Badges « vu » et progression** sur les cartes (état daemon `watched`/`progress`) + marquage vu/non vu daemon (`/api/watched/{movie,show,season,episode}`) : bouton « vu » sur la fiche, menus contextuels saison/épisode
+- **Bibliothèque daemon** (`/api/library`) : ajouter/retirer depuis la fiche + badge bookmark sur les cartes (`in_library`)
+
 ## v0.4.0 — 2026-12-11
 
 222 commits depuis v0.3.0 : refonte visuelle « step up », sous-titres automatiques
