@@ -70,10 +70,17 @@ def download_subtitle(
         return None
 
     cache_dir.mkdir(parents=True, exist_ok=True)
-    subliminal.region.configure(
-        "dogpile.cache",
-        {"arguments": {"path": str(cache_dir / ".subliminal_cache")}},
-    )
+    # subliminal 2.x : le backend s'appelle "dogpile.cache.dbm" (ou .memory),
+    # "dogpile.cache" seul ne se charge plus (PluginNotFound -> aucun sous-titre)
+    if not subliminal.region.is_configured:
+        try:
+            subliminal.region.configure(
+                "dogpile.cache.dbm",
+                {"arguments": {"filename": str(cache_dir / ".subliminal_cache.db")}},
+                replace_existing_backend=True,
+            )
+        except Exception:
+            pass  # le backend mémoire par défaut suffit
     if opensubtitles_username and opensubtitles_password:
         subliminal.region.configure(
             "opensubtitles",
@@ -100,7 +107,9 @@ def download_subtitle(
     if video is None:
         return None
 
-    lang_objs = list(subliminal.Language.fromietf(code) for code in languages if code)
+    # set et pas list : subliminal 2.8 fait `languages - {...}` en interne et
+    # plante avec une list (TypeError: unsupported operand type(s) for -)
+    lang_objs = {Language.fromietf(code) for code in languages if code}
     if not lang_objs:
         return None
     try:
@@ -120,7 +129,14 @@ def download_subtitle(
 
     try:
         target = cache_dir / f"{Path(video_name).stem}.{subtitle.language}.srt"
-        subtitle.save(target, encoding="utf-8")
+        # subliminal 2.x : plus de subtitle.save() -> on ecrit subtitle.content
+        content = getattr(subtitle, "content", None)
+        if content is None and hasattr(subtitle, "save"):
+            subtitle.save(target, encoding="utf-8")
+        elif isinstance(content, bytes):
+            target.write_bytes(content)
+        else:
+            target.write_text(str(content), encoding="utf-8")
         return target
     except Exception as exc:
         log.warning("sauvegarde du sous-titre echouee: %s", exc)

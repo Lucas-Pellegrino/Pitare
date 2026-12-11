@@ -54,3 +54,31 @@ def test_subtitle_search_name_film_or_raw():
     assert subtitle_search_name({"series_title": "Film"}) is None
     assert subtitle_search_name({}) is None
     assert subtitle_search_name({"season": 1, "episode": 2}) is None
+
+
+def test_download_subtitle_writes_srt_end_to_end(monkeypatch, tmp_path):
+    """Regression: subliminal 2.8 (cache dbm, set de langues, subtitle.content).
+    Le .srt est bien ecrit avec la langue prioritaire choisie."""
+    import subliminal
+    from babelfish import Language
+
+    class FakeSub:
+        language = Language.fromietf("fr")
+        score = 80
+        content = b"1\n00:00:01,000 --> 00:00:02,000\nBonjour\n"
+
+    captured = {}
+
+    def fake_download(videos, languages, only_one=False, **kw):
+        captured["langs_type"] = type(languages).__name__
+        captured["only_one"] = only_one
+        return {videos[0]: [FakeSub(), type("S", (), {"language": Language.fromietf("en"), "score": 99, "content": b"Hi"})()]}
+
+    monkeypatch.setattr(subliminal, "download_best_subtitles", fake_download)
+    from pitare.subtitles import download_subtitle
+
+    p = download_subtitle("Big Buck Bunny 2008 1080p", ["fr", "en"], tmp_path)
+    assert captured["langs_type"] == "set"  # list -> TypeError dans subliminal 2.8
+    assert captured["only_one"] is False
+    assert p is not None and p.name.endswith(".fr.srt")
+    assert "Bonjour" in p.read_text(encoding="utf-8")
