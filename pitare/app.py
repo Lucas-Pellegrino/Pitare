@@ -164,9 +164,28 @@ def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow
     return qt_app, window, manager
 
 
+def _setup_file_logging() -> None:
+    """Journalise tout le logger 'pitare' (DEBUG) dans %APPDATA%/Pitare/pitare.log."""
+    try:
+        from .config import default_config_dir
+
+        log_path = default_config_dir() / "pitare.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(log_path, encoding="utf-8")
+        handler.setLevel(logging.DEBUG)
+        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+        logger = logging.getLogger("pitare")
+        logger.setLevel(logging.DEBUG)
+        if not any(isinstance(h, logging.FileHandler) for h in logger.handlers):
+            logger.addHandler(handler)
+    except Exception:
+        pass
+
+
 def main() -> int:
     from .i18n import set_language, tr
 
+    _setup_file_logging()
     settings = load_settings()
     set_language(settings.language)
     qt_app = QApplication.instance() or QApplication(sys.argv)

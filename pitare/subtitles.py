@@ -69,6 +69,10 @@ def download_subtitle(
         log.warning("subliminal non installe : sous-titres automatiques desactives")
         return None
 
+    import time as _time
+
+    _t0 = _time.monotonic()
+    log.info("sub: recherche pour video_name=%r search_name=%r langues=%s", video_name, search_name, languages)
     cache_dir.mkdir(parents=True, exist_ok=True)
     # subliminal 2.x : le backend s'appelle "dogpile.cache.dbm" (ou .memory),
     # "dogpile.cache" seul ne se charge plus (PluginNotFound -> aucun sous-titre)
@@ -89,43 +93,64 @@ def download_subtitle(
 
     from subliminal import Video, download_best_subtitles, scan_video
 
-    try:
-        path = Path(video_name)
-        if path.is_file():
-            # fichier local : hash + nom (precision max)
-            video = scan_video(str(path))
-        else:
-            # titre de stream (pas de fichier) : recherche par nom parse (guessit :
-            # reconnait SxxEyy, annee, resolution, release group...)
-            # search_name (ex: "Serie S02E02" construit depuis la fiche) prioritaire :
-            # le titre brut du torrent en numérotation absolue ("- 27") est lu S01E27
-            # par guessit -> mauvais épisode côté sous-titres
-            video = Video.fromname(search_name or video_name)
-    except Exception as exc:
-        log.warning("scan de %r a echoue: %s", video_name, exc)
-        return None
-    if video is None:
-        return None
-
     # set et pas list : subliminal 2.8 fait `languages - {...}` en interne et
     # plante avec une list (TypeError: unsupported operand type(s) for -)
     lang_objs = {Language.fromietf(code) for code in languages if code}
     if not lang_objs:
         return None
-    try:
-        # only_one=False : meilleur sous-titre PAR LANGUE, puis choix nous-memes
-        # (only_one=True prenait le meilleur score global, souvent anglais, meme
-        # quand le francais etait demande en priorite)
-        subtitles = download_best_subtitles([video], lang_objs, only_one=False)
-    except Exception as exc:
-        log.warning("recherche de sous-titres echouee pour %r: %s", video_name, exc)
-        return None
 
-    found = list(subtitles.get(video) or [])
+    # noms de recherche essayes dans l'ordre : search_name propre (SxxEyy depuis la
+    # fiche) d'abord, puis titre brut du torrent en fallback (OpenSubtitles indexe
+    # parfois en numérotation absolue, que guessit lit S01E27)
+    is_file = Path(video_name).is_file()
+    candidate_names = []
+    if not is_file:
+        for n in (search_name, video_name):
+            if n and n not in candidate_names:
+                candidate_names.append(n)
+
+    video = None
+    found: list = []
+    for name in candidate_names or [None]:
+        try:
+            if is_file:
+                video = scan_video(str(Path(video_name)))  # fichier local : hash + nom (precision max)
+            else:
+                video = Video.fromname(name)
+        except Exception as exc:
+            log.warning("sub: scan de %r a echoue: %s", name or video_name, exc)
+            continue
+        if video is None:
+            log.warning("sub: Video.fromname a retourne None pour %r", name)
+            continue
+        log.info("sub: video parsée type=%s title=%r season=%r episode=%r year=%r name=%r",
+                 type(video).__name__, getattr(video, "title", None), getattr(video, "season", None),
+                 getattr(video, "episode", None), getattr(video, "year", None), getattr(video, "name", None))
+        try:
+            # only_one=False : meilleur sous-titre PAR LANGUE, puis choix nous-memes
+            # (only_one=True prenait le meilleur score global, souvent anglais, meme
+            # quand le francais etait demande en priorite)
+            subtitles = download_best_subtitles([video], lang_objs, only_one=False)
+        except Exception as exc:
+            log.warning("sub: recherche echouee pour %r: %s", name or video_name, exc)
+            continue
+        found = list(subtitles.get(video) or [])
+        log.info("sub: %d sous-titre(s) trouve(s) en %.1fs pour %r", len(found), _time.monotonic() - _t0, name or video_name)
+        for _s in found:
+            log.debug("sub:   - lang=%s score=%s provider=%s hi=%s id=%s",
+                      getattr(getattr(_s, "language", None), "alpha2", None), getattr(_s, "score", None),
+                      getattr(_s, "provider_name", None), getattr(_s, "hearing_impaired", None), getattr(_s, "id", None))
+        if found:
+            break
+        log.info("sub: rien trouve avec %r, on reessaie avec le nom suivant", name)
+
     if not found:
-        log.info("aucun sous-titre trouve pour %r", video_name)
+        log.info("sub: AUCUN sous-titre trouve pour video_name=%r search_name=%r", video_name, search_name)
         return None
     subtitle = pick_subtitle(found, languages)
+    log.info("sub: choisi lang=%s score=%s provider=%s (priorite=%s)",
+             getattr(subtitle.language, "alpha2", None), getattr(subtitle, "score", None),
+             getattr(subtitle, "provider_name", None), languages)
 
     try:
         target = cache_dir / f"{Path(video_name).stem}.{subtitle.language}.srt"
@@ -137,7 +162,8 @@ def download_subtitle(
             target.write_bytes(content)
         else:
             target.write_text(str(content), encoding="utf-8")
+        log.info("sub: ecrit %s (%d octets) en %.1fs", target, target.stat().st_size, _time.monotonic() - _t0)
         return target
     except Exception as exc:
-        log.warning("sauvegarde du sous-titre echouee: %s", exc)
+        log.warning("sub: sauvegarde du sous-titre echouee: %s", exc)
         return None
