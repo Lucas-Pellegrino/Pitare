@@ -368,17 +368,40 @@ class MediaDetailPage(QWidget):
         _alt, absolute = self._episode_search_params(season, ep)
         return absolute
 
+    def _season_context(self, season: int) -> tuple[int | None, int | None]:
+        """(last_season, episode_count de la saison demandee) depuis la fiche TMDB.
+        Sert au filtre de pertinence (ex: 'Final Season' != saison demandee)."""
+        seasons = None
+        for name, payload in self._stack:
+            if name == "seasons" and isinstance(payload, dict):
+                seasons = payload.get("seasons") or []
+        last = None
+        count = None
+        for s in seasons or []:
+            try:
+                sn = int(s.get("season_number") or 0)
+                ec = int(s.get("episode_count") or 0)
+            except (TypeError, ValueError):
+                continue
+            if sn > 0:
+                last = sn if last is None else max(last, sn)
+            if sn == season:
+                count = ec
+        return last, count
+
     def open_episode(self, season: int, episode: int) -> None:
         """Épisode -> streams via recherches multiples en parallèle (SxxEyy d'abord,
         puis variantes, numéro absolu, titres alternatifs — voir episode_queries)."""
         self.current_episode = (int(season), int(episode))
         title = self.current_title()
         alt_titles, absolute = self._episode_search_params(int(season), int(episode))
+        last_season, season_episode_count = self._season_context(int(season))
         self._start_fetch(
             "streams",
             lambda progress_cb=None, streams_cb=None: self.client.streams_progressive_multi(
                 title, int(season), int(episode), alt_titles=alt_titles, absolute=absolute,
                 progress_cb=progress_cb, streams_cb=streams_cb, cancel_event=self._cancel_event,
+                last_season=last_season, season_episode_count=season_episode_count,
             ),
             streaming=True,
         )
@@ -755,7 +778,13 @@ class MediaDetailPage(QWidget):
             title = QTableWidgetItem(stream.title)
             title.setData(Qt.ItemDataRole.UserRole, stream)
             self.streams_table.setItem(row, 0, title)
-            ep_label, ep_exact = (episode_cell_label(stream.title, *self.current_episode, self._absolute_episode()) if has_episode else ("", False))
+            if has_episode:
+                s_ep, e_ep = self.current_episode
+                last_s, ep_count = self._season_context(s_ep)
+                ep_label, ep_exact = episode_cell_label(stream.title, s_ep, e_ep, self._absolute_episode(),
+                                                       last_season=last_s, season_episode_count=ep_count)
+            else:
+                ep_label, ep_exact = "", False
             ep_item = QTableWidgetItem(ep_label or "—")
             if ep_exact:
                 f = ep_item.font()

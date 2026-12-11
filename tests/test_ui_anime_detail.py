@@ -122,9 +122,9 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
             return {"seasons": [{"season_number": 1, "episode_count": 12}]}
         def streams_progressive(self, *a, **k):
             return []
-        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None, progress_cb=None, streams_cb=None, cancel_event=None):
+        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None, progress_cb=None, streams_cb=None, cancel_event=None, **kw):
             calls.append({"title": title, "season": season, "episode": episode,
-                          "alt_titles": alt_titles, "absolute": absolute})
+                          "alt_titles": alt_titles, "absolute": absolute, **kw})
             return []
         def streams(self, *a, **k):
             return []
@@ -143,4 +143,5 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
     assert c["title"] == "Naruto" and c["season"] == 1 and c["episode"] == 2
     assert "Naruto EN" in (c["alt_titles"] or []) and "ナルト" in (c["alt_titles"] or [])
     assert c["absolute"] == 2  # mono-saison synthétique : absolu = épisode
+    assert c["last_season"] == 1 and c["season_episode_count"] == 12  # contexte saisons transmis
     page.deleteLater()

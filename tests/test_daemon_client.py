@@ -811,8 +811,61 @@ def test_episode_cell_label():
     from pitare.daemon.client import episode_cell_label
 
     assert episode_cell_label("Shingeki no Kyojin S02E03 1080p", 2, 3, 28) == ("S02E03", True)
-    assert episode_cell_label("Shingeki no Kyojin S2 - 28 [1080p]", 2, 3, 28) == ("S02E03", True)
+    # sans contexte de saison, "S2 - 28" reste un marqueur brut non exact
+    assert episode_cell_label("Shingeki no Kyojin S2 - 28 [1080p]", 2, 3, 28) == ("#28", False)
+    # avec episode_count de la saison (12 < 28) : c'est un numéro absolu -> exact
+    assert episode_cell_label("Shingeki no Kyojin S2 - 28 [1080p]", 2, 3, 28, season_episode_count=12) == ("S02E03", True)
+    # "Final Season" résolue via last_season=4 : autre saison -> marqueur brut non exact
+    assert episode_cell_label("Shingeki no Kyojin - The Final Season - 27 [1080p]", 2, 2, 27, last_season=4) == ("#27", False)
     assert episode_cell_label("Shingeki no Kyojin S2 - 27 [1080p]", 2, 3, 28) == ("#27", False)
     assert episode_cell_label("Shingeki no Kyojin S03E01 1080p", 2, 3, 28) == ("S03E01", False)
     assert episode_cell_label("Shingeki no Kyojin Saison 2 complete", 2, 3, 28) == ("", False)
     assert episode_cell_label("Film 2026 1080p WEB-DL", 2, 3, 28) == ("", False)
+
+
+def test_episode_conflict_mentioned_season():
+    """Une saison explicitement mentionnée et différente de la saison demandée
+    fait conflit ('The Final Season - 27' pour S02E02, last_season=4)."""
+    from pitare.daemon.client import _episode_conflict, _mentioned_season
+
+    assert _mentioned_season("Shingeki no Kyojin - The Final Season - 27", last_season=4) == 4
+    assert _mentioned_season("Shingeki no Kyojin Season 2 - 27") == 2
+    assert _mentioned_season("Shingeki no Kyojin S2 - 27") == 2
+    assert _mentioned_season("Shingeki no Kyojin S02E03 1080p") is None  # SxxEyy n'est pas une mention de saison
+    assert _episode_conflict("Shingeki no Kyojin - The Final Season - 27 VOSTFR", 2, 2, 27, last_season=4)
+    assert not _episode_conflict("Shingeki no Kyojin - 27 [1080p]", 2, 2, 27)  # absolu global = exact
+    # "S2 - 27" avec S2 = 12 épisodes : 27 > 12 -> numéro absolu 27 = S02E02 -> pas de conflit
+    assert not _episode_conflict("Shingeki no Kyojin S2 - 27 [1080p]", 2, 2, 27, season_episode_count=12)
+    # "S2 - 28" = absolu 28 = S02E03, pas S02E02 -> conflit
+    assert _episode_conflict("Shingeki no Kyojin S2 - 28 [1080p]", 2, 2, 27, season_episode_count=12)
+
+
+def test_streams_progressive_multi_emits_partial_ndjson():
+    """streams_progressive_multi forward les events NDJSON 'streams' partiels :
+    streams_cb est appelé avec du contenu AVANT la fin de la recherche."""
+    import json as _json
+
+    class NDResp:
+        status_code = 200
+        headers = {"Content-Type": "application/x-ndjson"}
+        def __init__(self, lines): self._lines = lines
+        def iter_lines(self, decode_unicode=True):
+            for ln in self._lines:
+                yield ln
+
+    class Sess:
+        def request(self, method, url, params=None, **kw):
+            assert url.endswith("/api/search/torrents")
+            if "S01E02" in params["query"]:
+                return NDResp([
+                    _json.dumps({"type": "streams", "streams": [
+                        {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Naruto S01E02 1080p", "seeds": 5, "info_hash": "a" * 40}]}),
+                    _json.dumps({"type": "results", "streams": []}),
+                ])
+            return NDResp([_json.dumps({"type": "results", "streams": []})])
+
+    c = ElementumClient(session=Sess())
+    partials = []
+    out = c.streams_progressive_multi("Naruto", 1, 2, streams_cb=lambda s: partials.append(list(s)))
+    assert partials and partials[0], "au moins un partiel avec du contenu avant la fin"
+    assert any(r.title == "Naruto S01E02 1080p" for r in out)

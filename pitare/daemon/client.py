@@ -122,7 +122,25 @@ _SXXEYY_ALL_RE = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})")
 _EP_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(?:-\s*(\d{1,3})(?![0-9.])|\s[Ee]\s*(\d{1,3})\b)")
 
 
-def episode_cell_label(name: str, season: int, episode: int, absolute: int | None = None) -> tuple[str, bool]:
+def _mentioned_season(name: str, last_season: int | None = None) -> int | None:
+    """Saison explicitement mentionnée dans le titre : 'Saison 2', 'Season 2',
+    'S2' isolé, ou 'Final/Last Season' (résolue via last_season). None sinon.
+    Un SxxEyy n'est PAS une mention de saison (géré à part)."""
+    low = (name or "").lower()
+    m = re.search(r"(?:saison|season|temporada|cour)\s*(\d{1,2})\b", low)
+    if m:
+        return int(m.group(1))
+    if "final season" in low or "last season" in low:
+        return last_season
+    # "S2" isolé (pas "S02E03" : le chiffre est suivi d'une lettre/chiffre)
+    m = re.search(r"(?<![0-9a-z])s(\d{1,2})(?![0-9a-z])", low)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def episode_cell_label(name: str, season: int, episode: int, absolute: int | None = None,
+                       last_season: int | None = None, season_episode_count: int | None = None) -> tuple[str, bool]:
     """Label de la colonne Épisode de la table des streams :
     ('S02E03', True) si le torrent correspond exactement à l'épisode demandé
     (SxxEyy identique, ou numéro isolé égal à l'épisode ou au numéro absolu),
@@ -133,36 +151,70 @@ def episode_cell_label(name: str, season: int, episode: int, absolute: int | Non
     if m:
         s, e = int(m.group(1)), int(m.group(2))
         return f"S{s:02d}E{e:02d}", (s, e) == (season, episode)
+    ms = _mentioned_season(name, last_season)
     cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
     if cands:
         c = cands[0]
+        if ms is not None and ms != season:
+            # autre saison mentionnée (ex: "Final Season - 27" pour S02E02) :
+            # le numéro est relatif à CETTE saison, jamais exact ici
+            return f"#{c}", False
+        if ms == season:
+            # numéro relatif à la saison demandée (ex: "S2 - 28") : exact si c'est
+            # l'épisode, ou si c dépasse le nb d'épisodes de la saison (alors c'est
+            # un numéro absolu, ex: "S2 - 28" = absolu 28)
+            if c == episode:
+                return f"S{season:02d}E{episode:02d}", True
+            if season_episode_count is not None and c > season_episode_count and (c == absolute or c == episode):
+                return f"S{season:02d}E{episode:02d}", True
+            return f"#{c}", False
         exact = c == episode or c == absolute
         return (f"S{season:02d}E{episode:02d}" if exact else f"#{c}", exact)
     return "", False
 
 
-def _episode_conflict(name: str, season: int, episode: int, absolute: int | None) -> bool:
+def _episode_conflict(name: str, season: int, episode: int, absolute: int | None,
+                      last_season: int | None = None, season_episode_count: int | None = None) -> bool:
     """True si le titre du torrent désigne CLAIREMENT un autre épisode que
-    (season, episode) : un SxxEyy présent mais différent, ou un numéro isolé
-    ("- 27", " E27") qui n'est ni l'épisode ni le numéro absolu demandé.
+    (season, episode) :
+    - un SxxEyy présent mais différent de (season, episode) ;
+    - une saison explicitement mentionnée ("Saison 3", "S2", "Final Season")
+      différente de la saison demandée (ex: "The Final Season - 27" pour S02E02) ;
+    - un numéro isolé ("- 27", " E27") qui ne correspond ni à l'épisode ni au numéro
+      absolu — sauf si la saison est mentionnée et que le numéro est relatif à
+      cette saison (alors il ne compte que s'il == episode, ou si > episode_count
+      de la saison auquel cas c'est un numéro absolu).
     Les packs de saison sans marqueur ("Saison 2 Complete") ne sont pas des conflits."""
     name = name or ""
     pairs = _SXXEYY_ALL_RE.findall(name)
     if pairs and all((int(s), int(e)) != (season, episode) for s, e in pairs):
         return True
-    cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
-    if cands and all(c != episode and c != absolute for c in cands):
+    ms = _mentioned_season(name, last_season)
+    if ms is not None and ms != season:
         return True
+    cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+    if cands:
+        c = cands[0]
+        if ms == season:
+            if c == episode:
+                return False
+            if season_episode_count is not None and c > season_episode_count:
+                return c != absolute and c != episode
+            return True
+        if c != episode and c != absolute:
+            return True
     return False
 
 
 def _sort_episode_streams(results: list, season: int, episode: int, title: str = "",
-                          absolute: int | None = None) -> list:
+                          absolute: int | None = None,
+                          last_season: int | None = None,
+                          season_episode_count: int | None = None) -> list:
     """Filtre + tri de pertinence pour un episode : on écarte les torrents qui
-    désignent un autre épisode (SxxEyy différent, numéro isolé différent), puis
-    on trie : SxxEyy de l'épisode demandé d'abord, puis le numéro absolu si fourni
-    (anime : "Titre - 27", "Titre E27"), puis pertinence par rapport au titre de la
-    serie, puis seeders.
+    désignent un autre épisode (SxxEyy différent, autre saison mentionnée, numéro
+    isolé différent — voir _episode_conflict), puis on trie : SxxEyy de l'épisode
+    demandé d'abord, puis le numéro absolu si fourni (anime : "Titre - 27",
+    "Titre E27"), puis pertinence par rapport au titre de la serie, puis seeders.
 
     Sans cela, les providers renvoient les memes packs de saison ou des contenus
     sans rapport en tete pour chaque episode. Si le filtre éliminait tout, on
@@ -179,7 +231,9 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
             return True
         return bool(abs_pat and abs_pat.search(name))
 
-    filtered = [r for r in results if not _episode_conflict(r.title, season, episode, absolute)]
+    filtered = [r for r in results if not _episode_conflict(r.title, season, episode, absolute,
+                                                            last_season=last_season,
+                                                            season_episode_count=season_episode_count)]
     if filtered:
         results = filtered
     return sorted(
@@ -458,6 +512,8 @@ class ElementumClient:
         season: int | None = None,
         episode: int | None = None,
         title: str = "",
+        last_season: int | None = None,
+        season_episode_count: int | None = None,
     ) -> list[TorrentResult]:
         """Streams (torrents) d'un media via /api/movies/{id}/streams ou /api/shows/.../streams.
 
@@ -481,7 +537,8 @@ class ElementumClient:
         results = [self._stream_to_result(s, tmdb_id, kind) for s in items if isinstance(s, dict)]
         results = dedup_streams(results)
         if kind == "episode" and season is not None and episode is not None:
-            results = _sort_episode_streams(results, int(season), int(episode), title)
+            results = _sort_episode_streams(results, int(season), int(episode), title,
+                                            last_season=last_season, season_episode_count=season_episode_count)
         elif kind == "movie" and title:
             results = _sort_movie_streams(results, title)
         return results
@@ -495,6 +552,8 @@ class ElementumClient:
         title: str = "",
         progress_cb=None,
         streams_cb=None,
+        last_season: int | None = None,
+        season_episode_count: int | None = None,
     ) -> list[TorrentResult]:
         """Streams d'un media via la recherche brute NDJSON (patch daemon) : les
         resultats arrivent provider par provider, dedupliques et tries a chaque
@@ -516,7 +575,8 @@ class ElementumClient:
         def _sort(current: list) -> list:
             current = dedup_streams(current)
             if kind == "episode":
-                return _sort_episode_streams(current, int(season), int(episode), title)
+                return _sort_episode_streams(current, int(season), int(episode), title,
+                                             last_season=last_season, season_episode_count=season_episode_count)
             if title:
                 return _sort_movie_streams(current, title)
             return current
@@ -533,7 +593,9 @@ class ElementumClient:
                                     alt_titles: list[str] | None = None,
                                     absolute: int | None = None,
                                     progress_cb=None, streams_cb=None,
-                                    cancel_event: "threading.Event | None" = None) -> list[TorrentResult]:
+                                    cancel_event: "threading.Event | None" = None,
+                                    last_season: int | None = None,
+                                    season_episode_count: int | None = None) -> list[TorrentResult]:
         """Lance build_episode_queries(...) en parallèle (un thread par query),
         merge au fur et à mesure via streams_cb, dedup + tri épisode au final.
         La query SxxEyy est toujours incluse (première).
@@ -555,12 +617,27 @@ class ElementumClient:
         answered = 0  # queries ayant répondu (même vide) : une query qui plante ne fait pas échouer les autres
 
         def _sort_current() -> list:
-            return _sort_episode_streams(dedup_streams(list(seen)), int(season), int(episode), title, absolute=absolute)
+            return _sort_episode_streams(dedup_streams(list(seen)), int(season), int(episode), title,
+                                           absolute=absolute, last_season=last_season,
+                                           season_episode_count=season_episode_count)
+
+        def _emit() -> None:
+            """Accumule + émet l'état courant (dedup + filtre + tri) via streams_cb."""
+            if streams_cb is not None and not _cancelled():
+                streams_cb(_sort_current())
 
         def _run(q: str) -> None:
             nonlocal answered
+            # streams_cb en local : search_torrents émet les partiels NDJSON provider
+            # par provider -> l'UI les recoit au fur et a mesure, pas qu'à la fin
+            def _on_partial(partial: list) -> None:
+                with lock:
+                    if _cancelled():
+                        return
+                    seen.extend(partial)
+                    _emit()
             try:
-                res = self.search_torrents(q)
+                res = self.search_torrents(q, streams_cb=_on_partial if streams_cb is not None else None)
             except Exception as exc:  # DaemonError ou autre : cette query échoue, les autres continuent
                 with lock:
                     errors.append(str(exc))
@@ -570,8 +647,7 @@ class ElementumClient:
                     return  # ne rien émettre ni accumuler après annulation
                 answered += 1
                 seen.extend(res)
-                if streams_cb is not None and not _cancelled():
-                    streams_cb(_sort_current())
+                _emit()
 
         threads = [threading.Thread(target=_run, args=(q,), daemon=True) for q in queries]
         for t in threads:
