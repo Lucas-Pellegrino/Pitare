@@ -327,6 +327,7 @@ class ElementumClient:
         api_prefix: str = "",
         timeout: float = 30.0,
         session: requests.Session | None = None,
+        lang: str = "",
     ) -> None:
         if host not in ("127.0.0.1", "localhost", "::1"):
             raise ValueError("le client ne communique qu'avec une adresse locale (127.0.0.1)")
@@ -335,6 +336,14 @@ class ElementumClient:
         self.api_prefix = api_prefix.strip("/")
         self.timeout = timeout
         self._session = session or requests.Session()
+        self.lang = lang or ""
+
+    def set_lang(self, lang: str) -> None:
+        """Langue TMDB envoyee en param `lang` sur toutes les requetes GET api/*
+        (titres, synopsis, genres localises ; images/logos/videos demandes d'abord
+        dans cette langue, puis la 2e langue du daemon, puis anglais).
+        Chaîne vide = langue par defaut du daemon."""
+        self.lang = (lang or "").strip()[:8]
 
     @property
     def base_url(self) -> str:
@@ -346,6 +355,9 @@ class ElementumClient:
 
     def _request(self, method: str, path: str, params: dict | None = None, payload: dict | None = None,
                  timeout: float | None = None) -> Any:
+        if method == "GET" and self.lang and path.startswith("api/"):
+            params = dict(params or {})
+            params.setdefault("lang", self.lang)
         try:
             resp = self._session.request(method, self._url(path), params=params, json=payload,
                                          timeout=timeout if timeout is not None else self.timeout)
@@ -423,8 +435,9 @@ class ElementumClient:
             "torrents_active": len(torrents) if isinstance(torrents, list) else 0,
         }
 
-    def search(self, query: str, media_type: str | None = None) -> list[TorrentResult]:
-        """Recherche TMDB (/api/search) : retourne des medias (uri vide, tmdb_id dans extra)."""
+    def search(self, query: str, media_type: str | None = None, page: int = 1) -> list[TorrentResult]:
+        """Recherche TMDB (/api/search) : retourne des medias (uri vide, tmdb_id dans extra).
+        `page` permet de paginer les resultats TMDB (PageParam)."""
         wanted = [media_type] if media_type else ["movie", "show"]
         mapping = {"film": "movie", "movie": "movie", "serie": "show", "tv": "show", "show": "show"}
         items: list[dict] = []
@@ -432,10 +445,10 @@ class ElementumClient:
             api_type = mapping.get(t, t)
             if api_type not in ("movie", "show"):
                 continue
-            data = self._get("api/search", params={"query": query, "type": api_type})
-            page = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
-            if isinstance(page, list):
-                items += [i for i in page if isinstance(i, dict)]
+            data = self._get("api/search", params={"query": query, "type": api_type, "page": int(page)})
+            page_items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+            if isinstance(page_items, list):
+                items += [i for i in page_items if isinstance(i, dict)]
         return [self._media_to_result(i) for i in items]
 
     def search_torrents(self, query: str, progress_cb=None, streams_cb=None) -> list[TorrentResult]:

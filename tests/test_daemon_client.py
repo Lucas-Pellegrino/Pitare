@@ -869,3 +869,48 @@ def test_streams_progressive_multi_emits_partial_ndjson():
     out = c.streams_progressive_multi("Naruto", 1, 2, streams_cb=lambda s: partials.append(list(s)))
     assert partials and partials[0], "au moins un partiel avec du contenu avant la fin"
     assert any(r.title == "Naruto S01E02 1080p" for r in out)
+
+
+def test_lang_injected_on_api_get_when_set():
+    seen = {}
+
+    def handler(method, url, params=None, payload=None):
+        seen.update(params or {})
+        return make_response({"items": []})
+
+    c = client_with(handler)
+    c.set_lang("fr")
+    c.search("matrix", "movie")
+    assert seen.get("lang") == "fr"
+
+
+def test_lang_not_sent_by_default_and_not_on_post_or_non_api():
+    seen = []
+
+    def handler(method, url, params=None, payload=None):
+        seen.append((method, url, dict(params or {})))
+        return make_response({"items": []} if "search" in url else {})
+
+    c = client_with(handler)
+    c.search("matrix", "movie")
+    assert "lang" not in seen[-1][2]
+    c.set_lang("en")
+    c._post("api/watched/movie", {"tmdb_id": 1})
+    assert "lang" not in seen[-1][2]  # POST non concerne
+    c._get("status")
+    assert "lang" not in seen[-1][2]  # hors prefixe api/ non concerne
+    c.search("matrix", "movie", page=2)
+    assert seen[-1][2]["lang"] == "en" and seen[-1][2]["page"] == 2
+
+
+def test_lang_does_not_override_explicit_param():
+    seen = {}
+
+    def handler(method, url, params=None, payload=None):
+        seen.update(params or {})
+        return make_response({"items": []})
+
+    c = client_with(handler)
+    c.set_lang("fr")
+    c._get("api/search", params={"query": "x", "type": "movie", "lang": "de"})
+    assert seen["lang"] == "de"

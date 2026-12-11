@@ -134,6 +134,7 @@ def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow
         host=settings.daemon_host,
         port=settings.daemon_port,
         api_prefix=settings.api_prefix,
+        lang=settings.language,
     )
     manager = DaemonManager(
         client, settings.daemon_path, settings.autostart_daemon, work_dir=default_config_dir() / "daemon"
