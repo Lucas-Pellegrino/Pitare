@@ -28,7 +28,7 @@ index 0000000..15265d4
 +//
 +//	{"type":"progress","done":2,"total":8,"waiting":["YTS","1337x"]}
 +//	{"type":"streams","streams":[...]}   (partiel, un par provider repondu)
-+	{"type":"results","streams":[...]}   (final, tous providers)
++//	{"type":"results","streams":[...]}   (final, tous providers)
 +//
 +// Le client peut aussi parler a un daemon non patche : reponse JSON classique (liste).
 +// Mise en cache sous la cle xxhash(query), comme la route Kodi /search.
