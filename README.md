@@ -1,6 +1,6 @@
 # Pitare
 
-Version 0.3.0 — recherche unifiée (TMDB + AniList + providers) à sections, onglets Films/Séries/Anime, design « Nocturne », lecteur mpv + fallback VLC.
+Version 0.4.0 — recherche unifiée (TMDB + AniList + providers) à sections, onglets Films/Séries/Anime, design « Nocturne », lecteur mpv + fallback VLC.
 
 Client desktop **natif** de recherche et lecture de torrents, base sur le daemon
 [Elementum](https://github.com/elgatito/elementum) (GPL v3). Aucune web app, aucun
@@ -94,8 +94,8 @@ lancement (le binaire embarque, buildé depuis nos sources patchées, est extrai
 vers un chemin stable puis lancé).
 
 - **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
-  `pitare_0.3.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
-  daemon `elementum` buildé depuis nos sources patchées (artefact CI), version lue depuis `pyproject.toml`). Installation : `sudo dpkg -i pitare_0.3.0_arm64.deb`
+  `pitare_0.4.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
+  daemon `elementum` buildé depuis nos sources patchées (artefact CI), version lue depuis `pyproject.toml`). Installation : `sudo dpkg -i pitare_0.4.0_arm64.deb`
   (`mpv`, `libgl1`, `libegl1`, `libxkbcommon0` sont tires automatiquement via les
   dependances `apt` declarees). Lancement : `pitare` ou l'entree de bureau.
   Les .deb amd64 et arm64 sont aussi construits automatiquement par la CI

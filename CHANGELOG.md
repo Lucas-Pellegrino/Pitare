@@ -1,5 +1,48 @@
 # CHANGELOG
 
+## v0.4.0 — 2026-12-11
+
+222 commits depuis v0.3.0 : refonte visuelle « step up », sous-titres automatiques
+fonctionnels (y compris dans l'exe packagé), bibliothèque v2, file d'attente et
+lecture automatique de l'épisode suivant.
+
+### UI / expérience
+- Palette de commandes **Ctrl+K** (top bar façon Win11) remplaçant la barre de recherche : recherche live debounce 300 ms, actions rapides, transitions de vue 180 ms
+- **Hero backdrop 340 px + scrim** sur la fiche détail (pattern Netflix) avec boutons d'action ; badge « dans ma bibliothèque » (favori/suivi/en cours à X %)
+- **Sidebar en rail repliable** (64 px, tooltips, état persisté) + badges compteurs (téléchargements actifs, lectures en cours)
+- Écran d'accueil recherche (suggestions, tendances, reprendre) + hero « Reprendre » pleine largeur quand une lecture est en cours
+- Skeletons shimmer pendant le chargement, **toasts in-app** (pause au survol, toast avec action persistant, toast cliquable), hover poster → backdrop sur les cartes, titres de cartes sur 2 lignes
+- Collapse animé des sections, transitions QSS 150 ms sur tous les contrôles, **chrome Windows 11 natif via DWM** (coins arrondis, Mica optionnel désactivé par défaut, setting `win11_mica`)
+- Fiche détail non bloquante (header immédiat), lignes riches 64 px pour saisons/épisodes, chips (note, année, genres, saisons, durée, statut) + casting, **colonne Épisode** et résultats partiels visibles pendant la recherche, chips de filtres rapides sur les streams (4K/1080p/720p, seeders ≥ 10)
+
+### Lecture / streams
+- Recherche épisodes **multi-queries en parallèle** (SxxEyy + numéro absolu + titres alt AniList), merge et dédup des streams entre providers (info-hash, sinon titre normalisé + taille, `also_on`), tri pertinence : SxxEyy d'abord, packs de saison en dernier ; partiels NDJSON affichés en direct
+- Tri **numérique** des colonnes Seeds/Taille (plus de « 97 » > « 864 »)
+- **File d'attente** dédiée (lire/retirer/vider) + **lecture automatique de l'épisode suivant** en fin de lecture (≥ 98 %, setting `auto_next_episode`)
+- Mini-lecteur enrichi : vitesse 0.5x–2x, plein écran (mpv + VLC) ; overlay de lancement avec stats live (buffer %, vitesse DL, peers, seeds)
+- Reprise à la **position réelle** mpv (« Reprendre à MM:SS ») ; plus de fermeture immédiate quand l'épisode était vu à 100 % (reprise seulement entre 2 % et 98 %)
+- Repli automatique sur le stream suivant **supprimé**
+
+### Sous-titres
+- Recherche par nom d'épisode (**SxxEyy construit depuis la fiche**, fallback sur le titre brut du torrent), sélection par langue prioritaire, `only_one=False`
+- Téléchargement du .srt **en parallèle** du démarrage de la lecture, ajout à chaud (`sub-add` mpv) s'il arrive après le start + toast « Sous-titre {lang} activé »
+- Choix de la langue au lancement d'un stream (dialogue + « mémoriser » persisté), transmise au lecteur (`--slang` mpv / `--sub-language` VLC)
+- Compatibilité **subliminal 2.8** (babelfish, set de langues, `subtitle.content`) et embarquement complet dans l'exe PyInstaller (`collect_submodules`/`collect_data_files` pour subliminal/babelfish/guessit/rebulk + data files babelfish)
+- Log fichier DEBUG (`%APPDATA%/pitare/pitare.log`, préfixes `sub:` / `play worker:`) pour diagnostiquer
+
+### Bibliothèque
+- **Bibliothèque v2** : sections carrousel repliables (En cours / Favoris / Suivi / Vus / Torrents bruts / Historique groupé), filtre, tri, menus contextuels (épisode suivant, marquer vu, supprimer)
+- Favoris/suivi sur la fiche média, épisodes vus (badge + marquer vu/non vu, auto à 98 %), recherche globale incluant la bibliothèque locale
+
+### Correctifs divers
+- i18n FR/EN : réparation du double mojibake UTF-8/cp1252, textes en dur remplacés par des clés i18n
+- `blocked_providers.json` appliqué au démarrage et embarqué dans l'exe et le .deb
+- Sidebar sans overflow horizontal, taille minimale de fenêtre réduite, table des streams sur toute la hauteur de la fiche
+
+### CI / packaging
+- Workflow `build-packages.yml` sur tag `v*` : garde-fou tag == version `pyproject.toml`, exe Windows + **.deb amd64 et arm64** (QEMU) + SHA256SUMS, publiés en release GitHub
+- **356 tests** passent (`QT_QPA_PLATFORM=offscreen py -3.12 -m pytest -q`)
+
 ## v0.3.0 — 2026-12-10
 
 Stabilisation post-audit (voir `docs/AUDIT-3.md`).
