@@ -274,3 +274,40 @@ def test_year_filter_placeholder_and_width(app, browse_calls, tmp_path):
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, monkeypatch):
+    """A1 : un filtre change pendant un chargement AniList en cours ne doit pas
+    etre ignore : l'ancien worker est annulé et un NOUVEAU worker est relancé
+    avec le nouvel état des filtres (dernier état gagne)."""
+    import threading
+
+    from PySide6.QtTest import QTest
+
+    import pitare.ui.anime_tab as at
+
+    gate = threading.Event()
+    calls = []
+
+    def fake_browse(page=1, per_page=24, sort="POPULARITY_DESC", search="", filters=None, **k):
+        calls.append({"sort": sort, "search": search, "filters": dict(filters or {})})
+        gate.wait(5)  # bloque tant que le test ne l'a pas libéré
+        return _entries(5)
+
+    monkeypatch.setattr(at, "browse_anime", fake_browse)
+    monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)  # __init__ lance reload() -> worker 1 bloqué
+    QTest.qWait(100)
+    first = w._worker
+    assert first is not None and first.isRunning()
+    w.format_filter.setCurrentIndex(1)  # "TV" : déclenche reload() pendant que worker 1 tourne
+    QTest.qWait(100)
+    assert w._worker is not None and w._worker is not first  # un NOUVEAU worker a été lancé
+    assert first in w._graveyard or first.cancelled  # l'ancien a été annulé proprement
+    gate.set()
+    assert _wait_worker(w)
+    assert len(calls) >= 2  # le nouveau worker a bien ré-appelé browse_anime
+    assert calls[-1]["filters"].get("format") == "TV"  # ... avec le nouvel état des filtres
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

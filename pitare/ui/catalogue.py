@@ -243,7 +243,7 @@ class CatalogueWidget(QWidget):
         """Recharge la liste depuis la page 1 du serveur (changement de liste,
         de genre ou d'année)."""
         if self._worker is not None and self._worker.isRunning():
-            return
+            self._release_worker()  # annulation coopérative (graveyard), puis on relance avec l'état courant
         self.page = 0
         self.server_page = 0
         self.server_exhausted = False

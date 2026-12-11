@@ -342,9 +342,7 @@ class AnimeTab(QWidget):
 
     def reload(self) -> None:
         if self._worker is not None:
-            if self._worker.isRunning():
-                return
-            self._release_worker()  # worker fini mais signal pas encore traite
+            self._release_worker()  # en cours -> annulé ; fini mais signal pas traité -> libéré ; on relance dans les deux cas
         self.page = 0
         _, kwargs = LISTS[self.list_filter.currentIndex()]
         kwargs = dict(kwargs)

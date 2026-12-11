@@ -203,3 +203,32 @@ def test_catalogue_has_no_quality_filter_and_keeps_all_items(app, catalogue):
     # C1: le filtre qualite n'a plus de sens sur des medias TMDB (quality jamais renseigne)
     assert not hasattr(catalogue, "quality_filter")
     assert sorted(_titles(catalogue)) == ["Alpha", "Beta", "Gamma"]
+
+def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, monkeypatch):
+    """C6 : un filtre change pendant un chargement en cours ne doit pas etre
+    ignore silencieusement : l'ancien worker est annule (graveyard) et un
+    NOUVEAU worker est relance avec l'etat courant des filtres."""
+    import threading
+
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    gate = threading.Event()
+
+    class BlockingClient(FakeClient):
+        def list(self, *a, **k):
+            gate.wait(5)  # bloque tant que le test ne l'a pas libéré
+            return list(RESULTS)
+
+    client = BlockingClient()
+    w = CatalogueWidget(client)
+    w.ensure_loaded()  # worker 1 démarre et bloque dans list()
+    QTest.qWait(100)
+    first = w._worker
+    assert first is not None and first.isRunning()
+    idx = next(i for i in range(w.genre_filter.count()) if w.genre_filter.itemData(i) == 28)
+    w.genre_filter.setCurrentIndex(idx)  # déclenche reload() pendant que worker 1 tourne
+    QTest.qWait(100)
+    assert w._worker is not None and w._worker is not first  # un NOUVEAU worker a été lancé
+    assert first in w._graveyard or first.cancelled  # l'ancien a été annulé proprement
+    gate.set()
+    _wait_loaded(w)
+    w.stop(); w.close(); w.deleteLater()
