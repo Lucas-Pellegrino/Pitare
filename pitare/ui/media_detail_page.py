@@ -189,6 +189,30 @@ class MediaDetailPage(QWidget):
         self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.streams_table.customContextMenuRequested.connect(self._on_streams_context_menu)
         self.streams_table.setVisible(False)
+        # chips de filtres rapides au-dessus de la table (qualité + seeders)
+        self.streams_filters = QWidget()
+        self.streams_filters.setObjectName("streamsFilters")
+        sf = QHBoxLayout(self.streams_filters)
+        sf.setContentsMargins(0, 0, 0, 0)
+        sf.setSpacing(8)
+        self._quality_filter = ""
+        self._quality_chips: dict[str, QPushButton] = {}
+        for label, q in ((tr("filter.quality.all"), ""), ("4K", "4k"), ("1080p", "1080p"), ("720p", "720p")):
+            b = QPushButton(label)
+            b.setObjectName("chip")
+            b.setCheckable(True)
+            b.clicked.connect(lambda _c, q=q: self._set_quality_filter(q))
+            sf.addWidget(b)
+            self._quality_chips[q] = b
+        self._quality_chips[""].setChecked(True)
+        self.seeds_chip = QPushButton(tr("streams.chip.seeds"))
+        self.seeds_chip.setObjectName("chip")
+        self.seeds_chip.setCheckable(True)
+        self.seeds_chip.clicked.connect(lambda _c: self._render_streams_table())
+        sf.addWidget(self.seeds_chip)
+        sf.addStretch(1)
+        self.streams_filters.setVisible(False)
+        self.content_layout.addWidget(self.streams_filters)
         self.content_layout.addWidget(self.streams_table, 1)
 
         # etats loading / error — progressbar indeterminee dans la zone liste
@@ -660,11 +684,32 @@ class MediaDetailPage(QWidget):
             self.streams = list(payload or [])
             self._render_streams_table()
 
+    def _set_quality_filter(self, q: str) -> None:
+        self._quality_filter = q
+        for k, b in self._quality_chips.items():
+            b.setChecked(k == q)
+        self._render_streams_table()
+
+    def _filtered_streams(self) -> list:
+        """Streams filtrés par les chips (qualité, seeders min)."""
+        out = list(self.streams)
+        q = self._quality_filter
+        if q:
+            ql = q.lower()
+            def _match(s):
+                rq = (s.quality or "").lower()
+                return ql in rq or (ql == "4k" and ("2160" in rq or "4k" in rq))
+            out = [s for s in out if _match(s)]
+        if self.seeds_chip.isChecked():
+            out = [s for s in out if (s.seeders or 0) >= 10]
+        return out
+
     def _render_streams_table(self) -> None:
-        """Peuple la table depuis self.streams (appelé aussi a chaque resultat partiel NDJSON)."""
+        """Peuple la table depuis self.streams filtrés (appelé aussi a chaque resultat partiel NDJSON)."""
         self.streams_table.setSortingEnabled(False)  # remplissage dans l'ordre de pertinence
         self.streams_table.setRowCount(0)
-        for rank, stream in enumerate(self.streams):
+        self.streams_filters.setVisible(bool(self.streams))
+        for rank, stream in enumerate(self._filtered_streams()):
             row = self.streams_table.rowCount()
             self.streams_table.insertRow(row)
             title = QTableWidgetItem(stream.title)

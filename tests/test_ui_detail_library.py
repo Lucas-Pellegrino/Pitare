@@ -193,3 +193,29 @@ def test_detail_page_uses_hero(app, tmp_path):
     assert page.hero.isAncestorOf(page.fav_btn)
     page.close()
     page.deleteLater()
+
+
+def test_streams_quality_chips_filter(app, tmp_path):
+    """Les chips de la fiche filtrent la table des streams (qualité, seeders)."""
+    from pitare.daemon.client import TorrentResult
+
+    lib = Library(tmp_path / "lib.json")
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    page.streams = [
+        TorrentResult(title="4K", uri="magnet:4k", media_type="movie", quality="2160p", seeders=100),
+        TorrentResult(title="1080p low seeds", uri="magnet:1080", media_type="movie", quality="1080p", seeders=2),
+        TorrentResult(title="720p", uri="magnet:720", media_type="movie", quality="720p", seeders=50),
+    ]
+    page._render_streams_table()
+    assert page.streams_table.rowCount() == 3
+    page._set_quality_filter("1080p")
+    assert page.streams_table.rowCount() == 1
+    page._set_quality_filter("4k")
+    assert page.streams_table.rowCount() == 1  # 2160p matche 4K
+    page._set_quality_filter("")
+    page.seeds_chip.setChecked(True)
+    page._render_streams_table()
+    assert page.streams_table.rowCount() == 2  # seeders >= 10 uniquement
+    page.close()
+    page.deleteLater()
