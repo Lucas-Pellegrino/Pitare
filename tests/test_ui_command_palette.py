@@ -58,6 +58,18 @@ class FakeClient:
         return [TorrentResult(title="Matrix.1080p", uri="magnet:?xt=urn:btih:m", media_type="torrent",
                               quality="1080p", seeders=42)]
 
+    def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
+        return []
+
+    def movie(self, tmdb_id):
+        return {"tmdb_id": tmdb_id, "title": "The Matrix", "runtime": 136}
+
+    def show(self, tmdb_id):
+        return {"tmdb_id": tmdb_id, "seasons": []}
+
+    def season(self, tmdb_id, n):
+        return {"season_number": n, "episodes": []}
+
 
 class FakePlayer:
     def __init__(self):
@@ -151,6 +163,15 @@ def test_palette_enter_media_opens_detail(app, window):
     QTest.qWait(50)
     assert window.stack.currentIndex() == 6  # fiche plein écran
     assert not pal.isVisible()
+    # attend la fin des workers de la fiche (streams + fiche détaillée) avant teardown
+    dp = window.detail_page
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline:
+        busy = (dp._worker is not None and dp._worker.isRunning()) or \
+               (dp._detail_worker is not None and dp._detail_worker.isRunning())
+        if not busy:
+            break
+        QTest.qWait(30)
     window._on_detail_back()
 
 

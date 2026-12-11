@@ -28,6 +28,9 @@ class StubClient:
     def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
         return []
 
+    def movie(self, tmdb_id):
+        return {"tmdb_id": tmdb_id, "title": "Fight Club", "runtime": 139}
+
     def streams(self, tmdb_id, kind, season=None, episode=None, title=""):
         return []
 
