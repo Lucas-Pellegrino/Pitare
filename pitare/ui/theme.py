@@ -351,6 +351,18 @@ QLabel#busyText {{ color: {t['text']}; font-size: {ty['subtitle']}px; font-weigh
 /* --- fiche détail --- */
 QLabel#breadcrumb {{ color: {t['muted']}; font-size: {ty['body']}px; }}
 
+/* --- command palette --- */
+QDialog#commandPalette {{ background: {t['surface']}; border: 1px solid {t['border_strong']}; border-radius: 14px; }}
+QLineEdit#paletteInput {{ padding: 10px 12px; font-size: 15px; }}
+QListWidget#paletteList {{ background: transparent; border: none; outline: none; }}
+QListWidget#paletteList::item {{ padding: 8px 10px; border-radius: 8px; color: {t['text']}; }}
+QListWidget#paletteList::item:hover {{ background: {t['surface_2']}; }}
+QListWidget#paletteList::item:selected {{ background: {t['accent_soft']}; color: {t['text']}; }}
+QLabel#paletteHeader {{ color: {t['faint']}; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 4px 10px; }}
+QPushButton#topSearch {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 8px; color: {t['muted']}; padding: 6px 14px; text-align: left; }}
+QPushButton#topSearch:hover {{ background: {t['surface_2']}; color: {t['text']}; border-color: {t['border_strong']}; }}
+QPushButton#topSearch:focus {{ border: 2px solid {t['accent']}; }}
+
 /* --- toasts --- */
 QWidget#toast {{
     background: {t['surface']};

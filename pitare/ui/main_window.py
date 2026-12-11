@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QByteArray, QPropertyAnimation, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import QGraphicsOpacityEffect
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -116,17 +117,16 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout(top_widget)
         top.setContentsMargins(16, 12, 16, 12)
         top.setSpacing(12)
-        self.global_search = QLineEdit()
-        self.global_search.setObjectName("globalSearch")
-        self.global_search.setPlaceholderText(tr("topbar.search.placeholder"))
-        self.global_search.setClearButtonEnabled(True)
-        self.global_search.setMaximumWidth(480)
-        self.global_search.addAction(
-            ui_icons.icon("search", 16, tokens(settings.theme)["faint"]),
-            QLineEdit.ActionPosition.LeadingPosition,
-        )
-        self.global_search.returnPressed.connect(self._on_global_search)
-        top.addWidget(self.global_search)
+        # zone de recherche centrée façon Windows 11 : bouton qui ouvre la command palette (Ctrl+K)
+        top.addStretch(1)
+        self.search_btn = QPushButton(tr("topbar.search.cta"))
+        self.search_btn.setObjectName("topSearch")
+        self.search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.search_btn.setMaximumWidth(480)
+        self.search_btn.setIcon(ui_icons.icon("search", 16, tokens(settings.theme)["faint"]))
+        self.search_btn.setToolTip(tr("topbar.search.hint"))
+        self.search_btn.clicked.connect(self._open_palette)
+        top.addWidget(self.search_btn)
         top.addStretch(1)
         self.page_title = QLabel(tr("nav.search"))
         self.page_title.setObjectName("pageTitle")
@@ -146,6 +146,7 @@ class MainWindow(QMainWindow):
         body.addWidget(self.sidebar)
 
         self.stack = QStackedWidget()
+        self._stack_anims: list = []  # refs vivantes des animations de fondu
         body.addWidget(self.stack)
 
         self.search_tab = SearchTab(client, self.library)
@@ -260,7 +261,8 @@ class MainWindow(QMainWindow):
 
         self.toasts = ToastStack(central, theme=settings.theme)
 
-        QShortcut(QKeySequence("Ctrl+F"), self, activated=lambda: (self.sidebar.setCurrentRow(0), self.global_search.setFocus()))
+        QShortcut(QKeySequence("Ctrl+K"), self, activated=self._open_palette)
+        QShortcut(QKeySequence("Ctrl+F"), self, activated=self._open_palette)  # Ctrl+F ouvre aussi la palette
         QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
         QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(3))  # anime
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(4))  # téléchargements
@@ -350,7 +352,7 @@ class MainWindow(QMainWindow):
     def _show_detail(self, result) -> None:
         self._detail_return_row = self.stack.currentIndex()
         self.detail_page.show_media(result)
-        self.stack.setCurrentIndex(6)
+        self._switch_stack(6)
 
     def _open_work_detail(self, work: dict) -> None:
         """Ouvre la fiche média d'une œuvre de la bibliothèque."""
@@ -367,17 +369,14 @@ class MainWindow(QMainWindow):
         self._show_detail(result)
 
     def _on_detail_back(self) -> None:
-        self.stack.setCurrentIndex(self._detail_return_row)
+        self._switch_stack(self._detail_return_row)
 
-    def _on_global_search(self) -> None:
-        query = self.global_search.text().strip()
-        if not query:
-            return
+    def _local_results_for(self, query: str) -> list:
+        """Entrées de la bibliothèque (works + history) qui matchent la requête (dédup par titre)."""
         q = query.lower()
         local: list[TorrentResult] = []
         seen: set[str] = set()
         titles_seen: set[str] = set()  # dédup par titre : 2 torrents du même film = 1 carte
-        # œuvres de la bibliothèque (favoris/suivi/en cours/torrents bruts) : matchées par titre
         for work in self.library.works():
             title = work.get("last_title") or work.get("title") or ""
             key = work.get("work_key") or ""
@@ -391,7 +390,6 @@ class MainWindow(QMainWindow):
                 media_type=work.get("kind") or "movie",
                 extra={**work, "local": True},
             ))
-        # lectures sans œuvre cataloguée (history seule)
         for entry in self.library.history():
             uri = entry.get("uri", "")
             wk = entry.get("work_key") or ""
@@ -402,8 +400,40 @@ class MainWindow(QMainWindow):
             titles_seen.add(tkey)
             local.append(TorrentResult(title=entry.get("title", ""), uri=uri, media_type="torrent",
                                        extra={**entry, "local": True}))
+        return local
+
+    def _on_global_search(self, query: str = "") -> None:
+        query = query.strip()
+        if not query:
+            return
+        local = self._local_results_for(query)
         self.sidebar.set_current(0)
         self.search_tab.run_search(query, local=local)
+
+    def _open_palette(self) -> None:
+        """Ouvre la command palette (Ctrl+K / clic top bar)."""
+        from .command_palette import CommandPalette
+
+        dlg = CommandPalette(self)
+        dlg.exec()
+
+    def _switch_stack(self, index: int, duration: int = 180) -> None:
+        """Change de vue avec un fondu de 180 ms (le nouveau widget fade in par-dessus)."""
+        if index == self.stack.currentIndex():
+            return
+        w = self.stack.widget(index)
+        if w is None:
+            self._switch_stack(index)
+            return
+        eff = QGraphicsOpacityEffect(w)
+        w.setGraphicsEffect(eff)
+        anim = QPropertyAnimation(eff, b"opacity", self)
+        anim.setDuration(duration)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        self.stack.setCurrentIndex(index)
+        anim.start()
+        self._stack_anims.append(anim)  # refs vivantes jusqu'à la fin
 
     def _stop_play_workers(self) -> None:
         """Annule coopérativement les workers de lecture en vol (jamais terminate())."""
@@ -436,7 +466,7 @@ class MainWindow(QMainWindow):
     def _on_section(self, row: int) -> None:
         # row 6 de la sidebar = onglet Paramètres, stocké à l'index 7 du stack
         # (l'index 6 reste la page détail plein écran, hors navigation)
-        self.stack.setCurrentIndex(7 if row == 6 else row)
+        self._switch_stack(7 if row == 6 else row)
         titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library"), tr("nav.settings")]
         if 0 <= row < len(titles):
             self.page_title.setText(titles[row])

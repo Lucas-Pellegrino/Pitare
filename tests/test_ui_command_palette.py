@@ -1,0 +1,187 @@
+"""Tests offscreen de la command palette (Ctrl+K) : ouverture, live search debounce,
+actions rapides, activation clavier, fermeture Échap."""
+
+import os
+import time
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from pitare.config import Settings
+from pitare.daemon.client import TorrentResult
+from pitare.ui.command_palette import CommandPalette
+from pitare.ui.main_window import MainWindow
+
+
+@pytest.fixture(scope="module")
+def app():
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    application = QApplication.instance() or QApplication([])
+    os.environ.pop("QT_QPA_PLATFORM", None)
+    yield application
+    application.quit()
+
+
+@pytest.fixture(autouse=True)
+def _no_anime_network(monkeypatch):
+    import pitare.ui.anime_tab as at
+    import pitare.ui.search_tab as st
+
+    monkeypatch.setattr(at.AnimeTab, "reload", lambda self: None)
+    monkeypatch.setattr(at, "genre_collection", lambda **k: [])
+    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
+
+
+class FakeClient:
+    base_url = "http://127.0.0.1:65220"
+
+    def __init__(self):
+        self.search_calls = []
+
+    def ping(self):
+        return False
+
+    def health(self):
+        return {"online": True, "version": "0.0.1", "providers_enabled": 84,
+                "providers_total": 85, "torrents_active": 0}
+
+    def list(self, kind, list_name):
+        return []
+
+    def search(self, query):
+        self.search_calls.append(query)
+        return [TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})]
+
+    def search_torrents(self, query, progress_cb=None):
+        return [TorrentResult(title="Matrix.1080p", uri="magnet:?xt=urn:btih:m", media_type="torrent",
+                              quality="1080p", seeders=42)]
+
+
+class FakePlayer:
+    def __init__(self):
+        self.pause_calls = 0
+
+    def play(self, *a, **k):
+        pass
+
+    def stop(self):
+        pass
+
+    def pause(self, p):
+        self.pause_calls += 1
+
+    def get_property(self, name):
+        return 0
+
+    def set_volume(self, v):
+        pass
+
+    def seek(self, p):
+        pass
+
+
+@pytest.fixture
+def window(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.main_window.default_config_dir", lambda: tmp_path)
+    w = MainWindow(Settings(), FakeClient(), FakePlayer())
+    w.settings.ask_subtitle_language = False
+    w.show()
+    QTest.qWait(50)
+    yield w
+    w._status_timer.stop()
+    w._daemon_timer.stop()
+    w.close()
+    w.deleteLater()
+
+
+def _wait_workers(pal, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while pal._workers and time.monotonic() < deadline:
+        for w in list(pal._workers.values()):
+            if w.isRunning():
+                w.wait(100)
+        QTest.qWait(20)
+    QTest.qWait(50)
+
+
+def test_palette_actions_when_empty_query(app, window):
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    kinds = [d[0] for d in (i.data(Qt.ItemDataRole.UserRole) for i in [pal.list.item(i) for i in range(pal.list.count())]) if isinstance(d, tuple)]
+    assert kinds and all(k == "action" for k in kinds)  # query vide -> que des actions
+    assert any(d[1][0] == "goto" for d in [i.data(Qt.ItemDataRole.UserRole) for i in [pal.list.item(i) for i in range(pal.list.count())]] if isinstance(d, tuple))
+    pal.close()
+
+
+def test_palette_live_search_debounced(app, window):
+    """Deux frappes rapides = une seule recherche (debounce 300 ms)."""
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    pal.edit.setText("m")
+    pal.edit.setText("ma")
+    pal.edit.setText("mat")
+    QTest.qWait(500)  # debounce écoulé
+    _wait_workers(pal)
+    assert window.client.search_calls == ["mat"]
+    kinds = [pal.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(pal.list.count())]
+    assert any(isinstance(d, tuple) and d[0] == "media" and d[1].title == "The Matrix" for d in kinds)
+    assert any(isinstance(d, tuple) and d[0] == "torrent" for d in kinds)
+    assert any(isinstance(d, tuple) and d[0] == "all" for d in kinds)  # "voir tous les résultats"
+    pal.close()
+
+
+def test_palette_enter_media_opens_detail(app, window):
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    pal.edit.setText("matrix")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    # sélectionne l'item média
+    for i in range(pal.list.count()):
+        d = pal.list.item(i).data(Qt.ItemDataRole.UserRole)
+        if isinstance(d, tuple) and d[0] == "media":
+            pal.list.setCurrentRow(i)
+            break
+    pal._on_return()
+    QTest.qWait(50)
+    assert window.stack.currentIndex() == 6  # fiche plein écran
+    assert not pal.isVisible()
+    window._on_detail_back()
+
+
+def test_palette_goto_action(app, window):
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    for i in range(pal.list.count()):
+        d = pal.list.item(i).data(Qt.ItemDataRole.UserRole)
+        if isinstance(d, tuple) and d[0] == "action" and d[1] == ("goto", "library"):
+            pal.list.setCurrentRow(i)
+            break
+    pal._on_return()
+    QTest.qWait(50)
+    assert window.stack.currentIndex() == 5  # bibliothèque
+
+
+def test_palette_escape_closes(app, window):
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    assert pal.isVisible()
+    QTest.keyClick(pal.edit, Qt.Key.Key_Escape)
+    QTest.qWait(30)
+    assert not pal.isVisible()
+
+
+def test_ctrl_k_opens_palette(app, window, monkeypatch):
+    opened = []
+    monkeypatch.setattr(CommandPalette, "exec", lambda self: opened.append(self) or 0)
+    QTest.keyClick(window, Qt.Key.Key_K, Qt.ControlModifier)
+    QTest.qWait(30)
+    assert opened and opened[0].edit is not None
+    opened[0].close()

@@ -92,10 +92,15 @@ def window(app, tmp_path, monkeypatch):
     w.deleteLater()
 
 
-def test_ctrl_f_focus_search(app, window):
+def test_ctrl_f_focus_search(app, window, monkeypatch):
+    """Ctrl+F ouvre la command palette et focusse son champ."""
+    from pitare.ui.command_palette import CommandPalette
+    opened = []
+    monkeypatch.setattr(CommandPalette, "exec", lambda self: opened.append(self) or 0)
     QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
     QTest.qWait(50)
-    assert QApplication.focusWidget() is window.global_search
+    assert opened and opened[0].edit is not None
+    opened[0].close()
 
 
 def test_space_toggles_pause_when_mini_visible(app, window):
@@ -107,9 +112,14 @@ def test_space_toggles_pause_when_mini_visible(app, window):
 
 
 def test_space_ignored_while_typing_in_search(app, window):
-    window.global_search.setFocus()
+    from PySide6.QtWidgets import QLineEdit
+    field = QLineEdit(window)
+    field.show()
+    field.setFocus()
+    QTest.qWait(20)
     window._on_space()
     assert window.player.pause_calls == 0
+    field.close()
 
 
 def test_escape_cancels_busy_overlay_without_stopping(app, window):
@@ -277,11 +287,15 @@ def test_no_subtitle_no_toast(app, window):
     assert not any("sous-titre" in msg.lower() or "subtitle" in msg.lower() for msg, _ in notified)
 
 
-def test_ctrl_f_focuses_global_search(app, window):
-    """A1 : un seul champ de recherche (topbar globale) ; Ctrl+F le focusse."""
+def test_ctrl_f_focuses_global_search(app, window, monkeypatch):
+    """A1 : Ctrl+F ouvre la command palette (la barre de recherche du haut est remplacée)."""
+    from pitare.ui.command_palette import CommandPalette
+    opened = []
+    monkeypatch.setattr(CommandPalette, "exec", lambda self: opened.append(self) or 0)
     QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
     QTest.qWait(30)
-    assert QApplication.focusWidget() is window.global_search
+    assert opened
+    opened[0].close()
 
 
 def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):

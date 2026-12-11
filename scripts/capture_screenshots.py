@@ -182,8 +182,25 @@ def main() -> int:
     pump(app)
     window.grab().save(str(OUT / "01-main-window.png"))
 
-    window.global_search.setText("Big Buck Bunny")
-    window._on_global_search()
+    # 20: command palette ouverte avec résultats live
+    from pitare.ui.command_palette import CommandPalette
+    pal = CommandPalette(window)
+    pal.edit.setText("big buck")
+    pal.show()
+    pump(app)
+    pal._run_search()
+    deadline = time.monotonic() + 8
+    while pal._workers and time.monotonic() < deadline:
+        for w in list(pal._workers.values()):
+            if w.isRunning():
+                w.wait(100)
+        pump(app, 10)
+    pump(app, 60)
+    # la palette est une fenêtre top-level : on capture tout l'écran, pas seulement la fenêtre
+    app.primaryScreen().grabWindow(0).save(str(OUT / "20-command-palette.png"))
+    pal.close()
+
+    window._on_global_search("Big Buck Bunny")
     wait_search(window.search_tab)
     pump(app)
     window.grab().save(str(OUT / "02-search-results.png"))
@@ -295,8 +312,7 @@ def main() -> int:
     # 15: recherche unifiée "dune" — sections médias/anime + table brute de torrents
     window.sidebar.set_current(0)
     pump(app, 10)
-    window.global_search.setText("dune")
-    window._on_global_search()
+    window._on_global_search("dune")
     wait_search(window.search_tab, 8000)
     pump(app, 80)
     window.grab().save(str(OUT / "15-search-raw.png"))
@@ -328,8 +344,7 @@ def main() -> int:
 
     # 19: hover sur la première carte de la grille
     window.sidebar.set_current(0)
-    window.global_search.setText("Big Buck Bunny")
-    window._on_global_search()
+    window._on_global_search("Big Buck Bunny")
     wait_search(window.search_tab, 8000)
     pump(app, 80)
     from PySide6.QtTest import QTest

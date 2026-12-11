@@ -472,8 +472,7 @@ def test_main_window_builds_with_tabs(app):
     assert window.stack.widget(6) is window.detail_page
     assert window.stack.widget(7) is window.settings_view
     # recherche globale : top bar -> onglet recherche
-    window.global_search.setText("matrix")
-    window._on_global_search()
+    window._on_global_search("matrix")
     assert window.search_tab.current_query == "matrix"
     assert window.stack.currentIndex() == 0
     # open_media depuis un onglet -> page detail plein ecran, retour a l'onglet d'origine
