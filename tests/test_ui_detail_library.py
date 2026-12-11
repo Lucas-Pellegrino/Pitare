@@ -282,3 +282,23 @@ def test_streams_table_episode_column(app, tmp_path):
     assert page.streams_table.isColumnHidden(1)
     page.close()
     page.deleteLater()
+
+
+def test_play_stream_carries_episode_context(app, tmp_path):
+    """Le stream émis en play_requested contient season/episode/series_title :
+    sert au choix du fichier par le daemon et à la recherche de sous-titres SxxEyy."""
+    page = MediaDetailPage(client=StubClient())
+    page.library = Library(tmp_path / "lib.json")
+    show = TorrentResult(title="Serie demo", uri="magnet:s", media_type="show", extra={"tmdb_id": 1})
+    page._stack = [("media", show), ("streams", [])]
+    page.current_episode = (2, 5)
+    page._view = "streams"
+    stream = TorrentResult(title="Serie demo S02E05 1080p", uri="magnet:x", seeders=3)
+    played = []
+    page.play_requested.connect(played.append)
+    # simule l'activation via le helper + émission (comme _on_stream_activated)
+    page.play_requested.emit(page._with_episode_context(stream))
+    assert played and played[0].extra["season"] == 2 and played[0].extra["episode"] == 5
+    assert played[0].extra["series_title"] == "Serie demo"
+    page.close()
+    page.deleteLater()

@@ -33,7 +33,7 @@ from ..i18n import set_language, tr
 from ..library import Library, work_key_of
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
-from ..subtitles import download_subtitle
+from ..subtitles import download_subtitle, subtitle_search_name
 from . import icons as ui_icons
 from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget
@@ -701,12 +701,18 @@ class MainWindow(QMainWindow):
             try:
                 langs = [l for l in dict.fromkeys([sub_lang or self.settings.subtitle_language, self.settings.subtitle_fallback_language]) if l]
                 if langs:
+                    # search_name propre construit depuis la fiche (ex: "Serie S02E02") :
+                    # le titre brut du torrent peut être en numérotation absolue ("- 27"),
+                    # que guessit interprète comme S01E27 -> mauvais épisode côté sous-titres
+                    extra = result.extra if isinstance(result.extra, dict) else {}
+                    search_name = subtitle_search_name(extra)
                     sub_path = download_subtitle(
                         result.title,
                         langs,
                         Path(default_config_dir() / "subtitles"),
                         self.settings.opensubtitles_username,
                         self.settings.opensubtitles_password,
+                        search_name=search_name,
                     )
             except Exception:
                 sub_path = None

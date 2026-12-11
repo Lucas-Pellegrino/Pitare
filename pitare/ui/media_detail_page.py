@@ -856,12 +856,26 @@ class MediaDetailPage(QWidget):
             season_number = int(payload.get("season_number") or 0) if isinstance(payload, dict) else 0
             if isinstance(ep, dict):
                 self.open_episode(season_number, int(ep.get("episode_number") or 0))
+    def _with_episode_context(self, stream: TorrentResult) -> TorrentResult:
+        """Enrichit le stream avec le contexte de la fiche (saison/episode/titre de
+        la serie) : sert au choix du fichier vidéo par le daemon ET à la recherche
+        de sous-titres (nom propre "Serie S02E02" au lieu du titre brut du torrent)."""
+        if isinstance(stream.extra, dict):
+            if self.current_episode is not None:
+                s, e = self.current_episode
+                stream.extra.setdefault("season", s)
+                stream.extra.setdefault("episode", e)
+            title = self.current_title()
+            if title:
+                stream.extra.setdefault("series_title", title)
+        return stream
+
     def enqueue_stream_at(self, row: int) -> None:
         """Emet enqueue_requested pour le stream de la ligne `row` (testable sans menu)."""
         item = self.streams_table.item(row, 0)
         stream = item.data(Qt.ItemDataRole.UserRole) if item else None
         if isinstance(stream, TorrentResult):
-            self.enqueue_requested.emit(stream)
+            self.enqueue_requested.emit(self._with_episode_context(stream))
 
     def _on_streams_context_menu(self, pos) -> None:
         item = self.streams_table.itemAt(pos)
@@ -875,9 +889,9 @@ class MediaDetailPage(QWidget):
         act_queue = menu.addAction(tr("ctx.add_to_queue"))
         chosen = menu.exec(self.streams_table.viewport().mapToGlobal(pos))
         if chosen is act_play:
-            self.play_requested.emit(stream)
+            self.play_requested.emit(self._with_episode_context(stream))
         elif chosen is act_queue:
-            self.enqueue_requested.emit(stream)
+            self.enqueue_requested.emit(self._with_episode_context(stream))
 
     def _on_stream_activated(self, row: int, col: int) -> None:
         """Double-clic ou Entree sur une ligne de stream -> lecture."""
@@ -886,4 +900,4 @@ class MediaDetailPage(QWidget):
         item = self.streams_table.item(row, 0)
         stream = item.data(Qt.ItemDataRole.UserRole) if item else None
         if isinstance(stream, TorrentResult):
-            self.play_requested.emit(stream)
+            self.play_requested.emit(self._with_episode_context(stream))
