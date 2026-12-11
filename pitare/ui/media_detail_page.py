@@ -92,7 +92,7 @@ class MediaDetailPage(QWidget):
         self.client = client
         self._stack: list[tuple[str, object]] = []  # (view_name, payload mis en cache)
         self._view = "empty"
-        self._list_state = "idle"  # idle | loading | ready | error â indépendant de la vue (header visible pendant le chargement)
+        self._list_state = "idle"  # idle | loading | ready | error â€” indépendant de la vue (header visible pendant le chargement)
         self._worker: _FetchWorker | None = None
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self.streams: list[TorrentResult] = []
@@ -185,7 +185,7 @@ class MediaDetailPage(QWidget):
         info_row.addLayout(right, 1)
         self.content_layout.addLayout(info_row)
 
-        # liste de contenu (seasons / episodes) â lignes riches, grande zone cliquable
+        # liste de contenu (seasons / episodes) â€” lignes riches, grande zone cliquable
         self.list_area = QListWidget()
         self.list_area.setObjectName("detailList")
         self.list_area.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les lignes ne se deplacent pas
@@ -220,7 +220,7 @@ class MediaDetailPage(QWidget):
         self.streams_table.setVisible(False)
         self.content_layout.addWidget(self.streams_table, 1)
 
-        # etats loading / error â progressbar indeterminee dans la zone liste
+        # etats loading / error â€” progressbar indeterminee dans la zone liste
         self.loading_label = QLabel(tr("panel.loading"))
         self.loading_label.setObjectName("subtitle")
         self.loading_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -368,7 +368,7 @@ class MediaDetailPage(QWidget):
 
     def open_episode(self, season: int, episode: int) -> None:
         """Épisode -> streams via recherches multiples en parallèle (SxxEyy d'abord,
-        puis variantes, numéro absolu, titres alternatifs â voir episode_queries)."""
+        puis variantes, numéro absolu, titres alternatifs â€” voir episode_queries)."""
         self.current_episode = (int(season), int(episode))
         title = self.current_title()
         alt_titles, absolute = self._episode_search_params(int(season), int(episode))
@@ -510,7 +510,7 @@ class MediaDetailPage(QWidget):
                 return
 
     def _update_library_buttons(self, result: TorrentResult) -> None:
-        """Reflecte l'état favori/suivi de l'Åuvre dans les boutons du header."""
+        """Reflecte l'état favori/suivi de l'Å“uvre dans les boutons du header."""
         lib = self.library
         from ..library import work_key_of
         extra = result.extra if isinstance(result.extra, dict) else {}
