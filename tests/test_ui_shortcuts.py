@@ -357,3 +357,17 @@ def test_sidebar_badges(app, window):
     assert window.sidebar._badge_labels[5].isVisibleTo(window.sidebar.list.viewport())
     window.sidebar.set_badge(5, None)
     assert 5 not in window.sidebar._badges
+
+
+def test_dwm_noop_safe_offscreen(app):
+    """R11 : apply_win11_chrome est un no-op sûr hors Win11 (ne plante jamais)."""
+    from pitare.ui.dwm import apply_win11_chrome, is_win11
+    assert apply_win11_chrome(0) is False  # hwnd nul
+    assert isinstance(is_win11(), bool)
+    # avec un vrai hwnd offscreen : ne doit pas lever
+    from PySide6.QtWidgets import QWidget
+
+    w = QWidget()
+    w.show()
+    apply_win11_chrome(int(w.winId()))
+    w.close()

@@ -277,6 +277,18 @@ class MainWindow(QMainWindow):
         # si une lecture etait en cours a la fermeture, proposer de la reprendre
         QTimer.singleShot(1200, self._offer_resume)
 
+        # chrome Windows 11 natif : coins arrondis (+ Mica si activé) — R11 lot 3
+        QTimer.singleShot(0, self._apply_win11_chrome)
+
+    def _apply_win11_chrome(self) -> None:
+        """Coins arrondis natifs Win11 via DWM (no-op hors Win11). Mica si setting activé."""
+        try:
+            from .dwm import apply_win11_chrome
+
+            apply_win11_chrome(int(self.winId()), mica=bool(getattr(self.settings, "win11_mica", False)))
+        except Exception:
+            pass  # jamais de crash pour du chrome
+
     def _offer_resume(self) -> None:
         """Notification 'reprendre la lecture' au demarrage si une lecture est en cours."""
         entries = self.library.resumable_entries()

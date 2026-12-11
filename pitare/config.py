@@ -36,6 +36,7 @@ class Settings:
     disabled_providers: list = field(default_factory=list)  # ids des providers legaux decoches
     window_geometry: str = ""  # saveGeometry en base64 (taille/position de la fenetre)
     sidebar_collapsed: bool = False  # sidebar en rail d'icônes (R12)
+    win11_mica: bool = False  # Mica DWM expérimental (fond translucide requis pour être visible)
 
 
 def default_config_dir() -> Path:
