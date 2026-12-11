@@ -207,7 +207,7 @@ class NavSidebar(QWidget):
                 lbl.setFixedSize(28, 18)
                 lbl.setGeometry(rect.right() - 34, rect.center().y() - 9, 28, 18)
             lbl.setVisible(True)
-            lbl.raise()
+            lbl.raise_()
         for row, lbl in list(self._badge_labels.items()):
             if row not in self._badges:
                 lbl.setVisible(False)
