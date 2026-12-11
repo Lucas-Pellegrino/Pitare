@@ -157,3 +157,39 @@ def test_mark_episode_via_context_menu_helper(app, tmp_path):
     assert not lib.is_episode_watched("tmdb:tv:1399", 1, 1)
     page.close()
     page.deleteLater()
+
+
+def test_hero_banner_height_and_backdrop(app):
+    """Le hero fait 340px, peint le backdrop + scrim sombre (texte blanc lisible)."""
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtCore import Qt as _Qt
+
+    from pitare.ui.hero_banner import HeroBanner, HERO_HEIGHT
+
+    assert HERO_HEIGHT == 340
+    hero = HeroBanner()
+    hero.resize(1200, HERO_HEIGHT)
+    hero.show()
+    assert hero.height() == 340
+    pix = QPixmap(400, 225)
+    pix.fill(_Qt.GlobalColor.red)
+    hero.set_backdrop(pix)
+    QTest.qWait(30)
+    img = hero.grab().toImage()
+    # le scrim en bas est sombre (lisibilité du texte blanc) même avec un backdrop rouge
+    bottom = img.pixelColor(600, HERO_HEIGHT - 6)
+    assert bottom.red() < 80 and bottom.green() < 80 and bottom.blue() < 80
+    hero.close()
+
+
+def test_detail_page_uses_hero(app, tmp_path):
+    """La fiche détail a un hero (340px) avec les boutons d'action dedans."""
+    lib = Library(tmp_path / "lib.json")
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    page.show_media(_movie_result())
+    assert page.hero.height() == 340
+    assert page.hero.isAncestorOf(page.back_btn)
+    assert page.hero.isAncestorOf(page.fav_btn)
+    page.close()
+    page.deleteLater()

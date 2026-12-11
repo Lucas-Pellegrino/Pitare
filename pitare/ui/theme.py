@@ -351,6 +351,15 @@ QLabel#busyText {{ color: {t['text']}; font-size: {ty['subtitle']}px; font-weigh
 /* --- fiche détail --- */
 QLabel#breadcrumb {{ color: {t['muted']}; font-size: {ty['body']}px; }}
 
+/* --- hero banner fiche détail (texte blanc sur scrim sombre, même en thème clair) --- */
+QWidget#heroBanner {{ background: transparent; }}
+QLabel#heroTitle {{ color: #ffffff; font-size: 24px; font-weight: 700; }}
+QLabel#heroMeta {{ color: rgba(255,255,255,0.85); }}
+QLabel#heroOverview {{ color: rgba(255,255,255,0.85); font-size: 13px; }}
+QLabel#heroCast {{ color: rgba(255,255,255,0.6); font-size: 12px; }}
+QLabel#heroBreadcrumb {{ color: rgba(255,255,255,0.6); font-size: 11px; font-weight: 700; text-transform: uppercase; }}
+QLabel#heroPoster {{ border-radius: 10px; border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.35); }}
+
 /* --- command palette --- */
 QDialog#commandPalette {{ background: {t['surface']}; border: 1px solid {t['border_strong']}; border-radius: 14px; }}
 QLineEdit#paletteInput {{ padding: 10px 12px; font-size: 15px; }}

@@ -418,12 +418,19 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def _switch_stack(self, index: int, duration: int = 180) -> None:
-        """Change de vue avec un fondu de 180 ms (le nouveau widget fade in par-dessus)."""
+        """Change de vue avec un fondu de 180 ms (le nouveau widget fade in par-dessus).
+
+        En offscreen (tests/captures) : switch immédiat, rendus nets.
+        """
+        import os
+
+        if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+            duration = 0
         if index == self.stack.currentIndex():
             return
         w = self.stack.widget(index)
-        if w is None:
-            self._switch_stack(index)
+        if w is None or duration <= 0:
+            self.stack.setCurrentIndex(index)
             return
         eff = QGraphicsOpacityEffect(w)
         w.setGraphicsEffect(eff)

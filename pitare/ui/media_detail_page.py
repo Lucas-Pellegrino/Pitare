@@ -43,7 +43,6 @@ from .thumbnails import CARD_SIZE, ThumbnailLoader, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
 LIST_VIEWS = ("media", "seasons", "episodes", "streams")
-BANNER_HEIGHT = 200
 
 
 class _FetchWorker(QThread):
@@ -112,27 +111,22 @@ class MediaDetailPage(QWidget):
         from .tokens import tokens as _tokens
         self._theme = "dark"
 
-        header = QHBoxLayout()
+        # boutons d'action : ils vivent dans le hero (créé plus bas)
         self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens(self._theme)["text"]), " " + tr("detail.back"))
         self.back_btn.setObjectName("secondary")
         self.back_btn.clicked.connect(self.back)
-        header.addWidget(self.back_btn)
         self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens(self._theme)["text"]), "")
         self.fav_btn.setObjectName("secondary")
         self.fav_btn.setCheckable(True)
         self.fav_btn.setToolTip(tr("detail.favorite"))
         self.fav_btn.toggled.connect(lambda _on: self._emit_library_signal(self.favorite_toggled))
-        header.addWidget(self.fav_btn)
         self.track_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens(self._theme)["text"]), "")
         self.track_btn.setObjectName("secondary")
         self.track_btn.setCheckable(True)
         self.track_btn.setToolTip(tr("detail.tracking"))
         self.track_btn.toggled.connect(lambda _on: self._emit_library_signal(self.tracking_toggled))
-        header.addWidget(self.track_btn)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
-        header.addWidget(self.breadcrumb, 1)
-        layout.addLayout(header)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -144,46 +138,23 @@ class MediaDetailPage(QWidget):
         scroll.setWidget(content)
         layout.addWidget(scroll, 1)
 
-        # banniere backdrop
-        self.banner = QLabel()
-        self.banner.setFixedHeight(BANNER_HEIGHT)
-        self.banner.setObjectName("banner")
-        self.banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.content_layout.addWidget(self.banner)
+        # hero backdrop + scrim (340 px) : poster/titre/meta/chips/boutons par-dessus
+        from .hero_banner import HeroBanner
+        self.hero = HeroBanner()
+        self.content_layout.addWidget(self.hero)
+        for _btn in (self.back_btn, self.fav_btn, self.track_btn):
+            self.hero.actions_row.addWidget(_btn)
+        self.hero.breadcrumb.setText("")
+        self.breadcrumb = self.hero.breadcrumb  # alias utilisé par _render
 
-        # ligne poster + infos
-        info_row = QHBoxLayout()
-        info_row.setSpacing(16)
-        self.poster_label = QLabel()
-        self.poster_label.setFixedSize(CARD_SIZE)
-        info_row.addWidget(self.poster_label)
-        right = QVBoxLayout()
-        right.setSpacing(6)
-        self.title_label = QLabel("")
-        self.title_label.setObjectName("pageTitle")
-        self.title_label.setWordWrap(True)
-        right.addWidget(self.title_label)
-        self.meta_label = QLabel("")
-        self.meta_label.setObjectName("subtitle")
-        self.meta_label.setWordWrap(True)
-        right.addWidget(self.meta_label)
-        # ligne de chips : note, annee, genres, saisons, duree, statut...
-        self.chips_widget = QWidget()
-        self.chips_row = QHBoxLayout(self.chips_widget)
-        self.chips_row.setContentsMargins(0, 0, 0, 0)
-        self.chips_row.setSpacing(6)
-        right.addWidget(self.chips_widget)
-        self.overview_label = QLabel("")
-        self.overview_label.setObjectName("body")
-        self.overview_label.setWordWrap(True)
-        right.addWidget(self.overview_label)
-        self.cast_label = QLabel("")
-        self.cast_label.setObjectName("subtitle")
-        self.cast_label.setWordWrap(True)
-        right.addWidget(self.cast_label)
-        right.addStretch(1)
-        info_row.addLayout(right, 1)
-        self.content_layout.addLayout(info_row)
+        # poster + infos vivent dans le hero
+        self.poster_label = self.hero.poster
+        self.title_label = self.hero.title_label
+        self.meta_label = self.hero.meta_label
+        self.chips_widget = self.hero.chips_widget
+        self.chips_row = self.hero.chips_row
+        self.overview_label = self.hero.overview_label
+        self.cast_label = self.hero.cast_label
 
         # liste de contenu (seasons / episodes) — lignes riches, grande zone cliquable
         self.list_area = QListWidget()
@@ -281,13 +252,12 @@ class MediaDetailPage(QWidget):
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
         self.loader.request(f"poster:{tmdb_id}", poster, result.title)
         self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
-        # bannière placeholder sobre tant que le backdrop n'est pas arrivé
+        # hero en fallback (dégradé sobre) tant que le backdrop n'est pas arrivé
         from .thumbnails import rounded_pixmap
+        from .hero_banner import POSTER_W, POSTER_H
 
-        self.banner.setPixmap(rounded_pixmap(
-            placeholder_pixmap(result.title, QSize(800, BANNER_HEIGHT)),
-            self.banner.width() or 800, BANNER_HEIGHT, 16,
-        ))
+        self.hero.set_backdrop(None)
+        self.hero.set_poster(rounded_pixmap(placeholder_pixmap(result.title, CARD_SIZE), POSTER_W, POSTER_H, 10))
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
@@ -495,10 +465,10 @@ class MediaDetailPage(QWidget):
         from .thumbnails import rounded_pixmap
 
         if key.startswith("poster:"):
-            self.poster_label.setPixmap(rounded_pixmap(pix, CARD_SIZE.width(), CARD_SIZE.height(), 12))
+            from .hero_banner import POSTER_W, POSTER_H
+            self.hero.set_poster(rounded_pixmap(pix, POSTER_W, POSTER_H, 10))
         elif key.startswith("banner:"):
-            w = self.banner.width() or 800
-            self.banner.setPixmap(rounded_pixmap(pix, w, BANNER_HEIGHT, 16))
+            self.hero.set_backdrop(pix)
 
     # --- rendu ---------------------------------------------------------------
 
@@ -605,12 +575,8 @@ class MediaDetailPage(QWidget):
     def _render(self) -> None:
         has_content = bool(self._stack)
         self.placeholder.setVisible(self._view == "empty")
-        # le header (banniere/poster/titre/meta/synopsis) reste visible pendant le chargement de la liste
-        self.banner.setVisible(has_content)
-        self.poster_label.setVisible(has_content)
-        self.title_label.setVisible(has_content)
-        self.meta_label.setVisible(has_content)
-        self.overview_label.setVisible(has_content)
+        # le hero (backdrop/poster/titre/meta/synopsis/actions) reste visible pendant le chargement de la liste
+        self.hero.setVisible(has_content)
         self.list_area.setVisible(self._view in ("seasons", "episodes") and self._list_state != "loading")
         # pendant le chargement NDJSON, la table apparait des qu'un 1er resultat partiel arrive
         self.streams_table.setVisible(self._view == "streams" and (self._list_state != "loading" or bool(self.streams)))

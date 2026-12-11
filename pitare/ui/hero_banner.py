@@ -1,0 +1,97 @@
+"""Hero banner de la fiche détail : backdrop TMDB + scrim dégradé (pattern Netflix/Plex).
+
+Hauteur fixe 340 px. paintEvent peint le backdrop (KeepAspectRatioByExpanding) puis un
+scrim linéaire (transparent en haut -> couleur de fond opaque en bas) pour la lisibilité
+du texte. Les widgets (poster, titre, meta, chips, synopsis, actions) sont des enfants
+positionnés par-dessus. Sans backdrop : dégradé uni sobre + même scrim.
+"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+HERO_HEIGHT = 340
+POSTER_W, POSTER_H = 120, 180
+
+
+class HeroBanner(QWidget):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self._backdrop: QPixmap | None = None
+        self.setFixedHeight(HERO_HEIGHT)
+        self.setObjectName("heroBanner")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(24, 20, 24, 18)
+        row.setSpacing(18)
+
+        self.poster = QLabel()
+        self.poster.setFixedSize(POSTER_W, POSTER_H)
+        self.poster.setObjectName("heroPoster")
+        self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        row.addWidget(self.poster)
+
+        right = QVBoxLayout()
+        right.setSpacing(6)
+        self.breadcrumb = QLabel("")
+        self.breadcrumb.setObjectName("heroBreadcrumb")
+        right.addWidget(self.breadcrumb)
+        self.title_label = QLabel("")
+        self.title_label.setObjectName("heroTitle")
+        self.title_label.setWordWrap(True)
+        right.addWidget(self.title_label)
+        self.meta_label = QLabel("")
+        self.meta_label.setObjectName("heroMeta")
+        self.meta_label.setWordWrap(True)
+        right.addWidget(self.meta_label)
+        self.chips_widget = QWidget()
+        self.chips_row = QHBoxLayout(self.chips_widget)
+        self.chips_row.setContentsMargins(0, 0, 0, 0)
+        self.chips_row.setSpacing(6)
+        right.addWidget(self.chips_widget)
+        self.overview_label = QLabel("")
+        self.overview_label.setObjectName("heroOverview")
+        self.overview_label.setWordWrap(True)
+        self.overview_label.setMaximumHeight(40)  # 2 lignes max
+        right.addWidget(self.overview_label)
+        self.cast_label = QLabel("")
+        self.cast_label.setObjectName("heroCast")
+        self.cast_label.setWordWrap(True)
+        right.addWidget(self.cast_label)
+        right.addStretch(1)
+        self.actions_row = QHBoxLayout()  # back / fav / track / lire remplis par la page détail
+        self.actions_row.setSpacing(8)
+        right.addLayout(self.actions_row)
+        row.addLayout(right, 1)
+
+    def set_backdrop(self, pix: QPixmap | None) -> None:
+        self._backdrop = pix if (pix is not None and not pix.isNull()) else None
+        self.update()
+
+    def set_poster(self, pix: QPixmap | None) -> None:
+        if pix is not None and not pix.isNull():
+            self.poster.setPixmap(pix)
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self._backdrop is not None:
+            p.drawPixmap(self.rect(), self._backdrop.scaled(
+                self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation))
+        else:
+            g = QLinearGradient(0, 0, 0, self.height())
+            g.setColorAt(0.0, QColor(26, 30, 40))
+            g.setColorAt(1.0, QColor(15, 17, 21))
+            p.fillRect(self.rect(), g)
+        # scrim TOUJOURS sombre (même en thème clair, pattern Netflix) : le texte du hero reste blanc
+        bg = QColor(15, 17, 21)  # fond sombre fixe
+        scrim = QLinearGradient(0, self.height() * 0.20, 0, self.height())
+        scrim.setColorAt(0.0, QColor(bg.red(), bg.green(), bg.blue(), 0))
+        scrim.setColorAt(0.55, QColor(bg.red(), bg.green(), bg.blue(), 120))
+        scrim.setColorAt(1.0, QColor(bg.red(), bg.green(), bg.blue(), 248))
+        p.fillRect(self.rect(), scrim)
+        p.end()
