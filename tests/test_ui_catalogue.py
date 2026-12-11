@@ -197,3 +197,9 @@ def test_next_page_fetches_next_server_page(app, tmp_path, monkeypatch):
     assert len(w.all_results) == 150 and w.server_exhausted
     assert client.log[-1][5] == 2
     w.stop(); w.close(); w.deleteLater()
+
+
+def test_catalogue_has_no_quality_filter_and_keeps_all_items(app, catalogue):
+    # C1: le filtre qualite n'a plus de sens sur des medias TMDB (quality jamais renseigne)
+    assert not hasattr(catalogue, "quality_filter")
+    assert sorted(_titles(catalogue)) == ["Alpha", "Beta", "Gamma"]

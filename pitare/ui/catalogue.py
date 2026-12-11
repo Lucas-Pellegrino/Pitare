@@ -139,12 +139,6 @@ class CatalogueWidget(QWidget):
         # filtres sur une seconde ligne : FlowLayout pour wrapper si la fenetre est etroite
         bar = FlowLayout()
         bar.setSpacing(8)
-        self.quality_filter = QComboBox()
-        self.quality_filter.addItems([tr("filter.quality.all"), "720p", "1080p", "2160p", "4K"])
-        self.quality_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(QLabel(tr("filter.quality") + " :"))
-        bar.addWidget(self.quality_filter)
-
         bar.addWidget(QLabel(tr("filter.genre") + " :"))
         self.genre_filter = QComboBox()
         self.genre_filter.addItem(tr("filter.genre.all"), None)
@@ -324,19 +318,9 @@ class CatalogueWidget(QWidget):
 
     def _filtered(self) -> list[TorrentResult]:
         # genre et année sont filtrés côté serveur (by_genre + year) : plus de filtrage local ici
-        quality = self.quality_filter.currentText()
         rating_min = self.rating_filter.currentData()
-        items = []
-        _q_all = tr("filter.quality.all")
-        _q = quality.lower()
-        for r in self.all_results:
-            _rq = (r.quality or "").lower()
-            _match = _q in _rq or (_q == "4k" and ("2160" in _rq or "4k" in _rq)) or (_q == "2160p" and "4k" in _rq)
-            if quality != _q_all and not _match:
-                continue
-            if rating_min is not None and _rating_of(r) < float(rating_min):
-                continue
-            items.append(r)
+        items = [r for r in self.all_results
+                 if rating_min is None or _rating_of(r) >= float(rating_min)]
         sort = self.sort_order.currentText()
         if sort == tr("filter.sort.title"):
             items.sort(key=lambda r: r.title.lower())
