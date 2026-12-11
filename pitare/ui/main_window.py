@@ -376,13 +376,16 @@ class MainWindow(QMainWindow):
         q = query.lower()
         local: list[TorrentResult] = []
         seen: set[str] = set()
+        titles_seen: set[str] = set()  # dédup par titre : 2 torrents du même film = 1 carte
         # œuvres de la bibliothèque (favoris/suivi/en cours/torrents bruts) : matchées par titre
         for work in self.library.works():
             title = work.get("last_title") or work.get("title") or ""
             key = work.get("work_key") or ""
-            if not title or key in seen or q not in title.lower():
+            tkey = title.lower()
+            if not title or key in seen or tkey in titles_seen or q not in tkey:
                 continue
             seen.add(key)
+            titles_seen.add(tkey)
             local.append(TorrentResult(
                 title=title, uri=work.get("last_uri") or "",
                 media_type=work.get("kind") or "movie",
@@ -392,9 +395,11 @@ class MainWindow(QMainWindow):
         for entry in self.library.history():
             uri = entry.get("uri", "")
             wk = entry.get("work_key") or ""
-            if not uri or wk in seen or uri in seen or q not in (entry.get("title") or "").lower():
+            tkey = (entry.get("title") or "").lower()
+            if not uri or wk in seen or uri in seen or tkey in titles_seen or q not in tkey:
                 continue
             seen.add(uri)
+            titles_seen.add(tkey)
             local.append(TorrentResult(title=entry.get("title", ""), uri=uri, media_type="torrent",
                                        extra={**entry, "local": True}))
         self.sidebar.set_current(0)

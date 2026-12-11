@@ -7,7 +7,7 @@ import urllib.parse
 from pathlib import Path
 
 import requests
-from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, Signal
+from PySide6.QtCore import QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 
 CARD_SIZE = QSize(200, 267)
@@ -185,15 +185,24 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
         p.drawRoundedRect(cx, cy, chip_w, chip_h, chip_h // 2, chip_h // 2)
         p.setPen(QColor(255, 255, 255))
         p.drawText(cx, cy, chip_w, chip_h, Qt.AlignmentFlag.AlignCenter, quality)
-    # titre avec ombre portée (lisible sur n'importe quel poster)
+    # titre avec ombre portée, wrap sur 2 lignes max avec « … » (lisible sur n'importe quel poster)
     p.setFont(QFont("DejaVu Sans", 12, QFont.Weight.Bold))
     metrics = p.fontMetrics()
-    title_elided = metrics.elidedText(title, Qt.TextElideMode.ElideRight, CARD_SIZE.width() - 20)
-    ty = CARD_SIZE.height() - 12 - metrics.height()
+    max_w = CARD_SIZE.width() - 20
+    line_h = metrics.height() + 2
+    flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap
+    text = title
+    truncated = False
+    while text and metrics.boundingRect(QRect(0, 0, max_w, 6 * line_h), int(flags), text).height() > 2 * line_h:
+        text = text[:-1]
+        truncated = True
+    if truncated:
+        text = text.rstrip() + "…"
+    rect = QRect(10, CARD_SIZE.height() - 10 - 2 * line_h, max_w, 2 * line_h)
     p.setPen(QColor(0, 0, 0, 130))
-    p.drawText(10, ty + 1, CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
+    p.drawText(rect.adjusted(0, 1, 0, 1), int(flags), text)
     p.setPen(QColor(255, 255, 255))
-    p.drawText(10, ty, CARD_SIZE.width() - 20, metrics.height() + 4, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title_elided)
+    p.drawText(rect, int(flags), text)
     # barre de progression (reprise) : piste sombre + remplissage accent en bas de carte
     if 0.0 <= progress < 1.0:
         bar_h = 5
