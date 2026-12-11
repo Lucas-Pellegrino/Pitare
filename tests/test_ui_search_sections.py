@@ -240,3 +240,23 @@ def test_skeletons_shown_during_loading(app):
     tab._set_loading(False)
     assert not tab.skeletons.isVisibleTo(tab)
     tab.close()
+
+
+def test_hover_preview_poster_to_backdrop(app):
+    """R14 : au survol, la carte passe du poster au backdrop (cache mémoire), et revient au leave."""
+    from PySide6.QtGui import QPixmap
+
+    tab = make_tab()
+    grid = tab.grid
+    item = grid.item(0)
+    assert item is not None
+    original_icon = item.icon()
+    bd = QPixmap(200, 267)
+    bd.fill()
+    tab.loader.mem["bd:test"] = bd
+    tab._card_hover[id(item)] = (item, "bd:test")
+    tab._hover_preview(grid, item)
+    assert not item.icon().isNull() and item.icon().cacheKey() != original_icon.cacheKey()
+    tab._hover_preview(None, None)  # leave -> restaure le poster
+    assert item.icon().cacheKey() == original_icon.cacheKey()
+    tab.close()

@@ -102,6 +102,8 @@ class SearchTab(QWidget):
         self._workers: dict[str, _SearchWorker] = {}  # source -> worker en cours
         self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
         self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
+        self._card_hover: dict[int, tuple] = {}  # id(item) -> (item, bd_key) hover preview
+        self._hover_state: tuple | None = None  # (grid, item, icône d'origine)
         self._collapsed: dict[str, bool] = {}  # cle de section -> repliee
         self._grid_mode: dict[str, bool] = {}  # cle de section catalogue -> grille complete (sinon carrousel)
         self._resume_entry: dict | None = None  # entrée affichée dans le hero « Reprendre »
@@ -182,6 +184,7 @@ class SearchTab(QWidget):
             grid.setIconSize(CARD_SIZE)
             grid.setSpacing(16)
             grid.setWordWrap(True)
+            grid.viewport().installEventFilter(self)  # hover preview poster -> backdrop (R14)
             return grid
 
         def _make_section(title_key: str, key: str, allow_grid: bool = False, container=None):
@@ -847,9 +850,15 @@ class SearchTab(QWidget):
                 n += 1
             thumb_map[key] = item
             item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip_fn(r)))
+            self._card_hover[id(item)] = (item, None)  # (item, bd_key) pour le hover preview
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             if url:
                 self.loader.request(key, url, r.title)
+            bd = r.extra.get("backdrop") if isinstance(r.extra, dict) else None
+            if bd and bd != url:
+                bd_key = key + ":bd"
+                self._card_hover[id(item)] = (item, bd_key)
+                self.loader.request(bd_key, bd, r.title)  # précharge le backdrop pour le hover
 
     def _render_raw(self) -> None:
         has = bool(self.results)
@@ -960,6 +969,46 @@ class SearchTab(QWidget):
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._adjust_heights()
+
+    # --- hover preview poster -> backdrop (R14) ----------------------------------
+
+    def eventFilter(self, obj, event):
+        from PySide6.QtCore import QEvent
+
+        if event.type() == QEvent.Type.MouseMove and isinstance(obj, QWidget):
+            grid = obj.parentWidget()
+            if isinstance(grid, QListWidget) and grid.objectName() == "cardGrid":
+                item = grid.itemAt(event.position().toPoint())
+                self._hover_preview(grid, item)
+        elif event.type() == QEvent.Type.Leave:
+            self._hover_preview(None, None)
+        return super().eventFilter(obj, event)
+
+    def _hover_preview(self, grid, item) -> None:
+        """Au survol d'une carte, affiche le backdrop (si en cache) à la place du poster."""
+        # restaure l'icône précédente
+        if self._hover_state is not None:
+            _g, old_item, old_icon = self._hover_state
+            if old_item is not None:
+                old_item.setIcon(old_icon)
+            self._hover_state = None
+        if grid is None or item is None:
+            return
+        entry = self._card_hover.get(id(item))
+        if not entry:
+            return
+        _it, bd_key = entry
+        if not bd_key:
+            return
+        bd = self.loader.get(bd_key)
+        if bd is None:
+            return
+        self._hover_state = (grid, item, item.icon())
+        from .thumbnails import compose_card
+
+        r = item.data(Qt.ItemDataRole.UserRole)
+        chip = self._media_chip(r) if isinstance(r, TorrentResult) else ""
+        item.setIcon(compose_card(bd, r.title if isinstance(r, TorrentResult) else "", chip))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

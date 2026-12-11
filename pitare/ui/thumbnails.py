@@ -103,6 +103,7 @@ class ThumbnailLoader(QObject):
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._pending: set[str] = set()
+        self.mem: dict[str, QPixmap] = {}  # cache mémoire (hover preview backdrop, R14)
         self._signals = _FetchSignals()
         self._signals.done.connect(self._on_done)
         # pool dédié (parenté au loader) : stop() peut attendre la fin des fetchs
@@ -118,7 +119,13 @@ class ThumbnailLoader(QObject):
         # thread GUI : c'est ici qu'on construit le QPixmap
         self._pending.discard(key)
         pix = scale_card(data) if data else None
+        if pix is not None:
+            self.mem[key] = pix
         self.loaded.emit(key, pix)
+
+    def get(self, key: str) -> QPixmap | None:
+        """Pixmap en cache mémoire (None si pas encore chargé)."""
+        return self.mem.get(key)
 
     def request(self, key: str, url: str | None, title: str) -> None:
         if key in self._pending:
@@ -127,7 +134,9 @@ class ThumbnailLoader(QObject):
         if cache_file.exists():
             pix = QPixmap(str(cache_file))
             if not pix.isNull():
-                self.loaded.emit(key, pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
+                pix = pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+                self.mem[key] = pix
+                self.loaded.emit(key, pix)
                 return
         if not url or not allowed_thumb_url(url):
             self.loaded.emit(key, placeholder_pixmap(title))
