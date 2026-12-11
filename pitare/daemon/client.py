@@ -19,7 +19,15 @@ import requests
 
 
 class DaemonError(Exception):
-    """Erreur de communication avec le daemon (absent, indisponible, reponse invalide)."""
+    """Erreur de communication avec le daemon (absent, indisponible, reponse invalide).
+
+    `status` = code HTTP de l'erreur quand elle vient du daemon (None sinon, ex.
+    daemon injoignable) — ex. 404 sur /discover signale un daemon non patche.
+    """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 _BTIH_RE = re.compile(r"[0-9a-fA-F]{40}")
@@ -319,6 +327,17 @@ class TorrentResult:
     extra: dict = field(default_factory=dict)
 
 
+@dataclass
+class MediaPage:
+    """Une page de résultats TMDB (list/search/discover) avec ses métadonnées de pagination."""
+
+    items: list
+    page: int = 1
+    limit: int = 0
+    total_pages: int = 0
+    total_results: int = 0
+
+
 class ElementumClient:
     def __init__(
         self,
@@ -376,7 +395,7 @@ class ElementumClient:
                     detail = f": {err}"
             except ValueError:
                 pass
-            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /{path}{detail}")
+            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /{path}{detail}", status=resp.status_code)
         try:
             return resp.json()
         except ValueError:
@@ -435,21 +454,30 @@ class ElementumClient:
             "torrents_active": len(torrents) if isinstance(torrents, list) else 0,
         }
 
+    def search_page(self, query: str, media_type: str | None = None, page: int = 1,
+                    limit: int | None = None) -> MediaPage:
+        """Un seul type par appel côté daemon (/api/search?type=movie|show)."""
+        api_type = {"film": "movie", "serie": "show", "tv": "show", "show": "show", "movie": "movie"}.get(media_type or "movie", "movie")
+        if api_type not in ("movie", "show"):
+            api_type = "movie"
+        params: dict[str, Any] = {"query": query, "type": api_type, "page": int(page)}
+        if limit:
+            params["limit"] = int(limit)
+        return self._page_of(self._get("api/search", params=params))
+
     def search(self, query: str, media_type: str | None = None, page: int = 1) -> list[TorrentResult]:
         """Recherche TMDB (/api/search) : retourne des medias (uri vide, tmdb_id dans extra).
-        `page` permet de paginer les resultats TMDB (PageParam)."""
+        `page` permet de paginer les resultats TMDB (PageParam). Sans `media_type`,
+        interroge movie ET show et fusionne les résultats."""
         wanted = [media_type] if media_type else ["movie", "show"]
         mapping = {"film": "movie", "movie": "movie", "serie": "show", "tv": "show", "show": "show"}
-        items: list[dict] = []
+        items: list[TorrentResult] = []
         for t in wanted:
             api_type = mapping.get(t, t)
             if api_type not in ("movie", "show"):
                 continue
-            data = self._get("api/search", params={"query": query, "type": api_type, "page": int(page)})
-            page_items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
-            if isinstance(page_items, list):
-                items += [i for i in page_items if isinstance(i, dict)]
-        return [self._media_to_result(i) for i in items]
+            items += self.search_page(query, media_type=api_type, page=page).items
+        return items
 
     def search_torrents(self, query: str, progress_cb=None, streams_cb=None) -> list[TorrentResult]:
         """Recherche brute (texte libre) sur les providers de torrents du daemon.
@@ -473,7 +501,7 @@ class ElementumClient:
         except requests.RequestException as exc:
             raise DaemonError(f"daemon injoignable sur {self.base_url}: {exc}") from exc
         if resp.status_code >= 400:
-            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /api/search/torrents")
+            raise DaemonError(f"erreur daemon ({resp.status_code}) sur /api/search/torrents", status=resp.status_code)
         content_type = (getattr(resp, "headers", {}) or {}).get("Content-Type", "")
         if "x-ndjson" in content_type:
             items: list = []
@@ -498,9 +526,9 @@ class ElementumClient:
         items = data if isinstance(data, list) else data.get("streams", data.get("items", []))
         return dedup_streams([self._stream_to_result(s, 0, "torrent") for s in items if isinstance(s, dict)])
 
-    def list(self, media_kind: str, list_name: str, genre: int | None = None, year: int | None = None,
-             page: int = 1, limit: int | None = None) -> list[TorrentResult]:
-        """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list}.
+    def list_page(self, media_kind: str, list_name: str, genre: int | None = None, year: int | None = None,
+                  page: int = 1, limit: int | None = None) -> MediaPage:
+        """Listes TMDB paginées : /api/movies/lists/{list} ou /api/shows/lists/{list}.
         `list_name="by_genre"` filtre côté serveur (genre requis, year optionnel)."""
         kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
         params: dict[str, Any] = {"page": int(page)}
@@ -511,10 +539,22 @@ class ElementumClient:
         if limit:
             params["limit"] = int(limit)
         data = self._get(f"api/{kind}/lists/{quote(str(list_name), safe='')}", params=params, timeout=60.0)
-        page_items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
-        if not isinstance(page_items, list):
-            raise DaemonError(f"format de reponse inattendu pour {kind}/lists/{list_name}")
-        return [self._media_to_result(i) for i in page_items if isinstance(i, dict)]
+        return self._page_of(data)
+
+    def list(self, media_kind: str, list_name: str, genre: int | None = None, year: int | None = None,
+             page: int = 1, limit: int | None = None) -> list[TorrentResult]:
+        """Listes TMDB : /api/movies/lists/{list} ou /api/shows/lists/{list} (voir list_page)."""
+        return self.list_page(media_kind, list_name, genre=genre, year=year, page=page, limit=limit).items
+
+    def discover_page(self, media_kind: str, params: dict, page: int = 1, limit: int = 100) -> MediaPage:
+        """GET /api/{movies|shows}/discover (patch daemon 0003). Daemon non patché -> 404
+        -> DaemonError(status=404), utilisé par l'UI comme signal de fallback."""
+        kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        q = {str(k): str(v) for k, v in params.items() if v not in (None, "", [])}
+        q["page"] = int(page)
+        q["limit"] = int(limit)
+        data = self._get(f"api/{kind}/discover", params=q, timeout=60.0)
+        return self._page_of(data)
 
     def show(self, tmdb_id: int) -> dict:
         """Fiche serie : GET /api/shows/{id} (details + resume des saisons)."""
@@ -879,6 +919,24 @@ class ElementumClient:
 
     def set_provider_enabled(self, provider_id: str, enabled: bool) -> dict:
         return self._put(f"api/providers/{quote(str(provider_id), safe='')}", {"enabled": bool(enabled)})
+
+    @staticmethod
+    def _page_of(data: Any) -> MediaPage:
+        """Mappe une réponse paginée du daemon ({items|results, page, limit, total_pages,
+        total_results}) en MediaPage. Clés absentes -> page=1, limit/totals=len(items)."""
+        raw = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
+        if not isinstance(raw, list):
+            raw = []
+        items = [ElementumClient._media_to_result(i) for i in raw if isinstance(i, dict)]
+        if isinstance(data, dict):
+            page = int(data.get("page") or 1)
+            limit = int(data.get("limit") or len(items))
+            total_pages = int(data.get("total_pages") or len(items))
+            total_results = int(data.get("total_results") or len(items))
+        else:
+            page, limit = 1, len(items)
+            total_pages = total_results = len(items)
+        return MediaPage(items=items, page=page, limit=limit, total_pages=total_pages, total_results=total_results)
 
     @staticmethod
     def _media_to_result(item: dict) -> TorrentResult:

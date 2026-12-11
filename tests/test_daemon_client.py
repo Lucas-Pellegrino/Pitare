@@ -993,3 +993,81 @@ def test_list_supports_year_and_limit():
         assert params["genre"] == 28 and params["year"] == 2013 and params["limit"] == 100 and params["page"] == 3
         return make_response({"items": []})
     client_with(handler).list("movies", "by_genre", genre=28, year=2013, page=3, limit=100)
+
+def _routed_client(routes):
+    """client_with avec un handler route par suffixe d'URL -> payload ou (status, payload)."""
+
+    def handler(method, url, params=None, payload=None):
+        for suffix, resp in routes.items():
+            if url.endswith(suffix):
+                if isinstance(resp, tuple):
+                    status, body = resp
+                    return make_response(body, status=status)
+                return make_response(resp)
+        raise AssertionError(f"URL inattendue: {url}")
+
+    return client_with(handler)
+
+
+def test_daemon_error_carries_status():
+    client = _routed_client({"/api/movies/lists/popular": (404, {"error": "not found"})})
+    with pytest.raises(DaemonError) as exc:
+        client.list("movies", "popular")
+    assert exc.value.status == 404
+
+
+def test_list_page_keeps_pagination_meta():
+    client = _routed_client({"/api/movies/lists/popular": {
+        "items": [{"title": "A", "type": "movie"}],
+        "page": 2, "limit": 100, "total_pages": 9, "total_results": 850,
+    }})
+    page = client.list_page("movies", "popular", page=2, limit=100)
+    assert page.total_pages == 9 and page.total_results == 850 and page.page == 2 and page.limit == 100
+    assert [r.title for r in page.items] == ["A"]
+
+
+def test_search_page_passes_limit_and_parses_meta():
+    client = _routed_client({"/api/search": {
+        "items": [{"title": "Matrix", "type": "movie"}],
+        "page": 1, "limit": 20, "total_pages": 3, "total_results": 55,
+    }})
+    page = client.search_page("matrix", media_type="movie", page=1, limit=20)
+    assert page.items[0].extra["title"] == "Matrix" and page.total_pages == 3
+    sent = client._session.calls[-1][2]  # FakeSession.calls = [(method, url, params, json)]
+    assert sent["limit"] == 20 and sent["type"] == "movie" and sent["query"] == "matrix"
+
+
+def test_search_page_defaults_to_movie_when_type_unknown():
+    client = _routed_client({"/api/search": {"items": [], "page": 1, "limit": 20, "total_pages": 0, "total_results": 0}})
+    client.search_page("x", media_type="nimportequoi")
+    assert client._session.calls[-1][2]["type"] == "movie"
+
+
+def test_discover_page_404_raises_with_status_404():
+    client = _routed_client({"/api/movies/discover": (404, {"error": "not found"})})
+    with pytest.raises(DaemonError) as exc:
+        client.discover_page("movies", params={"with_genres": "28"})
+    assert exc.value.status == 404
+
+
+def test_discover_page_builds_query_params():
+    client = _routed_client({"/api/movies/discover": {"items": [], "page": 1, "limit": 100, "total_pages": 0, "total_results": 0}})
+    client.discover_page("movies", params={"with_genres": "28|12", "sort_by": "vote_average.desc", "vote_average.gte": None, "empty": ""}, page=1, limit=100)
+    sent = client._session.calls[-1][2]
+    assert sent["with_genres"] == "28|12" and sent["sort_by"] == "vote_average.desc"
+    assert sent["page"] == 1 and sent["limit"] == 100
+    assert "vote_average.gte" not in sent and "empty" not in sent  # None/empty filtres
+
+
+def test_list_and_search_still_return_plain_lists():
+    def handler(method, url, params=None, payload=None):
+        if url.endswith("/api/movies/lists/popular"):
+            return make_response({"items": [{"title": "A", "type": "movie"}], "page": 1, "limit": 100, "total_pages": 1, "total_results": 1})
+        if url.endswith("/api/search"):
+            return make_response({"items": [{"title": f"R-{params['type']}", "type": params["type"]}]})
+        raise AssertionError(url)
+
+    c = client_with(handler)
+    assert [r.title for r in c.list("movies", "popular")] == ["A"]
+    both = c.search("b")  # media_type=None -> movie ET show, fusionnes
+    assert [r.media_type for r in both] == ["movie", "show"]
