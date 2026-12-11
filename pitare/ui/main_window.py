@@ -91,7 +91,6 @@ class MainWindow(QMainWindow):
         self._auto_next_worker: _PlayWorker | None = None  # reference pour eviter un thread orphelin
         self._poll_worker = None  # PollWorker en cours (playback)
         self._health_worker = None  # PollWorker en cours (santé daemon)
-        self._fallbacks: list[TorrentResult] = []  # streams restants a essayer si le courant echoue
         set_language(settings.language)
 
         self._status_timer = QTimer(self)
@@ -187,10 +186,7 @@ class MainWindow(QMainWindow):
         self.detail_page.favorite_toggled.connect(self._toggle_favorite)
         self.detail_page.tracking_toggled.connect(self._toggle_tracking)
         self.detail_page.back_requested.connect(self._on_detail_back)
-        # a partir d'une fiche, on essaie les streams suivants si le courant echoue
-        self.detail_page.play_requested.connect(
-            lambda s: self._play(s, fallbacks=self._streams_after(s))
-        )
+        self.detail_page.play_requested.connect(lambda s: self._play(s))
         self.detail_page.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.detail_page)  # index 6
         self._detail_return_row = 0
@@ -585,24 +581,8 @@ class MainWindow(QMainWindow):
         self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),
                    start_percent=entry.get("progress", 0) * 100)
 
-    def _streams_after(self, stream: TorrentResult) -> list:
-        """Streams restants de la fiche courante, dans l'ordre de pertinence."""
-        streams = getattr(self.detail_page, "streams", []) or []
-        try:
-            idx = next(i for i, s in enumerate(streams) if s.uri == stream.uri)
-        except StopIteration:
-            return []
-        return streams[idx + 1 :]
-
     def _on_play_failed(self, message: str) -> None:
         self._play_worker = None
-        if self._fallbacks:
-            # le torrent est mort (pas de buffering) : on essaie le stream suivant
-            nxt = self._fallbacks.pop(0)
-            self.statusBar().showMessage(f"Flux indisponible, essai du suivant : {nxt.title}")
-            self.notify(tr("toast.fallback"), "info")
-            self._play(nxt, fallbacks=self._fallbacks, ask_sub=False)  # pas de dialogue a chaque repli
-            return
         self._hide_busy()
         self.notify(tr("toast.play_failed").format(message=message), "error")
         QMessageBox.warning(self, tr("play.no_stream_title"), message)
@@ -668,12 +648,11 @@ class MainWindow(QMainWindow):
         if view is not None:
             view.refresh()
 
-    def _play(self, result: TorrentResult, start_percent: float | None = None, fallbacks: list | None = None, ask_sub: bool = True) -> None:
+    def _play(self, result: TorrentResult, start_percent: float | None = None, ask_sub: bool = True) -> None:
         if not result.uri:
             return
         if self._play_worker is not None and self._play_worker.isRunning():
             return  # un lancement est déjà en cours (double-clic = double signal) : on ignore
-        self._fallbacks = list(fallbacks or [])
         sub_lang: str | None = None
         if ask_sub and self.settings.ask_subtitle_language:
             from .subtitle_dialog import SubtitleDialog
@@ -701,7 +680,7 @@ class MainWindow(QMainWindow):
 
         # Le sous-titre est telecharge EN PARALLELE du handshake play : le daemon met
         # parfois ~30 s (voire plus) a bufferiser, et attendre avant de lancer la recherche
-        # .srt le ferait arriver trop tard (voire jamais si le play echoue -> fallback).
+        # .srt le ferait arriver trop tard (voire jamais si le play echoue).
         self._sub_cancel.set()
         self._sub_cancel = threading.Event()
         self._sub_path = None

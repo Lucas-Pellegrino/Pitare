@@ -729,9 +729,9 @@ def test_detail_streams_table_gets_vertical_space(app):
     page.close()
 
 
-def test_play_failure_falls_back_to_next_stream(app, monkeypatch):
-    """Si un stream echoue (torrent mort), on essaie automatiquement le suivant."""
-    monkeypatch.setattr("pitare.ui.main_window.download_subtitle", lambda *a, **k: None)  # pas de réseau en test
+def test_play_failure_does_not_auto_fallback(app, monkeypatch):
+    """Un stream mort affiche l'erreur : PAS de repli automatique sur le stream suivant."""
+    monkeypatch.setattr("pitare.ui.main_window.download_subtitle", lambda *a, **k: None)
     from pitare.config import load_settings
     from pitare.daemon.client import DaemonError
     from pitare.player import Player
@@ -747,19 +747,18 @@ def test_play_failure_falls_back_to_next_stream(app, monkeypatch):
     ]))
 
     def fake_play(uri, *a, **k):
-        if "deadbeef" in uri:
-            raise DaemonError("the torrent could not be played")
-        return {"id": "s1", "state": "ready", "stream_url": "http://127.0.0.1:65220/api/stream/s1/0"}
+        raise DaemonError("the torrent could not be played")
 
     client.play = fake_play
     window = MainWindow(load_settings(), client, Player("mpv"))
-    window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
-    window.player.play = lambda *a, **k: None  # pas de vrai mpv en test
+    window.settings.ask_subtitle_language = False
+    window.player.play = lambda *a, **k: None
+    QMessageBox = __import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: None))
     s1 = TorrentResult(title="Stream mort", uri="magnet:?xt=urn:btih:" + "deadbeef" * 5, extra={"tmdb_id": 1})
     s2 = TorrentResult(title="Stream ok", uri="magnet:?xt=urn:btih:" + "b" * 40, extra={"tmdb_id": 1})
     window.detail_page.streams = [s1, s2]
-    window._play(s1, fallbacks=window._streams_after(s1))
-    # attendre la fin du worker (échec s1 -> repli s2 -> succès)
+    window._play(s1)
     deadline = time.monotonic() + 5
     while window._play_worker is not None and time.monotonic() < deadline:
         w = window._play_worker
@@ -767,9 +766,8 @@ def test_play_failure_falls_back_to_next_stream(app, monkeypatch):
             w.wait(100)
         QTest.qWait(20)
     QTest.qWait(50)
-    assert window.current is s2  # le stream suivant a été lu
+    assert window.current is None  # aucun repli auto : current reste à None
     window._on_stop()
-
 
 def test_play_overlay_shows_live_stats(app):
     """L'overlay de lancement affiche buffer %, vitesse, peers, seeds en live."""
