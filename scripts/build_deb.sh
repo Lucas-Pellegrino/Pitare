@@ -17,6 +17,18 @@ esac
 # Version unique : lue depuis pyproject.toml (le tag v* porte la meme version).
 VERSION="$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
 
+# Libs X11/wayland requises par les plugins Qt embarques (libqxcb, libqwayland...)
+# : on les installe dans l'ENV DE BUILD pour que PyInstaller les RESOLVE et les
+# bundle dans l'exe (sinon warnings 'Library not found' et plugin illisible sur
+# un systeme minimal type Raspberry Pi). Sans elles, `import PySide6.QtCore`
+# echoue aussi dans un conteneur minimal -> le hook ne collecte AUCUN plugin Qt.
+if [ "$(id -u)" = "0" ]; then APT="apt-get"; else APT="sudo apt-get"; fi
+"$APT" update -qq && "$APT" install -y -qq \
+    libxcb1 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 \
+    libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxcb-util1 libxkbcommon-x11-0 \
+    libwayland-client0 libwayland-cursor0 libwayland-egl1 \
+    libgl1 libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libfreetype6 libglib2.0-0
+
 pip install pyinstaller PySide6 requests subliminal
 # Spec versionné (collect_submodules subliminal/babelfish/... : sinon l'exe du deb
 # aurait 'subliminal non installe'). Daemon NON embarque dans l'exe (PITARE_DAEMON_BIN
@@ -42,7 +54,7 @@ Package: pitare
 Version: ${VERSION}
 Architecture: ${ARCH}
 Maintainer: Lucas Pellegrino
-Depends: mpv, libgl1, libegl1, libxkbcommon0, libdbus-1-3, libfontconfig1
+Depends: mpv, libgl1, libegl1, libxkbcommon0, libdbus-1-3, libfontconfig1, libxcb1, libxcb-cursor0, libxcb-icccm4, libxcb-image0, libxcb-keysyms1, libxcb-render-util0, libxcb-shape0, libxcb-xkb1, libxcb-util1, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1
 Description: Client natif de recherche et lecture de torrents (daemon Elementum embarque)
  Pitare embarque son interface Qt et le daemon Elementum : un seul paquet suffit.
 EOF
