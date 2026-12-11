@@ -269,3 +269,50 @@ def test_season_mark_marks_daemon(app, tmp_path, monkeypatch):
     assert season["watched"] is False
     page.close()
     page.deleteLater()
+
+
+class LibClient(WatchedClient):
+    def __init__(self):
+        super().__init__()
+        self.lib_calls = []
+
+    def library_add(self, kind, tmdb_id):
+        self.lib_calls.append(("add", kind, tmdb_id))
+
+    def library_remove(self, kind, tmdb_id):
+        self.lib_calls.append(("remove", kind, tmdb_id))
+
+
+def test_library_button_toggles_daemon(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = LibClient()
+    page = MediaDetailPage(client=client)
+    page.show_media(_movie_result())  # extra sans in_library
+    _wait_workers(page)
+    assert not page.lib_daemon_btn.isChecked()
+    page.lib_daemon_btn.click()  # -> ajout
+    _wait_workers(page)
+    assert ("add", "movies", 550) in client.lib_calls
+    media = page._stack[0][1]
+    assert media.extra.get("in_library") is True
+    assert page.lib_daemon_btn.isChecked()
+    page.lib_daemon_btn.click()  # -> retrait
+    _wait_workers(page)
+    assert ("remove", "movies", 550) in client.lib_calls
+    assert media.extra.get("in_library") is False
+    assert not page.lib_daemon_btn.isChecked()
+    page.close()
+    page.deleteLater()
+
+
+def test_library_button_reflects_in_library_from_daemon(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = LibClient()
+    page = MediaDetailPage(client=client)
+    r = _movie_result()
+    r.extra["in_library"] = True
+    page.show_media(r)
+    _wait_workers(page)
+    assert page.lib_daemon_btn.isChecked()
+    page.close()
+    page.deleteLater()

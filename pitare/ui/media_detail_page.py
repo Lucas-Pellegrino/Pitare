@@ -140,6 +140,11 @@ class MediaDetailPage(QWidget):
         self.watched_btn.setCheckable(True)
         self.watched_btn.setToolTip(tr("episode.ctx.mark_watched"))
         self.watched_btn.toggled.connect(self._toggle_daemon_watched)
+        self.lib_daemon_btn = QPushButton(ui_icons.icon("list", 16, _tokens(self._theme)["text"]), "")
+        self.lib_daemon_btn.setObjectName("secondary")
+        self.lib_daemon_btn.setCheckable(True)
+        self.lib_daemon_btn.setToolTip(tr("detail.add_to_library"))
+        self.lib_daemon_btn.toggled.connect(self._toggle_daemon_library)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
 
@@ -157,7 +162,7 @@ class MediaDetailPage(QWidget):
         from .hero_banner import HeroBanner
         self.hero = HeroBanner()
         self.content_layout.addWidget(self.hero)
-        for _btn in (self.back_btn, self.fav_btn, self.track_btn, self.trailer_btn, self.watched_btn):
+        for _btn in (self.back_btn, self.fav_btn, self.track_btn, self.trailer_btn, self.watched_btn, self.lib_daemon_btn):
             self.hero.actions_row.addWidget(_btn)
         self.hero.breadcrumb.setText("")
         self.breadcrumb = self.hero.breadcrumb  # alias utilisé par _render
@@ -310,6 +315,7 @@ class MediaDetailPage(QWidget):
         self._set_view("media")
         self._update_library_buttons(result)
         self._update_watched_button()
+        self._update_daemon_library_button()
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
@@ -583,6 +589,7 @@ class MediaDetailPage(QWidget):
         media.extra = extra
         self._populate_header(extra)
         self._update_watched_button()  # reflète extra.watched renvoyé par le daemon
+        self._update_daemon_library_button()  # reflète extra.in_library
 
     def _open_trailer(self) -> None:
         """Ouvre la bande-annonce YouTube dans le navigateur."""
@@ -741,6 +748,34 @@ class MediaDetailPage(QWidget):
         extra["watched"] = bool(on)
         media.extra = extra
         self._update_watched_button()
+
+    def _update_daemon_library_button(self) -> None:
+        """Bouton bibliothèque daemon du hero : reflète extra.in_library, actif si tmdb_id."""
+        media = self._media_result()
+        extra = media.extra if isinstance(media, TorrentResult) and isinstance(media.extra, dict) else {}
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        self.lib_daemon_btn.setEnabled(bool(tmdb_id))
+        in_lib = bool(extra.get("in_library"))
+        self.lib_daemon_btn.blockSignals(True)
+        self.lib_daemon_btn.setChecked(in_lib)
+        self.lib_daemon_btn.setToolTip(tr("detail.remove_from_library") if in_lib else tr("detail.add_to_library"))
+        self.lib_daemon_btn.blockSignals(False)
+
+    def _toggle_daemon_library(self, on: bool) -> None:
+        """Ajoute/retire le média de la bibliothèque Elementum (POST/DELETE /api/library/{kind}/{id})."""
+        media = self._media_result()
+        if not isinstance(media, TorrentResult):
+            return
+        extra = media.extra if isinstance(media.extra, dict) else {}
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        if not tmdb_id:
+            return
+        kind = "shows" if media.media_type in SHOW_TYPES else "movies"
+        fn = (lambda: self.client.library_add(kind, tmdb_id)) if on else (lambda: self.client.library_remove(kind, tmdb_id))
+        self._start_detail_fetch(fn)  # appel court, en thread
+        extra["in_library"] = bool(on)
+        media.extra = extra
+        self._update_daemon_library_button()
 
     def _daemon_mark(self, kind: str, tmdb_id: int, season: int | None, episode: int | None,
                      watched: bool, holder: dict | None = None) -> None:

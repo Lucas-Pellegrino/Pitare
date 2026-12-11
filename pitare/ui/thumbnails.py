@@ -171,14 +171,15 @@ def card_flags(r) -> dict:
         progress = -1.0
     if not (0.0 <= progress < 1.0):
         progress = -1.0
-    return {"progress": progress, "watched": bool(extra.get("watched"))}
+    return {"progress": progress, "watched": bool(extra.get("watched")), "in_library": bool(extra.get("in_library"))}
 
 
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0,
-                 watched: bool = False) -> QPixmap:
+                 watched: bool = False, in_library: bool = False) -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
     chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte.
-    `watched` dessine un badge coche en haut à gauche ; `progress` (0..1) une barre en bas."""
+    `watched` dessine un badge coche en haut à gauche ; `in_library` un bookmark en bas à droite ;
+    `progress` (0..1) une barre en bas."""
     card = QPixmap(CARD_SIZE)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)
@@ -249,5 +250,20 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
         p.drawRect(0, by, CARD_SIZE.width(), bar_h)
         p.setBrush(QColor(accent))
         p.drawRect(0, by, int(CARD_SIZE.width() * max(0.0, min(1.0, progress))), bar_h)
+    if in_library:
+        # badge bibliothèque : bookmark plein en bas à droite (au-dessus de la barre de progression)
+        bw, bh = 14, 18
+        bx, by = card.width() - bw - 10, card.height() - bh - 8
+        from PySide6.QtGui import QPainterPath as _QP2
+        bm = _QP2()
+        bm.moveTo(bx, by)
+        bm.lineTo(bx + bw, by)
+        bm.lineTo(bx + bw, by + bh)
+        bm.lineTo(bx + bw / 2, by + bh - 5)
+        bm.lineTo(bx, by + bh)
+        bm.closeSubpath()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(accent))
+        p.drawPath(bm)
     p.end()
     return card

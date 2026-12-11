@@ -150,6 +150,22 @@ def test_card_flags_reads_extra():
     from pitare.daemon.client import TorrentResult
     from pitare.ui.thumbnails import card_flags
     r = TorrentResult(title="A", uri="", extra={"watched": True, "progress": 0.42})
-    assert card_flags(r) == {"progress": 0.42, "watched": True}
+    assert card_flags(r) == {"progress": 0.42, "watched": True, "in_library": False}
     r2 = TorrentResult(title="B", uri="", extra={})
-    assert card_flags(r2) == {"progress": -1.0, "watched": False}
+    assert card_flags(r2) == {"progress": -1.0, "watched": False, "in_library": False}
+
+
+def test_compose_card_library_badge_changes_pixels(app):
+    from pitare.ui.thumbnails import compose_card
+    plain = compose_card(placeholder_pixmap("X"), "X", "")
+    lib = compose_card(placeholder_pixmap("X"), "X", "", in_library=True)
+    assert plain.toImage() != lib.toImage()  # badge bibliothèque dessiné en plus
+
+
+def test_card_flags_includes_in_library():
+    from pitare.daemon.client import TorrentResult
+    from pitare.ui.thumbnails import card_flags
+    r = TorrentResult(title="A", uri="", extra={"in_library": True})
+    assert card_flags(r)["in_library"] is True
+    r2 = TorrentResult(title="B", uri="", extra={})
+    assert card_flags(r2)["in_library"] is False
