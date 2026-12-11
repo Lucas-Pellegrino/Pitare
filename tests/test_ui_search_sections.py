@@ -201,3 +201,24 @@ def test_collapse_survives_rerender(app):
     assert wait_search(tab)
     assert tab.sec_media.is_collapsed()
     assert not tab.grid.isVisibleTo(tab)
+
+
+def test_collapse_animated(app):
+    """Le collapse animé met l'état à jour immédiatement et termine à body caché/visible."""
+    from PySide6.QtWidgets import QWidget
+
+    from pitare.ui.section import CollapsibleSection
+
+    sec = CollapsibleSection("Test")
+    sec.add_body(QWidget())
+    sec.resize(600, 400)
+    sec.show()
+    QTest.qWait(30)
+    sec.set_collapsed_animated(True)
+    assert sec.is_collapsed()  # état immédiat
+    QTest.qWait(320)  # fin de l'anim (200 ms)
+    assert not sec.body.isVisibleTo(sec)
+    sec.set_collapsed_animated(False)
+    QTest.qWait(320)
+    assert sec.body.isVisibleTo(sec)
+    sec.close()

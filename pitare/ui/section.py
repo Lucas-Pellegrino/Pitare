@@ -115,16 +115,21 @@ class CollapsibleSection(QWidget):
     def add_body_layout(self, layout) -> None:
         self.body_layout.addLayout(layout)
 
+    def _set_header_expanded_silent(self, expanded: bool) -> None:
+        """Met à jour le chevron sans émettre toggled (évite la réentrance avec l'anim)."""
+        self.header.chevron.blockSignals(True)
+        if self.header.is_expanded() != expanded:
+            self.header.set_expanded(expanded)
+        self.header.chevron.blockSignals(False)
+
     def set_collapsed(self, collapsed: bool) -> None:
         """Collapse synchrone (tests, rendu initial)."""
         self.body.setVisible(not collapsed)
-        if self.header.is_expanded() == collapsed:
-            self.header.set_expanded(not collapsed)
+        self._set_header_expanded_silent(not collapsed)
 
     def set_collapsed_animated(self, collapsed: bool, duration: int = 200) -> None:
         """Collapse animé (200 ms OutCubic) : le header tourne tout de suite, le body se replie."""
-        if self.header.is_expanded() == collapsed:
-            self.header.set_expanded(not collapsed)
+        self._set_header_expanded_silent(not collapsed)
         if not self.isVisible() or self.body.sizeHint().height() <= 0:
             self.set_collapsed(collapsed)
             return
