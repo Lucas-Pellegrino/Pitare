@@ -95,7 +95,7 @@ vers un chemin stable puis lancé).
 
 - **Debian/Ubuntu (amd64, arm64/RPi5)** : `scripts/build_deb.sh` produit
   `pitare_0.4.0_<arch>.deb` (~60 Mo : embarque l'exe PyInstaller `pitare` et le
-  daemon `elementum` buildé depuis nos sources patchées (artefact CI), version lue depuis `pyproject.toml`). Installation : `sudo dpkg -i pitare_0.4.0_arm64.deb`
+  daemon `elementum` buildé depuis nos sources patchées (artefact CI), version lue depuis `pyproject.toml`). Installation : `sudo apt install ./pitare_0.4.0_arm64.deb` (`apt`, pas `dpkg -i` seul : il résout les dépendances X11/wayland déclarées)
   (`mpv`, `libgl1`, `libegl1`, `libxkbcommon0` sont tires automatiquement via les
   dependances `apt` declarees). Lancement : `pitare` ou l'entree de bureau.
   Les .deb amd64 et arm64 sont aussi construits automatiquement par la CI
