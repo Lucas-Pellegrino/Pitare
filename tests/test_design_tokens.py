@@ -117,3 +117,12 @@ def test_focus_states_visible_in_qss():
     qss = stylesheet("dark", "#4F46E5", "comfortable", False)
     assert "QCheckBox:focus" in qss and "border: 2px solid" in qss
     assert "QSlider:focus::handle" in qss
+
+
+def test_qss_has_transitions_on_interactive_selectors():
+    """Micro-interactions : les contrôles interactifs ont une transition ~150ms (ressenti réactif)."""
+    qss = stylesheet("dark")
+    assert qss.count("transition:") >= 8
+    for sel in ("QPushButton {", "QListWidget#sidebar::item {", "QListWidget#cardGrid::item {", "QTabBar::tab {"):
+        block = qss.split(sel, 1)[1].split("}")[0]
+        assert "transition:" in block, sel

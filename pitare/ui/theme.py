@@ -70,6 +70,7 @@ QLabel#daemonPill, QPushButton#daemonPill {{
 
 /* --- champs --- */
 QLineEdit, QComboBox, QSpinBox {{
+    transition: 150ms;
     background: {t['input']};
     border: 1px solid {t['border']};
     border-radius: {r['sm']}px;
@@ -98,6 +99,7 @@ QComboBox QAbstractItemView {{
 
 /* --- boutons --- */
 QPushButton {{
+    transition: 150ms;
     background: {t['accent']};
     color: #ffffff;
     border: none;
@@ -111,6 +113,7 @@ QPushButton:pressed {{ background: {t['accent']}; }}
 QPushButton:disabled {{ background: {t['surface_2']}; color: {t['faint']}; }}
 QPushButton:focus {{ border: 2px solid {t['accent_text']}; }}
 QPushButton#secondary {{
+    transition: 150ms;
     background: {t['input']};
     color: {t['text']};
     border: 1px solid {t['border']};
@@ -181,6 +184,7 @@ QListWidget {{
 }}
 QListWidget:focus {{ border: 1px solid {t['accent']}; }}
 QListWidget::item {{
+    transition: 150ms;
     padding: 12px 12px;
     border-radius: {r['sm']}px;
     color: {t['text']};
@@ -228,6 +232,7 @@ QListWidget#sidebar {{
     outline: none;
 }}
 QListWidget#sidebar::item {{
+    transition: 150ms;
     padding: 10px 14px;
     margin: 2px 8px;
     border-radius: {r['sm']}px;
@@ -256,6 +261,7 @@ QWidget#miniPlayer {{
 /* --- grilles de cartes --- */
 QListWidget#cardGrid {{ background: transparent; border: none; outline: none; }}
 QListWidget#cardGrid::item {{
+    transition: 150ms;
     background: transparent;
     border: 2px solid {t['border']};
     border-radius: {r['card']}px;
@@ -270,6 +276,7 @@ QListWidget#cardGrid::item:selected {{
 /* --- header de section repliable --- */
 QWidget#sectionHeader {{ border-radius: {r['sm']}px; }}
 QToolButton#sectionChevron, QToolButton#sectionGridBtn {{
+    transition: 150ms;
     border: none;
     background: transparent;
     border-radius: {r['sm']}px;
@@ -283,6 +290,7 @@ QToolButton#sectionChevron:focus, QToolButton#sectionGridBtn:focus {{ border: 2p
 /* --- onglets --- */
 QTabWidget::pane {{ border: none; background: transparent; }}
 QTabBar::tab {{
+    transition: 150ms;
     background: transparent;
     color: {t['muted']};
     padding: 8px 18px;
@@ -350,11 +358,13 @@ QWidget#toast {{
     border-radius: {r['md']}px;
 }}
 QPushButton#toastClose {{
+    transition: 150ms;
     background: transparent; color: {t['muted']}; border: none;
     border-radius: 4px; padding: 2px 6px; font-size: 14px;
 }}
 QPushButton#toastClose:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#toastAction {{
+    transition: 150ms;
     background: transparent;
     border: none;
     color: {t['accent_text']};

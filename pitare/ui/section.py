@@ -8,7 +8,7 @@ grille complète.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
 
 from ..i18n import tr
@@ -106,7 +106,8 @@ class CollapsibleSection(QWidget):
         self.body_layout.setContentsMargins(0, 0, 0, 0)
         self.body_layout.setSpacing(6)
         v.addWidget(self.body)
-        self.header.toggled.connect(lambda expanded: self.set_collapsed(not expanded))
+        self._anim: QPropertyAnimation | None = None
+        self.header.toggled.connect(lambda expanded: self.set_collapsed_animated(not expanded))
 
     def add_body(self, widget) -> None:
         self.body_layout.addWidget(widget)
@@ -115,9 +116,38 @@ class CollapsibleSection(QWidget):
         self.body_layout.addLayout(layout)
 
     def set_collapsed(self, collapsed: bool) -> None:
+        """Collapse synchrone (tests, rendu initial)."""
         self.body.setVisible(not collapsed)
         if self.header.is_expanded() == collapsed:
             self.header.set_expanded(not collapsed)
+
+    def set_collapsed_animated(self, collapsed: bool, duration: int = 200) -> None:
+        """Collapse animé (200 ms OutCubic) : le header tourne tout de suite, le body se replie."""
+        if self.header.is_expanded() == collapsed:
+            self.header.set_expanded(not collapsed)
+        if not self.isVisible() or self.body.sizeHint().height() <= 0:
+            self.set_collapsed(collapsed)
+            return
+        if self._anim is not None and self._anim.state() == QPropertyAnimation.State.Running:
+            self._anim.stop()
+        target = 0 if collapsed else self.body.sizeHint().height()
+        self.body.setMaximumHeight(self.body.sizeHint().height())
+        self.body.setVisible(True)
+        anim = QPropertyAnimation(self.body, b"maximumHeight", self)
+        anim.setDuration(duration)
+        anim.setStartValue(self.body.maximumHeight())
+        anim.setEndValue(target)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.finished.connect(lambda c=collapsed: self._finish_collapse(c))
+        self._anim = anim
+        anim.start()
+
+    def _finish_collapse(self, collapsed: bool) -> None:
+        if collapsed:
+            self.body.hide()
+        else:
+            self.body.setMaximumHeight(16777215)  # QWIDGETSIZE_MAX
+            self.body.show()
 
     def is_collapsed(self) -> bool:
         return not self.header.is_expanded()
