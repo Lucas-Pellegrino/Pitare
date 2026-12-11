@@ -31,12 +31,22 @@ RESULTS = [
 class FakeClient:
     base_url = "http://127.0.0.1:65220"
 
-    def __init__(self):
+    def __init__(self, pages=None):
         self.calls = 0
+        self.log = []
+        self.pages = pages or {}  # (kind, list_name, genre, year, page) -> list[TorrentResult]
 
-    def list(self, kind, list_name, genre=None, page=1):
+    def list(self, kind, list_name, genre=None, year=None, page=1, limit=None):
         self.calls += 1
-        return RESULTS
+        self.log.append(("list", kind, list_name, genre, year, page, limit))
+        if self.pages:
+            return list(self.pages.get((kind, list_name, genre, year, page), []))
+        return list(RESULTS)
+
+    def trakt(self, kind, chart, page=1):
+        self.calls += 1
+        self.log.append(("trakt", kind, chart, page))
+        return list(RESULTS)
 
 
 def _wait_loaded(w, timeout=5.0):
@@ -86,18 +96,22 @@ def test_lazy_loading_no_request_until_tab_opened(app, tmp_path, monkeypatch):
     w.deleteLater()
 
 
-def test_genre_filter(app, catalogue):
+def test_genre_filter_uses_server_by_genre(app, catalogue):
+    """Le filtre genre part côté serveur : list_name=by_genre + params genre/year."""
     idx = next(i for i in range(catalogue.genre_filter.count())
                if catalogue.genre_filter.itemData(i) == 28)
     catalogue.genre_filter.setCurrentIndex(idx)
-    assert _titles(catalogue) == ["Alpha"]
+    _wait_loaded(catalogue)
+    last = catalogue.client.log[-1]
+    assert last[0] == "list" and last[2] == "by_genre" and last[3] == 28 and last[5] == 1
 
 
-def test_year_filter_uses_release_or_air_date(app, catalogue):
+def test_year_filter_uses_server_param(app, catalogue):
     catalogue.year_filter.setText("2010")
-    assert _titles(catalogue) == ["Gamma"]
-    catalogue.year_filter.setText("1999")
-    assert _titles(catalogue) == ["Beta"]
+    catalogue.year_filter.editingFinished.emit()  # le filtre année part à la validation
+    _wait_loaded(catalogue)
+    last = catalogue.client.log[-1]
+    assert last[0] == "list" and last[2] == "by_genre" and last[4] == 2010
 
 
 def test_rating_min_filter(app, catalogue):
@@ -138,3 +152,48 @@ def test_count_label_visible_at_narrow_width(app, catalogue):
     assert lbl.width() > 0
     assert lbl.x() + lbl.width() <= catalogue.width(), f"compteur rogné: x={lbl.x()} w={lbl.width()} parent={catalogue.width()}"
     catalogue.close()
+
+
+def test_list_combo_has_trending_and_trakt(app, catalogue):
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    names = [n for _, n in LISTS_BY_KIND["movies"]]
+    assert "trending" in names and "trakt:trending" in names and "trakt:anticipated" in names
+    names_s = [n for _, n in LISTS_BY_KIND["shows"]]
+    assert "trending" in names_s and "trakt:trending" in names_s and "trakt:watched" in names_s
+    assert catalogue.list_filter.count() == len(LISTS_BY_KIND["movies"])
+
+
+def test_trakt_entry_calls_client_trakt(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    client = FakeClient()
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    _wait_loaded(w)
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    idx = next(i for i, (_, n) in enumerate(LISTS_BY_KIND["movies"]) if n == "trakt:trending")
+    w.list_filter.setCurrentIndex(idx)
+    _wait_loaded(w)
+    assert ("trakt", "movies", "trending", 1) in client.log
+    w.stop(); w.close(); w.deleteLater()
+
+
+def test_next_page_fetches_next_server_page(app, tmp_path, monkeypatch):
+    """Pagination serveur : quand la dernière page client est atteinte et que le
+    serveur a encore des résultats, next charge la page serveur suivante."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    page1 = [TorrentResult(title=f"M{i}", uri="", media_type="movie") for i in range(100)]
+    page2 = [TorrentResult(title=f"N{i}", uri="", media_type="movie") for i in range(50)]
+    client = FakeClient(pages={("movies", "popular", None, None, 1): page1,
+                              ("movies", "popular", None, None, 2): page2})
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    _wait_loaded(w)
+    assert len(w.all_results) == 100 and not w.server_exhausted
+    from pitare.ui.catalogue import PAGE_SIZE
+    last = (100 + PAGE_SIZE - 1) // PAGE_SIZE - 1
+    w.page = last
+    w._next_page()  # déclenche le fetch de la page serveur 2
+    _wait_loaded(w)
+    assert len(w.all_results) == 150 and w.server_exhausted
+    assert client.log[-1][5] == 2
+    w.stop(); w.close(); w.deleteLater()
