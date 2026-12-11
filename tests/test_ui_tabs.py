@@ -729,8 +729,9 @@ def test_detail_streams_table_gets_vertical_space(app):
     page.close()
 
 
-def test_play_failure_falls_back_to_next_stream(app):
+def test_play_failure_falls_back_to_next_stream(app, monkeypatch):
     """Si un stream echoue (torrent mort), on essaie automatiquement le suivant."""
+    monkeypatch.setattr("pitare.ui.main_window.download_subtitle", lambda *a, **k: None)  # pas de réseau en test
     from pitare.config import load_settings
     from pitare.daemon.client import DaemonError
     from pitare.player import Player

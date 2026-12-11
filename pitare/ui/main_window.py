@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QPropertyAnimation, Qt, QThread, QTimer, Signal
@@ -235,6 +237,10 @@ class MainWindow(QMainWindow):
         # voile sombre plein écran + carte centrée (spinner + titre + stats live)
         self._play_worker: _PlayWorker | None = None
         self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
+        self._sub_thread: threading.Thread | None = None  # téléchargement .srt en parallèle du play
+        self._sub_path = None
+        self._sub_cancel = threading.Event()
+        self._sub_timer: QTimer | None = None
         self.destroyed.connect(self._stop_play_workers)  # jamais de QThread detruit en vol
         self.busy_overlay = QWidget(central)
         self.busy_overlay.setObjectName("busyOverlay")
@@ -693,34 +699,51 @@ class MainWindow(QMainWindow):
         episode = result.extra.get("episode")
         info_hash = str(result.extra.get("info_hash") or "")
 
+        # Le sous-titre est telecharge EN PARALLELE du handshake play : le daemon met
+        # parfois ~30 s (voire plus) a bufferiser, et attendre avant de lancer la recherche
+        # .srt le ferait arriver trop tard (voire jamais si le play echoue -> fallback).
+        self._sub_cancel.set()
+        self._sub_cancel = threading.Event()
+        self._sub_path = None
+        sub_cancel = self._sub_cancel
+        _log = logging.getLogger("pitare")
+
+        def _sub_job():
+            try:
+                langs = [l for l in dict.fromkeys([sub_lang or self.settings.subtitle_language, self.settings.subtitle_fallback_language]) if l]
+                if not langs:
+                    return
+                # search_name propre construit depuis la fiche (ex: "Serie S02E02") :
+                # le titre brut du torrent peut être en numérotation absolue ("- 27"),
+                # que guessit interprète comme S01E27 -> mauvais épisode côté sous-titres
+                extra = result.extra if isinstance(result.extra, dict) else {}
+                search_name = subtitle_search_name(extra)
+                _log.info("sub job: thread lance pour %r (search_name=%r langs=%s)", result.title, search_name, langs)
+                p = download_subtitle(
+                    result.title,
+                    langs,
+                    Path(default_config_dir() / "subtitles"),
+                    self.settings.opensubtitles_username,
+                    self.settings.opensubtitles_password,
+                    search_name=search_name,
+                )
+                if not sub_cancel.is_set():
+                    self._sub_path = p
+                _log.info("sub job: termine pour %r -> %s", result.title, p)
+            except Exception as exc:
+                _log.warning("sub job echoue pour %r: %s", result.title, exc)
+
+        self._sub_thread = threading.Thread(target=_sub_job, daemon=True)
+        self._sub_thread.start()
+
         def fn(progress_cb=lambda s: None):
-            import logging as _logging
-            _logging.getLogger("pitare").info("play worker: title=%r sub_lang=%s langs_settings=%s/%s ask=%s",
-                                               result.title, sub_lang, self.settings.subtitle_language,
-                                               self.settings.subtitle_fallback_language, self.settings.ask_subtitle_language)
+            _log.info("play worker: title=%r sub_lang=%s langs_settings=%s/%s ask=%s",
+                      result.title, sub_lang, self.settings.subtitle_language,
+                      self.settings.subtitle_fallback_language, self.settings.ask_subtitle_language)
             session = self.client.play(result.uri, tmdb_id, kind, season, episode,
                                        file_index=file_index, info_hash=info_hash,
                                        progress_cb=progress_cb)
-            sub_path = None
-            try:
-                langs = [l for l in dict.fromkeys([sub_lang or self.settings.subtitle_language, self.settings.subtitle_fallback_language]) if l]
-                if langs:
-                    # search_name propre construit depuis la fiche (ex: "Serie S02E02") :
-                    # le titre brut du torrent peut être en numérotation absolue ("- 27"),
-                    # que guessit interprète comme S01E27 -> mauvais épisode côté sous-titres
-                    extra = result.extra if isinstance(result.extra, dict) else {}
-                    search_name = subtitle_search_name(extra)
-                    sub_path = download_subtitle(
-                        result.title,
-                        langs,
-                        Path(default_config_dir() / "subtitles"),
-                        self.settings.opensubtitles_username,
-                        self.settings.opensubtitles_password,
-                        search_name=search_name,
-                    )
-            except Exception:
-                sub_path = None
-            return session, sub_path
+            return session, self._sub_path  # le .srt arrive en parallèle, peut ne pas etre pret
 
         worker = _PlayWorker(fn)
         worker.done.connect(lambda s, sub: self._on_play_done(result, s, sub, start_percent, file_index))
@@ -728,6 +751,20 @@ class MainWindow(QMainWindow):
         worker.progress.connect(lambda s: self._on_play_progress(result, s))
         self._play_worker = worker
         worker.start()
+
+    def _poll_subtitle(self) -> None:
+        """Ajoute le .srt à chaud (sub-add) quand le thread de téléchargement termine."""
+        if self._sub_path is not None:
+            try:
+                self.player.add_subtitle(str(self._sub_path))
+                self.notify(tr("toast.subtitle").format(lang=self.settings.subtitle_language), "success")
+            except Exception:
+                pass
+            if self._sub_timer is not None:
+                self._sub_timer.stop()
+        elif self._sub_thread is None or not self._sub_thread.is_alive():
+            if self._sub_timer is not None:
+                self._sub_timer.stop()
 
     def _on_play_progress(self, result: TorrentResult, session: dict) -> None:
         """Met a jour l'overlay de chargement avec les stats live du buffering."""
@@ -769,6 +806,14 @@ class MainWindow(QMainWindow):
         try:
             self.player.play(stream_url, sub_path, start_percent,
                              subtitle_lang=self.settings.subtitle_language)
+            if sub_path is None and self._sub_thread is not None and self._sub_thread.is_alive():
+                # le .srt est encore en telechargement : poll toutes les 500 ms et
+                # on l'ajoute a chaud (sub-add) des qu'il est pret
+                if self._sub_timer is None:
+                    self._sub_timer = QTimer(self)
+                    self._sub_timer.setInterval(500)
+                    self._sub_timer.timeout.connect(self._poll_subtitle)
+                self._sub_timer.start()
         except PlayerError as exc:
             self._hide_busy()
             QMessageBox.warning(self, tr("player.error_title"), str(exc))
