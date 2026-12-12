@@ -93,9 +93,32 @@ def test_progress_column_has_bar(app):
     from PySide6.QtWidgets import QProgressBar
 
     view = _one_torrent_view(app, progress=0.42)
-    bar = view.table.cellWidget(0, 1)
-    assert isinstance(bar, QProgressBar)
+    cell = view.table.cellWidget(0, 1)
+    bar = cell.findChild(QProgressBar) if cell is not None else None
+    assert bar is not None
     assert bar.value() == 42
+    view.deleteLater()
+
+
+def test_progress_cell_has_thick_bar_and_percent(app):
+    """F10 : cellule progression = QWidget avec barre epaisse (texte interne off) + label '%' a droite."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel, QProgressBar, QWidget
+
+    view = _one_torrent_view(app, progress=0.42)
+    view.show()
+    QTest.qWait(30)
+    cell = view.table.cellWidget(0, 1)
+    assert isinstance(cell, QWidget) and not isinstance(cell, QProgressBar)
+    bar = cell.findChild(QProgressBar)
+    assert bar is not None
+    assert bar.value() == 42
+    assert not bar.isTextVisible()
+    assert bar.minimumHeight() >= 8 and bar.height() >= 8
+    lbl = cell.findChild(QLabel)
+    assert lbl is not None
+    assert lbl.text() == "42%"
+    assert lbl.alignment() & Qt.AlignmentFlag.AlignRight
     view.deleteLater()
 
 

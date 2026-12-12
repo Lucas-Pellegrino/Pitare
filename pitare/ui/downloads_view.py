@@ -127,12 +127,25 @@ class DownloadsView(QWidget):
             ]
             for col, value in enumerate(cells):
                 if col == 1:
+                    # F10 : cellule progression = barre 8px (sans texte interne) + label "%" a droite
+                    cell = QWidget()
+                    cell.setObjectName("dlProgressCell")
+                    h = QHBoxLayout(cell)
+                    h.setContentsMargins(8, 0, 8, 0)
+                    h.setSpacing(6)
                     bar = QProgressBar()
+                    bar.setObjectName("dlProgress")
                     bar.setRange(0, 100)
                     bar.setValue(int(prog * 100))
-                    bar.setTextVisible(True)
-                    bar.setFormat(f"{prog * 100:.0f}%")
-                    self.table.setCellWidget(row, col, bar)
+                    bar.setTextVisible(False)
+                    bar.setFixedHeight(8)
+                    h.addWidget(bar, 1)
+                    pct = QLabel(f"{prog * 100:.0f}%")
+                    pct.setObjectName("dlPercent")
+                    pct.setMinimumWidth(34)
+                    pct.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                    h.addWidget(pct)
+                    self.table.setCellWidget(row, col, cell)
                     continue
                 item = QTableWidgetItem(value)
                 if col == 0:

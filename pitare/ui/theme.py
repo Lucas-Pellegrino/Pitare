@@ -188,6 +188,8 @@ QProgressBar {{
     height: 8px;
 }}
 QProgressBar::chunk {{ background: {t['accent']}; border-radius: 4px; }}
+QProgressBar#dlProgress {{ height: 8px; }}
+QLabel#dlPercent {{ color: {t['muted']}; }}
 
 QStatusBar {{
     background: {t['bg_rail']};
