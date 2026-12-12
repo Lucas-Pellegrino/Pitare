@@ -101,11 +101,11 @@ class QueuePanel(QFrame):
             return
         from PySide6.QtWidgets import QMessageBox
 
-        from ..i18n import tr
+        from ..i18n import tr, tr_plural
 
         if (
             QMessageBox.question(
-                self, tr("confirm.title"), tr("confirm.clear_queue").format(n=n),
+                self, tr("confirm.title"), tr_plural("confirm.clear_queue", n),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             != QMessageBox.StandardButton.Yes

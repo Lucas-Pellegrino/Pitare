@@ -36,7 +36,8 @@ def test_all_ui_strings_are_translated():
 
     ui_dir = pathlib.Path(__file__).resolve().parent.parent / "pitare" / "ui"
     motifs = ["Precedent", "Suivant", "Toutes qualites", "Pertinence", "Rafraichir",
-              "Telechargements", "Parametres", "Aucun telechargement", "Saison {", "Tous les types"]
+              "Telechargements", "Parametres", "Aucun telechargement", "Saison {", "Tous les types",
+              "} seeds"]  # u14 : plus de « {n} seeds » en dur (passe par tr)
     for f in ui_dir.glob("*.py"):
         texte = f.read_text(encoding="utf-8")
         for m in motifs:
@@ -71,3 +72,29 @@ def test_panel_streams_is_flux_in_french_streams_in_english():
     i18n.set_language("en")
     assert i18n.tr("panel.streams") == "Streams"
     i18n.set_language("fr")
+
+
+def test_no_s_suffix_plural_in_strings():
+    """u14 : plus de « (s) » dans les chaînes fr/en — singulier/pluriel géré via tr_plural."""
+    for lang in ("fr", "en"):
+        for key, val in i18n.STRINGS[lang].items():
+            assert "(s)" not in val, f"{lang}:{key} = {val!r}"
+
+
+def test_count_keys_have_singular_and_plural_forms():
+    """u14 : les compteurs utilisent tr_plural (formes singulier ET pluriel fr+en)."""
+    from pitare.i18n import set_language, tr_plural
+
+    set_language("fr")
+    assert tr_plural("downloads.count", 1) == "1 torrent"
+    assert tr_plural("downloads.count", 3) == "3 torrents"
+    assert tr_plural("search.count", 1) == "1 résultat"
+    assert tr_plural("search.count", 2) == "2 résultats"
+    assert tr_plural("confirm.clear_queue", 1) == "Vider la file d'attente (1 élément) ?"
+    assert tr_plural("confirm.clear_queue", 4) == "Vider la file d'attente (4 éléments) ?"
+    set_language("en")
+    assert tr_plural("downloads.count", 1) == "1 torrent"
+    assert tr_plural("downloads.count", 5) == "5 torrents"
+    assert tr_plural("search.count", 2) == "2 results"
+    assert tr_plural("confirm.clear_queue", 2) == "Clear the queue (2 items)?"
+    set_language("fr")

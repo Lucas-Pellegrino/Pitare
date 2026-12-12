@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 
 from ..config import default_config_dir
 from ..daemon.client import TorrentResult
-from ..i18n import tr
+from ..i18n import tr, tr_plural
 from ..library import Library
 from . import icons as ui_icons
 from .carousel import CarouselList
@@ -469,7 +469,7 @@ class LibraryView(QWidget):
 
     def _clear_all(self) -> None:
         n = len(self.library.data.get("works", {}))
-        msg = tr("confirm.clear_library").format(n=n)
+        msg = tr_plural("confirm.clear_library", n)
         if QMessageBox.question(self, tr("confirm.title"), msg,
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
@@ -493,6 +493,20 @@ class LibraryView(QWidget):
         """Propagates the theme to thumbnails/cards (F12: contrast in light theme)."""
         self._theme = theme
         self.loader.set_theme(theme)
+        self._retheme_cards()  # u12 : recompose les cartes existantes avec le nouveau thème
+
+    def _retheme_cards(self) -> None:
+        """u12 : recompose l'icône de chaque carte affichée avec self._theme, depuis le
+        pixmap en cache mémoire du loader ou le placeholder."""
+        for key, items in list(self._thumb_items.items()):
+            pix = self.loader.get(key)
+            for item in items:
+                w = item.data(Qt.ItemDataRole.UserRole)
+                if not isinstance(w, dict):
+                    continue
+                title = w.get("last_title") or w.get("title") or w.get("work_key", "?")
+                item.setIcon(compose_card(pix or placeholder_pixmap(title, theme=self._theme), title,
+                                          w.get("_badge") or "", progress=float(w.get("_progress") or -1.0), theme=self._theme))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

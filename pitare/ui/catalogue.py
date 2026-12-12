@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
-from ..i18n import tr
+from ..i18n import tr, tr_plural
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
@@ -728,7 +728,7 @@ class CatalogueWidget(QWidget):
         can_load_more = not self.server_exhausted and len(self.all_results) < self.MAX_LOADED
         self.next_btn.setEnabled(self.page < pages - 1 or can_load_more)
         if self._has_active_filters():
-            self.count_label.setText(tr("catalog.count.filtered").format(shown=len(items), loaded=len(self.all_results)))
+            self.count_label.setText(tr_plural("catalog.count.filtered", len(items), shown=len(items), loaded=len(self.all_results)))
         else:
             self.count_label.setText(tr("catalog.count").format(n=len(items)))
         self._update_chips()  # chips des filtres actifs, au même endroit que count_label
@@ -765,6 +765,17 @@ class CatalogueWidget(QWidget):
         """Propagates the theme to thumbnails/cards (F12: contrast in light theme)."""
         self._theme = theme
         self.loader.set_theme(theme)
+        self._retheme_cards()  # u12 : recompose les cartes existantes avec le nouveau thème
+
+    def _retheme_cards(self) -> None:
+        """u12 : recompose l'icône de chaque carte affichée avec self._theme, depuis le
+        pixmap en cache mémoire du loader ou le placeholder."""
+        for key, item in list(self._thumb_items.items()):
+            result = item.data(Qt.ItemDataRole.UserRole)
+            if not isinstance(result, TorrentResult):
+                continue
+            pix = self.loader.get(key) or placeholder_pixmap(result.title, theme=self._theme)
+            item.setIcon(compose_card(pix, result.title, result.quality, year=_year_of(result) or None, theme=self._theme, **card_flags(result)))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..daemon.client import DaemonError, ElementumClient
-from ..i18n import tr
+from ..i18n import tr, tr_plural
 
 HEADER_KEYS = ["downloads.col.name", "downloads.col.progress", "downloads.col.dl",
                "downloads.col.up", "downloads.col.eta", "downloads.col.state"]
@@ -157,7 +157,7 @@ class DownloadsView(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setVisible(bool(torrents))
         self.empty_wrap.setVisible(not torrents)
-        self.status_label.setText(tr("downloads.count").format(n=len(torrents)))
+        self.status_label.setText(tr_plural("downloads.count", len(torrents)))
 
     @staticmethod
     def _state_label(state: str) -> str:

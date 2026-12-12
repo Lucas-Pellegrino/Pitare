@@ -597,6 +597,15 @@ class AnimeTab(QWidget):
         """Propagates the theme to thumbnails/cards (F12: contrast in light theme)."""
         self._theme = theme
         self.loader.set_theme(theme)
+        self._retheme_cards()  # u12 : recompose les cartes existantes avec le nouveau thème
+
+    def _retheme_cards(self) -> None:
+        """u12 : recompose l'icône de chaque carte affichée avec self._theme, depuis le
+        pixmap en cache mémoire du loader ou le placeholder."""
+        for key, item in list(self._thumb_items.items()):
+            result = item.data(Qt.ItemDataRole.UserRole)
+            pix = self.loader.get(key) or placeholder_pixmap(result.title, theme=self._theme)
+            item.setIcon(compose_card(pix, result.title, result.quality, year=year_of(result) or None, theme=self._theme))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

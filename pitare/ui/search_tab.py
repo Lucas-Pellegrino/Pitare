@@ -1371,6 +1371,23 @@ class SearchTab(QWidget):
         self._theme = theme
         self.loader.set_theme(theme)
         self.resume_hero.set_theme(theme)
+        self._retheme_cards()  # u12 : recompose les cartes existantes avec le nouveau thème
+
+    def _retheme_cards(self) -> None:
+        """u12 : recompose l'icône de chaque carte affichée avec self._theme (changement de
+        thème à chaud), depuis le pixmap en cache mémoire du loader ou le placeholder."""
+        for thumb_map, chip_fn in (
+            (self._local_thumb_items, lambda r: tr("search.local.chip")),
+            (self._thumb_items, self._media_chip),
+            (self._anime_thumb_items, self._anime_chip),
+            (self._home_thumb_items, self._media_chip),
+        ):
+            for key, item in list(thumb_map.items()):
+                result = item.data(Qt.ItemDataRole.UserRole)
+                if not isinstance(result, TorrentResult):
+                    continue
+                pix = self.loader.get(key) or placeholder_pixmap(result.title, theme=self._theme)
+                item.setIcon(compose_card(pix, result.title, chip_fn(result), year=year_of(result) or None, theme=self._theme, **card_flags(result)))
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:

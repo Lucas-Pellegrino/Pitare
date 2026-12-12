@@ -1158,3 +1158,38 @@ def test_page_header_x_aligns_with_page_content(app):
     item_abs = grid.viewport().mapTo(window.content_side, grid.visualItemRect(item).topLeft()).x()
     assert item_abs >= hdr_abs, f"carte x={item_abs} < header x={hdr_abs}"
     _close_window(window)
+
+
+def test_theme_switch_recomposes_existing_card_icons(app):
+    """u12 : _propagate_theme recompose les icônes des cartes existantes avec le nouveau
+    thème (compose_card repainté en light), comme le fait capture_screenshots._retheme_cards."""
+    import hashlib
+
+    from PySide6.QtCore import QSize
+    from PySide6.QtWidgets import QListWidgetItem
+
+    from pitare.ui.thumbnails import CARD_SIZE, compose_card, placeholder_pixmap
+
+    def icon_hash(item):
+        img = item.icon().pixmap(CARD_SIZE).toImage()
+        h = hashlib.sha256()
+        for y in range(0, img.height(), 17):
+            for x in range(0, img.width(), 17):
+                c = img.pixelColor(x, y)
+                h.update(bytes((c.red(), c.green(), c.blue(), c.alpha())))
+        return h.hexdigest()
+
+    window = _make_main_window()
+    tab = window.search_tab
+    r = TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603, "year": 1999})
+    item = QListWidgetItem()
+    item.setSizeHint(CARD_SIZE + QSize(4, 4))
+    item.setData(Qt.ItemDataRole.UserRole, r)
+    tab.grid.addItem(item)
+    tab._thumb_items[r.title] = item
+    item.setIcon(compose_card(placeholder_pixmap(r.title, theme="dark"), r.title, "", year="1999", theme="dark"))
+    dark_hash = icon_hash(item)
+    window._propagate_theme("light")
+    assert tab._theme == "light"
+    assert icon_hash(item) != dark_hash, "l'icône de la carte n'a pas été recomposée au changement de thème"
+    _close_window(window)

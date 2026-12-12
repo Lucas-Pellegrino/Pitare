@@ -154,7 +154,7 @@ class CommandPalette(QDialog):
     def _on_partial(self, partial: list) -> None:
         for r in partial:
             if isinstance(r, TorrentResult):
-                self._add_item("torrent", r, r.title, f"{r.quality or '-'} · {r.seeders} seeds")
+                self._add_item("torrent", r, r.title, tr("palette.torrent.sub").format(q=r.quality or "-", n=r.seeders))
 
     def _on_done(self, key: str, results: list) -> None:
         self._workers.pop(key, None)
@@ -162,7 +162,7 @@ class CommandPalette(QDialog):
             if not isinstance(r, TorrentResult):
                 continue
             if key == "raw":
-                self._add_item("torrent", r, r.title, f"{r.quality or '-'} · {r.seeders} seeds")
+                self._add_item("torrent", r, r.title, tr("palette.torrent.sub").format(q=r.quality or "-", n=r.seeders))
             else:
                 self._add_item("media", r, r.title, str(r.extra.get("year") or r.media_type or ""))
 
