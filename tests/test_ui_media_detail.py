@@ -602,3 +602,17 @@ def test_detail_fetch_of_previous_media_does_not_pollute_new_header(app, tmp_pat
     assert page.tagline_label.text() != "ANCIENNE FICHE"
     page.close()
     page.deleteLater()
+
+
+def test_person_grid_is_wrapping_grid(app, tmp_path, monkeypatch):
+    """La filmographie d'une personne est une vraie grille row-major (pas un slider horizontal)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QListWidget
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=PersonClient())
+    assert page.person_grid.flow() == QListWidget.Flow.LeftToRight
+    assert page.person_grid.isWrapping() is True
+    assert page.person_grid.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    page.close()
+    page.deleteLater()

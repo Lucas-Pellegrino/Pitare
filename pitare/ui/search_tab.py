@@ -1271,7 +1271,7 @@ class SearchTab(QWidget):
         if grid is None:
             return
         if self._grid_mode.get(key, False):
-            grid.setFlow(QListWidget.Flow.TopToBottom)
+            grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
             grid.setWrapping(True)
             grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         else:

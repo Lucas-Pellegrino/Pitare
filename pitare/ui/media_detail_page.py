@@ -299,8 +299,9 @@ class MediaDetailPage(QWidget):
         self.person_grid = CarouselList()
         self.person_grid.setObjectName("cardGrid")
         self.person_grid.setViewMode(QListWidget.ViewMode.IconMode)
-        self.person_grid.setFlow(QListWidget.Flow.TopToBottom)
+        self.person_grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
         self.person_grid.setWrapping(True)
+        self.person_grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)  # scroll vertical
         self.person_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
         self.person_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.person_grid.setResizeMode(QListWidget.ResizeMode.Adjust)

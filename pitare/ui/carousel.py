@@ -1,9 +1,10 @@
-"""Carrousel horizontal de cartes.
+"""QListWidget de cards : carrousel horizontal (LeftToRight, wrap off) ou grille
+qui wrappe en lignes (LeftToRight + wrap on, row-major).
 
-Un QListView en flow LeftToRight sans wrap a un minimumSizeHint egal a la
-largeur TOTALE de la ligne : ce minimum remonte au QScrollArea, puis au
-QStackedWidget, puis a la fenetre (largeur min enorme -> contenu qui deborde
-jusqu'au prochain resize). On ramene le minimum a une seule carte.
+En mode carrousel, un QListView en flow LeftToRight sans wrap a un
+minimumSizeHint egal a la largeur TOTALE de la ligne : ce minimum remonte au
+QScrollArea, puis au QStackedWidget, puis a la fenetre (largeur min enorme ->
+contenu qui deborde jusqu'au prochain resize). On ramene le minimum a une carte.
 """
 
 from __future__ import annotations

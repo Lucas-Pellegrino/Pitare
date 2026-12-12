@@ -209,7 +209,8 @@ def test_catalog_section_defaults_to_carousel_row(app):
     assert tab.grid.maximumHeight() <= CARD_SIZE.height() + 40  # hauteur ~ 1 carte
     tab.sec_media.set_grid_mode(True)  # "tout afficher" -> grille complete
     assert tab.sec_media.is_grid_mode()
-    assert tab.grid.flow() == QListWidget.Flow.TopToBottom
+    assert tab.grid.flow() == QListWidget.Flow.LeftToRight  # vraie grille : wrap en lignes
+    assert tab.grid.isWrapping() is True
 
 
 def test_raw_section_collapsible(app):

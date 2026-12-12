@@ -74,7 +74,8 @@ def test_sections_are_collapsible_and_carousel(app, tmp_path):
     assert grid.isVisibleTo(view)
     # mode grille via le bouton
     sec.set_grid_mode(True)
-    assert grid.flow() == QListWidget.Flow.TopToBottom
+    assert grid.flow() == QListWidget.Flow.LeftToRight  # vraie grille : wrap en lignes
+    assert grid.isWrapping() is True
     view.close()
 
 
