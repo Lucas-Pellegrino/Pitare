@@ -175,10 +175,15 @@ class MediaDetailPage(QWidget):
         from .hero_banner import HeroBanner
         self.hero = HeroBanner()
         self.content_layout.addWidget(self.hero)
-        for _btn in (self.back_btn, self.fav_btn, self.track_btn, self.trailer_btn, self.watched_btn, self.lib_daemon_btn):
-            self.hero.actions_row.addWidget(_btn)
         self.hero.breadcrumb.setText("")
         self.breadcrumb = self.hero.breadcrumb  # alias utilisé par _render
+        # bouton retour en HAUT du hero, à côté du fil d'Ariane (pas dans la rangée du bas)
+        self.hero.top_row.insertWidget(1, self.back_btn)
+        # rangée d'actions du bas : stretch en tête pour grouper les icônes à droite avec
+        # l'espacement fixe (sans stretch, l'espace restant se répartit entre les boutons)
+        self.hero.actions_row.addStretch(1)
+        for _btn in (self.fav_btn, self.track_btn, self.trailer_btn, self.watched_btn, self.lib_daemon_btn):
+            self.hero.actions_row.addWidget(_btn)
 
         # poster + infos vivent dans le hero
         self.poster_label = self.hero.poster
@@ -346,13 +351,20 @@ class MediaDetailPage(QWidget):
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
-        self._poster_key = f"poster:{tmdb_id}"
-        self._banner_key = f"banner:{tmdb_id}"
-        self.loader.request(self._poster_key, poster, result.title)
-        self.loader.request(self._banner_key, backdrop, result.title)
-        # hero en fallback (placeholder dégradé + initiales, comme les cartes) tant que le backdrop n'est pas arrivé
+        if tmdb_id:
+            self._poster_key = f"poster:{tmdb_id}"
+            self._banner_key = f"banner:{tmdb_id}"
+        else:
+            # pas de tmdb_id (anime AniList) : clé au titre, sinon toutes les fiches sans id
+            # partageraient la même vignette via le cache disque (poster:0)
+            self._poster_key = f"poster:0:{result.title}"
+            self._banner_key = f"banner:0:{result.title}"
+        # reset placeholder AVANT les requêtes : un hit cache disque émet en synchrone
+        # et ne doit pas être écrasé par ce reset (sinon la 2e visite n'affiche que le placeholder)
         self.hero.set_backdrop(None)
         self.hero.set_poster(placeholder_for(result.title, self.poster_label.size(), theme=self._theme))
+        self.loader.request(self._poster_key, poster, result.title)
+        self.loader.request(self._banner_key, backdrop, result.title, initials=False)  # N1 : backdrop sans initiales
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
@@ -1053,9 +1065,10 @@ class MediaDetailPage(QWidget):
             self.hero.set_backdrop(None)
             pid = int(person.get("tmdb_id") or 0)
             profile = person.get("profile")
+            # reset placeholder AVANT le request (hit cache = émission synchrone, cf. show_media)
+            self.hero.set_poster(placeholder_for(name_txt or "?", self.poster_label.size(), theme=self._theme))
             if pid and profile:
                 self.loader.request(f"person:{pid}", profile, name_txt)
-            self.hero.set_poster(placeholder_for(name_txt or "?", self.poster_label.size(), theme=self._theme))
             # filmographie : films + séries en cartes cliquables
             self.person_grid.clear()
             self._person_thumb_items.clear()

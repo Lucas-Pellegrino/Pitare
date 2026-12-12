@@ -50,6 +50,7 @@ class HeroBanner(QWidget):
         right.setSpacing(6)
         top_row = QHBoxLayout()
         top_row.setSpacing(8)
+        self.top_row = top_row  # rangée du haut (breadcrumb + bouton retour) : remplie par la page détail
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("heroBreadcrumb")
         top_row.addWidget(self.breadcrumb)

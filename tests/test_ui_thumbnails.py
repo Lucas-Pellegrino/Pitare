@@ -386,3 +386,27 @@ def test_elide_title_lines_titre_court_inchange(app):
     from pitare.ui.thumbnails import elide_title_lines
 
     assert elide_title_lines("Sintel", QFont(), 120, 2) == ["Sintel"]
+
+
+def test_request_without_url_honours_initials_flag(app, tmp_path, monkeypatch):
+    """request() sans URL émet un placeholder ; initials=False pour un backdrop de hero
+    (N1 : pas d'initiales sur un fond), initials=True par défaut (cartes, poster)."""
+    import pitare.ui.thumbnails as th
+    from pitare.ui.thumbnails import CARD_SIZE, ThumbnailLoader
+
+    calls = []
+    real = th.placeholder_pixmap
+
+    def spy(title, size=CARD_SIZE, theme="dark", initials=True):
+        calls.append(initials)
+        return real(title, size, theme=theme, initials=initials)
+
+    monkeypatch.setattr(th, "placeholder_pixmap", spy)
+    loader = ThumbnailLoader(tmp_path / "thumbs")
+    got = []
+    loader.loaded.connect(lambda k, p: got.append(k))
+    loader.request("banner:1", None, "Titre", initials=False)
+    loader.request("poster:1", None, "Titre")
+    assert calls == [False, True]
+    assert got == ["banner:1", "poster:1"]
+    loader.stop()

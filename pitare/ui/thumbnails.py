@@ -149,7 +149,7 @@ class ThumbnailLoader(QObject):
         """Pixmap en cache mémoire (None si pas encore chargé)."""
         return self.mem.get(key)
 
-    def request(self, key: str, url: str | None, title: str) -> None:
+    def request(self, key: str, url: str | None, title: str, initials: bool = True) -> None:
         if key in self._pending:
             return
         cache_file = self.cache_dir / f"{hashlib.sha256(key.encode()).hexdigest()[:16]}.img"
@@ -161,7 +161,8 @@ class ThumbnailLoader(QObject):
                 self.loaded.emit(key, pix)
                 return
         if not url or not allowed_thumb_url(url):
-            self.loaded.emit(key, placeholder_pixmap(title, theme=self._theme))
+            # initials=False pour un backdrop de hero (N1 : un fond n'a pas d'initiales)
+            self.loaded.emit(key, placeholder_pixmap(title, theme=self._theme, initials=initials))
             return
         self._pending.add(key)
         self._pool.start(_FetchTask(key, url, cache_file, self._signals))

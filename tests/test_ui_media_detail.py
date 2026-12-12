@@ -363,11 +363,13 @@ def test_detail_poster_placeholder_is_gradient_not_flat(app, tmp_path, monkeypat
     assert pix is not None and not pix.isNull()
     img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
     assert len(_unique_colors(img)) > 2
+    # coins arrondis (rounded_pixmap, comme un vrai poster) : on sonde à l'intérieur du rayon
+    r = 10 + 2
     corners = [
-        img.pixelColor(0, 0),
-        img.pixelColor(img.width() - 1, 0),
-        img.pixelColor(0, img.height() - 1),
-        img.pixelColor(img.width() - 1, img.height() - 1),
+        img.pixelColor(r, r),
+        img.pixelColor(img.width() - 1 - r, r),
+        img.pixelColor(r, img.height() - 1 - r),
+        img.pixelColor(img.width() - 1 - r, img.height() - 1 - r),
     ]
     assert len({(c.red(), c.green(), c.blue(), c.alpha()) for c in corners}) >= 2
     page.close()
@@ -614,5 +616,89 @@ def test_person_grid_is_wrapping_grid(app, tmp_path, monkeypatch):
     assert page.person_grid.flow() == QListWidget.Flow.LeftToRight
     assert page.person_grid.isWrapping() is True
     assert page.person_grid.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    page.close()
+    page.deleteLater()
+
+
+def test_cached_poster_and_banner_not_wiped_by_show_media_reset(app, tmp_path, monkeypatch):
+    """Régression : une vignette servie par le CACHE DISQUE (émission synchrone pendant
+    show_media) ne doit pas être écrasée par le reset placeholder qui suit les requêtes.
+    Symptôme : la 1re visite charge l'image (réseau async), la 2e (cache) affiche le placeholder."""
+    import hashlib
+
+    from PySide6.QtGui import QPixmap
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    cache = tmp_path / "thumbs"
+    cache.mkdir(parents=True, exist_ok=True)
+    seed = tmp_path / "seed.png"
+    pix = QPixmap(300, 450)
+    pix.fill()
+    pix.save(str(seed), "PNG")
+    data = seed.read_bytes()
+    for key in ("poster:550", "banner:550"):
+        (cache / f"{hashlib.sha256(key.encode()).hexdigest()[:16]}.img").write_bytes(data)
+
+    import pitare.ui.media_detail_page as mdp
+
+    sentinel = QPixmap(1, 1)
+    sentinel.fill()
+    monkeypatch.setattr(mdp, "placeholder_for", lambda *a, **k: sentinel)
+
+    page = MediaDetailPage(client=StubClient())
+    poster_calls, banner_calls = [], []
+    monkeypatch.setattr(page.hero, "set_poster", lambda p: poster_calls.append(p))
+    monkeypatch.setattr(page.hero, "set_backdrop", lambda p: banner_calls.append(p))
+    page.show_media(TorrentResult(title="Fight Club", uri="magnet:f", media_type="movie",
+                                  extra={"tmdb_id": 550,
+                                         "poster": "https://image.tmdb.org/t/p/w500/x.jpg",
+                                         "backdrop": "https://image.tmdb.org/t/p/original/y.jpg"}))
+    _wait_workers(page)
+    # le DERNIER appel doit être la vraie vignette (hit cache), pas le reset placeholder/None
+    assert poster_calls and poster_calls[-1] is not sentinel, f"poster écrasé par le reset: {len(poster_calls)} appels"
+    assert banner_calls and banner_calls[-1] is not None, "backdrop remis à None après le hit cache"
+    page.close()
+    page.deleteLater()
+
+
+def test_thumb_keys_include_title_when_tmdb_id_zero(app, tmp_path, monkeypatch):
+    """Sans tmdb_id (anime AniList), la clé de vignette inclut le titre : sinon toutes les
+    fiches sans id partageraient la même image via le cache disque (poster:0)."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page.show_media(TorrentResult(title="Anime A", uri="magnet:a", media_type="movie", extra={}))
+    key_a = (page._poster_key, page._banner_key)
+    page.show_media(TorrentResult(title="Anime B", uri="magnet:b", media_type="movie", extra={}))
+    key_b = (page._poster_key, page._banner_key)
+    assert key_a != key_b
+    assert "Anime A" in key_a[0] and "Anime B" in key_b[0]
+    _wait_workers(page)
+    page.close()
+    page.deleteLater()
+
+
+def test_back_button_in_top_row_and_action_icons_grouped(app, tmp_path, monkeypatch):
+    """Le bouton retour est en haut du hero à côté du fil d'Ariane (pas dans la rangée du bas),
+    et les boutons d'action (fav/track/BA/vu/biblio) sont groupés à droite avec l'espacement
+    fixe de la rangée, pas répartis sur toute la largeur du hero."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page.resize(1280, 900)
+    page.show()
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    QTest.qWait(120)  # laisse le layout se recalculer après le resize
+    hero = page.hero
+    assert hero.top_row.indexOf(page.back_btn) == 1  # juste après le breadcrumb
+    assert hero.actions_row.indexOf(page.back_btn) == -1
+    first = hero.actions_row.itemAt(0)
+    assert first is not None and first.spacerItem() is not None  # stretch en tête de rangée
+    icons = [page.fav_btn, page.track_btn, page.trailer_btn, page.watched_btn, page.lib_daemon_btn]
+    idx = [hero.actions_row.indexOf(b) for b in icons]
+    assert all(i > 0 for i in idx) and idx == sorted(idx)
+    visible = [b for b in icons if not b.isHidden()]
+    for a, b in zip(visible, visible[1:]):
+        gap = b.x() - (a.x() + a.width())
+        assert gap <= hero.actions_row.spacing() + 2, f"gap {gap}px > spacing {hero.actions_row.spacing()}"
     page.close()
     page.deleteLater()
