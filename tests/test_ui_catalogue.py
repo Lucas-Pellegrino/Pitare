@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from pitare.daemon.client import MediaPage, TorrentResult
+from pitare.daemon.client import DaemonError, MediaPage, TorrentResult
 from pitare.ui.catalogue import CatalogueWidget
 
 
@@ -34,12 +34,13 @@ class FakeClient:
     DEFAULT_GENRES = [{"id": 28, "name": "Action"}, {"id": 12, "name": "Aventure"},
                       {"id": 18, "name": "Drame"}, {"id": 35, "name": "Comédie"}]
 
-    def __init__(self, pages=None, genres=None, total_pages=None):
+    def __init__(self, pages=None, genres=None, total_pages=None, discover_supported=True):
         self.calls = 0
         self.log = []
         self.pages = pages or {}  # (kind, list_name, page) -> list[TorrentResult]
         self.total_pages = total_pages  # force, sinon deduit des cles de self.pages
         self.genres_map = genres or {}  # kind -> [{"id": int, "name": str}]
+        self.discover_supported = discover_supported  # False = daemon non patché (404 sur /discover)
 
     def genres(self, kind):
         """Genres localises par kind, comme GET /api/{kind}/genres (defaut : inclut l'id 28)."""
@@ -70,6 +71,18 @@ class FakeClient:
 
     def trakt(self, kind, chart, page=1):
         return self.trakt_page(kind, chart, page=page).items
+
+    def discover_page(self, kind, params, page=1, limit=100):
+        """Comme client.discover_page : GET /api/{kind}/discover (patch daemon 0003).
+        discover_supported=False simule un daemon non patché -> DaemonError(status=404)."""
+        self.calls += 1
+        self.log.append(("discover", kind, dict(params), page, limit))
+        if not self.discover_supported:
+            api_kind = "shows" if kind in ("show", "shows", "tv", "serie") else "movies"
+            raise DaemonError(f"erreur daemon (404) sur /api/{api_kind}/discover: not found", status=404)
+        items = list(RESULTS)
+        return MediaPage(items=items, page=page, limit=limit or 100,
+                         total_pages=1, total_results=len(items))
 
 
 def _wait_loaded(w, timeout=5.0):
@@ -466,3 +479,90 @@ def test_count_label_shows_filtered_over_loaded(app, catalogue):
     text = catalogue.count_label.text()
     assert text == tr("catalog.count.filtered").format(shown=1, loaded=3)
     assert "1" in text and "3" in text
+
+
+# --- Task 7 : panneau « Découverte avancée » via /api/{kind}/discover (patch 0003) ---
+
+
+def _make_adv_widget(app, tmp_path, monkeypatch, client):
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    w.show()
+    _wait_loaded(w)
+    _wait_genres(w)  # panneau avancé peuplé depuis client.genres(kind)
+    return w
+
+
+def test_advanced_panel_uses_discover_when_available(app, tmp_path, monkeypatch):
+    """Panneau avancé actif + daemon patché -> /api/{kind}/discover avec les bons params."""
+    client = FakeClient(discover_supported=True)
+    w = _make_adv_widget(app, tmp_path, monkeypatch, client)
+    try:
+        w.adv_btn.setChecked(True)
+        assert w.advanced_panel.isVisible()
+        w._set_checked_genres([28, 12], mode="|")  # mode OU
+        w.adv_sort.setCurrentIndex(_combo_index(w.adv_sort, "vote_average.desc"))
+        w.adv_rating.setValue(7)
+        w._apply_advanced()  # déclenche le rechargement
+        _wait_loaded(w)
+        last = w.client.log[-1]
+        assert last[0] == "discover" and last[1] == "movies"
+        params = last[2]
+        assert params["with_genres"] == "28|12"
+        assert params["sort_by"] == "vote_average.desc"
+        assert params["vote_average.gte"] == "7" and params["vote_count.gte"] == "50"
+        assert "date.gte" not in params and "date.lte" not in params  # pas de plage d'années
+        assert w._discover_available is True
+    finally:
+        w.stop(); w.close(); w.deleteLater()
+
+
+def test_advanced_panel_falls_back_on_404(app, tmp_path, monkeypatch):
+    """Daemon non patché (discover -> DaemonError 404) : repli sur list_page('by_genre',
+    genre=1er genre coché) + filtres client-side, et le 404 est mémorisé (pas de retry)."""
+    client = FakeClient(discover_supported=False)
+    w = _make_adv_widget(app, tmp_path, monkeypatch, client)
+    try:
+        w.adv_btn.setChecked(True)
+        w._set_checked_genres([28], mode="|")
+        w._apply_advanced()
+        _wait_loaded(w)
+        assert w._discover_available is False
+        assert any(c[0] == "list" and c[2] == "by_genre" and c[3] == 28 for c in w.client.log)
+        # le 404 est mémorisé : aucun nouvel appel discover au chargement suivant
+        n_discover = sum(1 for c in w.client.log if c[0] == "discover")
+        assert n_discover >= 1
+        w._apply_advanced()
+        _wait_loaded(w)
+        assert sum(1 for c in w.client.log if c[0] == "discover") == n_discover
+        last = w.client.log[-1]
+        assert last[0] == "list" and last[2] == "by_genre" and last[3] == 28
+    finally:
+        w.stop(); w.close(); w.deleteLater()
+
+
+def test_no_advanced_filter_keeps_current_behavior(app, catalogue):
+    """Panneau fermé / tous filtres avancés par défaut -> aucun appel discover,
+    la dernière requête reste la list_page de la liste choisie."""
+    assert not catalogue.adv_btn.isChecked()
+    assert not catalogue.advanced_panel.isVisible()
+    assert all(c[0] != "discover" for c in catalogue.client.log)
+    last = catalogue.client.log[-1]
+    assert last[0] == "list" and last[2] == "popular"
+
+
+def test_advanced_year_range_maps_to_date_params(app, tmp_path, monkeypatch):
+    """Plage d'années du panneau -> date.gte / date.lte (années) côté serveur."""
+    client = FakeClient(discover_supported=True)
+    w = _make_adv_widget(app, tmp_path, monkeypatch, client)
+    try:
+        w.adv_year_from.setValue(2020)
+        w.adv_year_to.setValue(2024)
+        w._apply_advanced()
+        _wait_loaded(w)
+        last = w.client.log[-1]
+        assert last[0] == "discover"
+        assert last[2]["date.gte"] == "2020" and last[2]["date.lte"] == "2024"
+    finally:
+        w.stop(); w.close(); w.deleteLater()

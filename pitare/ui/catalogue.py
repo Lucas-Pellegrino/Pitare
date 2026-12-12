@@ -133,6 +133,7 @@ class CatalogueWidget(QWidget):
         self.server_exhausted = False  # True quand le serveur n'a plus de résultats
         self._worker: _ListWorker | None = None
         self._loaded = False  # chargement lazy : au premier affichage de l'onglet
+        self._discover_available = True  # False après un 404 de /api/{kind}/discover (daemon non patché)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
 
@@ -199,6 +200,11 @@ class CatalogueWidget(QWidget):
         self.sort_order.currentIndexChanged.connect(self._render_page)
         bar.addWidget(QLabel(tr("filter.sort") + " :"))
         bar.addWidget(self.sort_order)
+        self.adv_btn = QPushButton(tr("catalog.filter.advanced"))
+        self.adv_btn.setObjectName("secondary")
+        self.adv_btn.setCheckable(True)
+        self.adv_btn.toggled.connect(self._toggle_advanced)
+        bar.addWidget(self.adv_btn)
         bar.addStretch(1)
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
@@ -209,6 +215,76 @@ class CatalogueWidget(QWidget):
         self.retry_btn.clicked.connect(self.reload)
         bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
+
+        # --- panneau « Découverte avancée » (repliable) : filtrage SERVEUR via
+        # GET /api/{kind}/discover (patch daemon 0003) ; sur 404 (daemon non patché),
+        # repli sur by_genre + filtres client-side et le 404 est mémorisé ---
+        self.advanced_panel = QWidget()
+        abar = FlowLayout(self.advanced_panel)
+        abar.setContentsMargins(0, 0, 0, 0)
+        abar.setSpacing(8)
+        abar.addWidget(QLabel(tr("catalog.adv.genres") + " :"))
+        self.adv_genre_list = QListWidget()  # multi-genres checkable (peuplé via _on_genres)
+        self.adv_genre_list.setMaximumHeight(150)
+        self.adv_genre_list.setMaximumWidth(230)
+        self.adv_genre_list.itemChanged.connect(self._apply_advanced)
+        abar.addWidget(self.adv_genre_list)
+        self.adv_genre_mode = QComboBox()  # séparateur de with_genres : "|" = OU, "," = ET
+        self.adv_genre_mode.addItem(tr("catalog.adv.mode.or"), "|")
+        self.adv_genre_mode.addItem(tr("catalog.adv.mode.and"), ",")
+        abar.addWidget(self.adv_genre_mode)
+        abar.addWidget(QLabel(tr("catalog.adv.language") + " :"))
+        self.adv_lang = QComboBox()
+        self.adv_lang.addItem(tr("catalog.adv.all"), None)
+        for code in ("fr", "en", "ja", "ko", "de", "es", "it", "pt", "zh", "ru"):
+            self.adv_lang.addItem(code, code)
+        abar.addWidget(self.adv_lang)
+        abar.addWidget(QLabel(tr("catalog.adv.country") + " :"))
+        self.adv_country = QComboBox()
+        self.adv_country.addItem(tr("catalog.adv.all"), None)
+        for code in ("FR", "US", "GB", "JP", "KR", "DE", "CN"):
+            self.adv_country.addItem(code, code)
+        abar.addWidget(self.adv_country)
+        abar.addWidget(QLabel(tr("catalog.adv.years") + " :"))
+        self.adv_year_from = QSpinBox()
+        self.adv_year_from.setRange(1870, 2100)
+        self.adv_year_from.setSpecialValueText(tr("catalog.adv.years.from"))  # value == min -> « Depuis »
+        self.adv_year_from.setMaximumWidth(90)
+        abar.addWidget(self.adv_year_from)
+        self.adv_year_to = QSpinBox()
+        self.adv_year_to.setRange(1870, 2100)
+        self.adv_year_to.setValue(2100)
+        self.adv_year_to.setSpecialValueText(tr("catalog.adv.years.to"))  # value == max -> « Jusqu'en »
+        self.adv_year_to.setMaximumWidth(90)
+        abar.addWidget(self.adv_year_to)
+        abar.addWidget(QLabel(tr("catalog.adv.sort") + " :"))
+        self.adv_sort = QComboBox()
+        # sort_by whitelisté côté daemon (patch 0003) ; release_date/title résolus par kind
+        for key, val in (("catalog.adv.sort.popularity", "popularity.desc"),
+                         ("catalog.adv.sort.rating", "vote_average.desc"),
+                         ("catalog.adv.sort.votes", "vote_count.desc"),
+                         ("catalog.adv.sort.date.desc", "release_date.desc"),
+                         ("catalog.adv.sort.date.asc", "release_date.asc"),
+                         ("catalog.adv.sort.title", "title.asc")):
+            self.adv_sort.addItem(tr(key), val)
+        abar.addWidget(self.adv_sort)
+        abar.addWidget(QLabel(tr("catalog.adv.rating") + " :"))
+        self.adv_rating = QSpinBox()
+        self.adv_rating.setRange(0, 10)
+        self.adv_rating.setSpecialValueText(tr("catalog.adv.all"))  # 0 -> « Toutes »
+        self.adv_rating.setMaximumWidth(70)
+        abar.addWidget(self.adv_rating)
+        abar.addStretch(1)
+        # tout changement d'un contrôle du panneau relance le chargement (dernier état gagne)
+        self.adv_genre_mode.currentIndexChanged.connect(self._apply_advanced)
+        self.adv_lang.currentIndexChanged.connect(self._apply_advanced)
+        self.adv_country.currentIndexChanged.connect(self._apply_advanced)
+        self.adv_year_from.valueChanged.connect(self._apply_advanced)
+        self.adv_year_to.valueChanged.connect(self._apply_advanced)
+        self.adv_sort.currentIndexChanged.connect(self._apply_advanced)
+        self.adv_rating.valueChanged.connect(self._apply_advanced)
+        self.advanced_panel.setVisible(False)
+        layout.addWidget(self.advanced_panel)
 
         self.stack = QStackedWidget()
         layout.addWidget(self.stack, 1)
@@ -294,6 +370,17 @@ class CatalogueWidget(QWidget):
         idx = self.genre_filter.findData(current)
         self.genre_filter.setCurrentIndex(idx if idx >= 0 else 0)
         self.genre_filter.blockSignals(False)
+        # le panneau avancé reprend les mêmes genres (multi-sélection checkable)
+        self.adv_genre_list.blockSignals(True)
+        self.adv_genre_list.clear()
+        for g in genres:
+            if isinstance(g, dict) and g.get("id") is not None:
+                item = QListWidgetItem(str(g.get("name") or g["id"]))
+                item.setData(Qt.ItemDataRole.UserRole, g["id"])
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Unchecked)
+                self.adv_genre_list.addItem(item)
+        self.adv_genre_list.blockSignals(False)
 
     def stop(self) -> None:
         """Arrete le worker en cours (appele a la fermeture de la fenetre :
@@ -326,6 +413,67 @@ class CatalogueWidget(QWidget):
         else:
             self._render_page()
 
+    def _toggle_advanced(self, checked: bool) -> None:
+        self.advanced_panel.setVisible(checked)
+
+    def _apply_advanced(self) -> None:
+        """Un filtre du panneau avancé change -> rechargement depuis la page 1
+        (reload() garantit que le dernier état gagne si un chargement tourne)."""
+        self.reload()
+
+    def _set_checked_genres(self, ids, mode=None) -> None:
+        """Coche les genres du panneau avancé (par id) sans émettre de signaux ;
+        mode ',' = ET, '|' = OU."""
+        self.adv_genre_list.blockSignals(True)
+        for i in range(self.adv_genre_list.count()):
+            item = self.adv_genre_list.item(i)
+            checked = item.data(Qt.ItemDataRole.UserRole) in ids
+            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+        self.adv_genre_list.blockSignals(False)
+        if mode is not None:
+            idx = self.adv_genre_mode.findData(mode)
+            if idx >= 0:
+                self.adv_genre_mode.blockSignals(True)
+                self.adv_genre_mode.setCurrentIndex(idx)
+                self.adv_genre_mode.blockSignals(False)
+
+    def _advanced_genre_ids(self) -> list:
+        ids = []
+        for i in range(self.adv_genre_list.count()):
+            item = self.adv_genre_list.item(i)
+            if item.checkState() == Qt.CheckState.Checked:
+                ids.append(item.data(Qt.ItemDataRole.UserRole))
+        return ids
+
+    def _advanced_params(self) -> dict:
+        """Params non par défaut du panneau avancé -> query de /api/{kind}/discover
+        (patch 0003). Dictionnaire vide = aucun filtre avancé -> comportement courant."""
+        params = {}
+        ids = self._advanced_genre_ids()
+        if ids:
+            sep = self.adv_genre_mode.currentData() or "|"
+            params["with_genres"] = sep.join(str(i) for i in ids)
+        lang = self.adv_lang.currentData()
+        if lang:
+            params["with_original_language"] = lang
+        country = self.adv_country.currentData()
+        if country:
+            params["with_origin_country"] = country
+        y_from = self.adv_year_from.value()
+        if y_from != self.adv_year_from.minimum():
+            params["date.gte"] = str(y_from)
+        y_to = self.adv_year_to.value()
+        if y_to != self.adv_year_to.maximum():
+            params["date.lte"] = str(y_to)
+        sort = self.adv_sort.currentData()
+        if sort and sort != "popularity.desc":
+            params["sort_by"] = sort
+        rating = self.adv_rating.value()
+        if rating > 0:
+            params["vote_average.gte"] = str(rating)
+            params["vote_count.gte"] = "50"  # écarte les notes à peu de votes
+        return params
+
     def _load_server_page(self, first: bool = False) -> None:
         """Charge une page serveur de la SOURCE choisie (la liste ne bascule jamais
         silencieusement à cause d'un filtre).
@@ -357,6 +505,32 @@ class CatalogueWidget(QWidget):
             # la liste choisie RESTE la source : genre/année ne sont PAS envoyés au
             # serveur, ils filtrent côté client sur les items chargés (_filtered)
             fn = lambda: self.client.list_page(self.kind, list_name, page=page, limit=SERVER_PAGE_LIMIT)
+        adv = self._advanced_params()
+        if adv:
+            # panneau « Découverte avancée » actif
+            genre_ids = self._advanced_genre_ids()
+            if genre_ids:
+                # fallback (daemon non patché) : by_genre avec le 1er genre avancé coché
+                fallback_fn = lambda: self.client.list_page(self.kind, "by_genre", genre=genre_ids[0],
+                                                           year=year, page=page, limit=SERVER_PAGE_LIMIT)
+            else:
+                fallback_fn = fn  # pas de genre avancé : la liste choisie reste la source
+            if self._discover_available:
+                base_fn = fallback_fn
+
+                def fn():  # noqa: F811 — la source devient /api/{kind}/discover
+                    try:
+                        return self.client.discover_page(self.kind, adv, page=page, limit=SERVER_PAGE_LIMIT)
+                    except DaemonError as exc:
+                        if getattr(exc, "status", None) != 404:
+                            raise
+                        # daemon non patché (pas de /api/{kind}/discover) : on mémorise le 404
+                        # (pas de nouvel essai à chaque chargement) et on retombe sur la source
+                        # courante. NB : simple écriture d'attribut depuis le worker (documenté ici).
+                        self._discover_available = False
+                        return base_fn()
+            else:
+                fn = fallback_fn  # 404 déjà vu : directement le fallback, sans retenter discover
         if first:
             self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
             self._thumb_items.clear()
@@ -425,7 +599,8 @@ class CatalogueWidget(QWidget):
                 or self._current_year() is not None
                 or self.rating_filter.currentData() is not None
                 or self.watched_filter.currentData() is not None
-                or self.library_filter.currentData() is not None)
+                or self.library_filter.currentData() is not None
+                or bool(self._advanced_params()))
 
     def _filtered(self) -> list[TorrentResult]:
         """Filtres CLIENT-SIDE sur les items chargés (la source = la liste choisie) :
@@ -437,9 +612,34 @@ class CatalogueWidget(QWidget):
         rating_min = self.rating_filter.currentData()
         watched = self.watched_filter.currentData()
         library = self.library_filter.currentData()
+        adv = self._advanced_params()
+        # filtres avancés appliqués côté client SEULEMENT en fallback (404 : pas de discover)
+        adv_client = bool(adv) and not self._discover_available
+        if adv_client:
+            adv_ids = self._advanced_genre_ids()
+            adv_sep = self.adv_genre_mode.currentData() or "|"
+            adv_y_from = self.adv_year_from.value()
+            adv_y_to = self.adv_year_to.value()
+            adv_rmin = self.adv_rating.value()
+        else:
+            adv_ids, adv_sep, adv_y_from, adv_y_to, adv_rmin = [], None, 0, 0, 0
         items = []
         for r in self.all_results:
             extra = r.extra if isinstance(r.extra, dict) else {}
+            if adv_client:
+                if adv_ids:
+                    hits = [_matches_genre(r, gid, self._genre_name(gid)) for gid in adv_ids]
+                    if (adv_sep == "," and not all(hits)) or (adv_sep != "," and not any(hits)):
+                        continue
+                if adv_y_from != self.adv_year_from.minimum() or adv_y_to != self.adv_year_to.maximum():
+                    try:
+                        yi = int(_year_of(r))
+                    except ValueError:
+                        yi = 0
+                    if yi == 0 or yi < adv_y_from or yi > adv_y_to:
+                        continue
+                if adv_rmin > 0 and _rating_of(r) < adv_rmin:
+                    continue
             if genre_id is not None and not _matches_genre(r, genre_id, genre_name):
                 continue
             if year is not None and _year_of(r) != str(year):

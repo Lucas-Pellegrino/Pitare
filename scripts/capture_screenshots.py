@@ -33,11 +33,11 @@ from pitare.ui.main_window import MainWindow  # noqa: E402
 from pitare.ui.theme import stylesheet  # noqa: E402
 
 MEDIA = {"items": [
-    {"type": "movie", "tmdb_id": 1, "title": "Big Buck Bunny (2008) - Blender Open Movie", "year": 2008},
-    {"type": "movie", "tmdb_id": 2, "title": "Sintel (2010) - Blender Open Movie", "year": 2010},
-    {"type": "movie", "tmdb_id": 3, "title": "Tears of Steel (2012) - Blender Open Movie", "year": 2012},
-    {"type": "movie", "tmdb_id": 4, "title": "Big Buck Bunny (2008) - version courte", "year": 2008},
-    {"type": "movie", "tmdb_id": 5, "title": "Debian 13.2.0 amd64 netinst ISO", "year": 2025},
+    {"type": "movie", "tmdb_id": 1, "title": "Big Buck Bunny (2008) - Blender Open Movie", "year": 2008, "genre_ids": [28, 12]},
+    {"type": "movie", "tmdb_id": 2, "title": "Sintel (2010) - Blender Open Movie", "year": 2010, "genre_ids": [10759]},
+    {"type": "movie", "tmdb_id": 3, "title": "Tears of Steel (2012) - Blender Open Movie", "year": 2012, "genre_ids": [28]},
+    {"type": "movie", "tmdb_id": 4, "title": "Big Buck Bunny (2008) - version courte", "year": 2008, "genre_ids": [35]},
+    {"type": "movie", "tmdb_id": 5, "title": "Debian 13.2.0 amd64 netinst ISO", "year": 2025, "genre_ids": [16]},
 ]}
 
 STREAMS = [
@@ -97,6 +97,19 @@ class Stub(BaseHTTPRequestHandler):
             # liste paginée (list_page / trakt_page) : meta MediaItemPage
             self._json(dict(MEDIA, page=1, limit=100, total_pages=1,
                             total_results=len(MEDIA["items"])))
+        elif path.endswith("/discover"):
+            # patch 0003 : /api/{movies|shows}/discover — stub 200 pour movies,
+            # 404 pour shows (montre le fallback by_genre côté client)
+            if "/shows/" in path:
+                body = json.dumps({"error": "not found"}).encode()
+                self.send_response(404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._json(dict(MEDIA, page=1, limit=100, total_pages=1,
+                                total_results=len(MEDIA["items"])))
         elif path.endswith("/genres"):
             if "/shows/" in path:
                 self._json([{"id": 10759, "name": "Action & Aventure"}, {"id": 18, "name": "Drame"},
@@ -272,6 +285,42 @@ def main() -> int:
     wait_worker(window.series._worker, extra=window.series._genre_worker)
     pump(app, 120)
     window.grab().save(str(OUT / "07e-series.png"))
+
+    # 07g: films, panneau « Découverte avancée » ouvert -> /api/movies/discover (stub 200)
+    window.sidebar.set_current(1)
+    wait_worker(window.films._worker, extra=window.films._genre_worker)
+    pump(app, 30)
+    window.films.adv_btn.setChecked(True)
+    window.films._set_checked_genres([28, 12], mode="|")
+    window.films.adv_sort.setCurrentIndex(window.films.adv_sort.findData("vote_average.desc"))
+    window.films.adv_rating.setValue(7)
+    window.films._apply_advanced()
+    wait_worker(window.films._worker, 8000)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07g-films-advanced.png"))
+    window.films._set_checked_genres([])
+    window.films.adv_sort.setCurrentIndex(0)
+    window.films.adv_rating.setValue(0)
+    window.films.adv_btn.setChecked(False)
+    window.films._apply_advanced()
+    wait_worker(window.films._worker, 8000)
+    pump(app, 60)
+
+    # 07h: séries, panneau avancé -> /api/shows/discover en 404 (stub) -> fallback by_genre
+    window.sidebar.set_current(2)
+    wait_worker(window.series._worker, extra=window.series._genre_worker)
+    pump(app, 30)
+    window.series.adv_btn.setChecked(True)
+    window.series._set_checked_genres([10759], mode="|")
+    window.series._apply_advanced()
+    wait_worker(window.series._worker, 8000)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07h-series-advanced-fallback.png"))
+    window.series._set_checked_genres([])
+    window.series.adv_btn.setChecked(False)
+    window.series._apply_advanced()
+    wait_worker(window.series._worker, 8000)
+    pump(app, 60)
     window.sidebar.set_current(1)
     pump(app)
 
