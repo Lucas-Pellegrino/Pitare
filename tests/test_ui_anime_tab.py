@@ -566,6 +566,7 @@ def test_anime_filter_drawer_overlay(app, browse_calls, tmp_path):
     assert top is not None
     assert not w.drawer.isVisible()
     assert w.drawer.parentWidget() is w
+    assert w.drawer.graphicsEffect() is None  # pas d'effet graphique (non peint sinon, voir catalogue)
     assert top.indexOf(w.list_filter) >= 0
     assert top.indexOf(w.search_edit) >= 0
     assert top.indexOf(w.count_label) >= 0

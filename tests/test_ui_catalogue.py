@@ -735,6 +735,9 @@ def test_filter_drawer_toggle_and_layout(app, catalogue):
     assert body.indexOf(catalogue.drawer) < 0
     assert body.count() == 1  # seul le contenu (stack) reste dans le corps
     assert catalogue.drawer.parentWidget() is catalogue
+    # régression : un QGraphicsEffect (ombre) sur un enfant positionné manuellement
+    # (hors layout) empeche le widget d'etre peint sur la plateforme reelle
+    assert catalogue.drawer.graphicsEffect() is None
     # la grille ne bouge pas à l'ouverture du volet
     catalogue.resize(1000, 700)
     QTest.qWait(50)

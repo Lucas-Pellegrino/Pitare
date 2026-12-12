@@ -340,8 +340,8 @@ class CatalogueWidget(QWidget):
         dl = QVBoxLayout(self.drawer)
         dl.setContentsMargins(0, 0, 0, 0)
         dl.addWidget(dscroll)
-        from .theme import shadow
-        shadow(self.drawer, 4)  # ombre portée : le volet flotte au-dessus de la grille
+        # pas de QGraphicsDropShadowEffect ici : sur un enfant positionné
+        # manuellement (hors layout), l'effet empeche le widget d'etre peint.
 
         self.stack = QStackedWidget()
         body.addWidget(self.stack, 1)
