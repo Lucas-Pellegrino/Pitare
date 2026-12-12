@@ -308,14 +308,15 @@ class AnimeTab(QWidget):
 
     def _start_genres(self) -> None:
         """Charge la liste des genres AniList en arriere-plan (GenreCollection)."""
+        from .workers import bind_worker
+
         worker = _FetchWorker(lambda: genre_collection())
         worker.done.connect(self._on_genres)
         worker.failed.connect(lambda msg: None)  # sans genres, le filtre reste sur 'Tous'
-        self._genre_worker = worker
+        bind_worker(self, "_genre_worker", worker)  # ref gardée jusqu'au 'finished' réel (jamais de QThread détruit en vol)
         worker.start()
 
     def _on_genres(self, genres: list) -> None:
-        self._genre_worker = None
         self.genre_list.blockSignals(True)
         self.genre_list.clear()
         for g in genres:

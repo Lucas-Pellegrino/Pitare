@@ -113,6 +113,7 @@ class SearchTab(QWidget):
         self.anime_results: list[TorrentResult] = []  # anime AniList
         self._local_results: list[TorrentResult] = []  # entrees bibliothèque (recherche globale)
         self._workers: dict[str, _SearchWorker] = {}  # source -> worker en cours
+        self._search_gen = 0  # generation de recherche : un worker tmdb_more d'une recherche anterieure ne doit plus rien modifier
         self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
         self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
         self._card_hover: dict[int, tuple] = {}  # id(item) -> (item, bd_key) hover preview
@@ -416,8 +417,9 @@ class SearchTab(QWidget):
             # recherche tapee dans l'onglet : les entrees locales d'une recherche
             # globale precedente ne correspondent plus a cette requete
             self._local_results = []
-        if self._loading:
-            self._cancel_workers()  # une nouvelle recherche remplace celle en cours
+        self._cancel_workers()  # une nouvelle recherche remplace TOUS les workers en cours (y compris tmdb_more, qui tourne hors _loading)
+        self._search_gen += 1  # invalide les workers « Voir plus » d'une recherche precedente
+        self._load_media_genres()  # re-armé si le cancel ci-dessus a annulé le worker genres (no-op si déjà chargés)
         self.page = 0
         self._sort_col = -1
         self._sort_desc = False
@@ -555,9 +557,13 @@ class SearchTab(QWidget):
         if not query:
             return
         next_page = self._tmdb_page + 1
-        self._spawn("tmdb_more", _SearchWorker(lambda: self._fetch_tmdb(query, next_page)), self._on_tmdb_more_done)
+        gen = self._search_gen
+        self._spawn("tmdb_more", _SearchWorker(lambda: self._fetch_tmdb(query, next_page)),
+                    lambda res, g=gen: self._on_tmdb_more_done(res, g))
 
-    def _on_tmdb_more_done(self, payload) -> None:
+    def _on_tmdb_more_done(self, payload, gen: int | None = None) -> None:
+        if gen is not None and gen != self._search_gen:
+            return  # worker « Voir plus » d'une recherche precedente : resultat ignore
         results, total_pages = self._tmdb_payload(payload)
         if total_pages <= self._tmdb_page:  # repli : liste nue (pas de meta)
             total_pages = self._tmdb_page + 1
@@ -573,6 +579,11 @@ class SearchTab(QWidget):
         genres_fn = getattr(self.client, "genres", None)
         if genres_fn is None:
             return
+        if self.media_genre_filter.count() > 1:
+            return  # genres déjà chargés (combo peuplée au-delà de « Tous »)
+        w = self._workers.get("genres")
+        if w is not None and w.isRunning():
+            return  # chargement déjà en cours
 
         def fn() -> list:
             merged: dict[int, dict] = {}

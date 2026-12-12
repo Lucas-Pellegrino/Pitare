@@ -398,3 +398,64 @@ def test_media_chips_appear_when_type_filter_set_and_reset(app):
     assert tab.media_chips.findChildren(QPushButton, "filterChip") == []
     assert tab.media_chips.isHidden()
     tab.close()
+
+
+def test_stale_tmdb_more_worker_does_not_contaminate_new_search(app):
+    """Régression : un worker « Voir plus » (tmdb_more) encore en vol quand une
+    NOUVELLE recherche démarre ne doit jamais polluer tmdb_results ni
+    _tmdb_page/_tmdb_has_more de la nouvelle recherche."""
+    import threading
+
+    gate = threading.Event()  # bloque la route page-2 de "matrix" tant qu'il est fermé
+
+    def payload(params=None):
+        params = params or {}
+        page = int(params.get("page", 1) or 1)
+        query = str(params.get("query", ""))
+        if page <= 1:
+            if query == "matrix":
+                items = [{"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999,
+                          "rating": 8.7, "genre_ids": [28]}]
+            else:
+                items = [{"type": "movie", "tmdb_id": 999, "title": "Other Result", "year": 2024,
+                          "rating": 7.0, "genre_ids": [28]}]
+        elif query == "matrix":
+            gate.wait(10)  # le worker tmdb_more reste bloqué en vol tant que le gate est fermé
+            items = [{"type": "movie", "tmdb_id": 605, "title": "OLD PAGE2 ITEM", "year": 2003,
+                      "rating": 6.6, "genre_ids": [28]}]
+        else:
+            items = [{"type": "movie", "tmdb_id": 998, "title": "Other Page2", "year": 2024,
+                      "rating": 6.0, "genre_ids": [28]}]
+        return {"items": items, "page": page, "limit": 20, "total_pages": 2, "total_results": 5}
+
+    tab = make_tab(search_payload=payload)
+    assert tab._tmdb_page == 1 and tab._tmdb_has_more is True
+
+    tab._on_media_voir_plus()  # worker tmdb_more pour "matrix" page 2, bloqué par le gate
+    QTest.qWait(100)
+    stale = tab._workers.get("tmdb_more")
+    assert stale is not None and stale.isRunning()
+
+    tab.run_search("other", local=[])  # nouvelle recherche pendant que tmdb_more tourne
+    deadline = time.monotonic() + 5.0  # attend la fin des workers de la NOUVELLE recherche
+    while time.monotonic() < deadline:
+        if not (set(tab._workers) & {"tmdb", "anime", "raw"}):
+            break
+        for w in list(tab._workers.values()):
+            if w.isRunning():
+                w.wait(50)
+        QTest.qWait(10)
+    QTest.qWait(50)
+    assert [r.title for r in tab.tmdb_results] == ["Other Result"]
+    assert tab._tmdb_page == 1 and tab._tmdb_has_more is True
+
+    gate.set()  # le worker stale se termine maintenant
+    stale.wait(3000)
+    QTest.qWait(150)  # laisse passer les signaux queued
+
+    titles = [r.title for r in tab.tmdb_results]
+    assert not any("OLD" in t for t in titles)  # pas de contamination de l'ancienne recherche
+    assert titles == ["Other Result"]  # uniquement la route "other"
+    assert tab._tmdb_page == 1  # meta de la page 1 de "other" (total_pages=2)
+    assert tab._tmdb_has_more is True
+    tab.close()
