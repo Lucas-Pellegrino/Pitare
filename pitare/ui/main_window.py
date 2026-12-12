@@ -218,7 +218,7 @@ class MainWindow(QMainWindow):
 
         self.settings_view = SettingsView(settings, client, manager=manager)
         self.settings_view.settings_applied.connect(self._apply_settings)
-        self.settings_view.daemon_restarted.connect(lambda _ok: self._refresh_daemon_label())
+        self.settings_view.daemon_restarted.connect(lambda _ok: (self._on_daemon_ready(), self._refresh_daemon_label()))
         self.stack.addWidget(self.settings_view)  # index 7
 
         self.search_tab.open_media.connect(self._show_detail)
@@ -576,6 +576,13 @@ class MainWindow(QMainWindow):
         self.sidebar.set_badge(4, str(n_dl) if n_dl else None)  # Téléchargements
         n_ongoing = len(self.library.resumable_entries())
         self.sidebar.set_badge(5, str(n_ongoing) if n_ongoing else None)  # Bibliothèque
+
+    def _on_daemon_ready(self) -> None:
+        """Le daemon vient de devenir joignable : retente le chargement des genres
+        (le 1er fetch des onglets, au __init__, a pu échouer daemon absent)."""
+        for tab in (self.films, self.series):
+            tab.ensure_genres()
+        self.search_tab._load_media_genres()
 
     def _refresh_daemon_label(self) -> None:
         """Santé du daemon en arrière-plan (health() = 3 requêtes : ne bloque pas l'UI)."""

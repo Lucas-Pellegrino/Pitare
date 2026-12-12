@@ -218,6 +218,7 @@ def main() -> int:
 
     def _on_daemon_started(ok: bool) -> None:
         if ok:
+            window._on_daemon_ready()  # retente les genres (1er fetch fait daemon absent)
             window._refresh_daemon_label()
             return
         log_path = default_config_dir() / "daemon" / "elementum.log"

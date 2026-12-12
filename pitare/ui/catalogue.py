@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -138,6 +139,7 @@ class CatalogueWidget(QWidget):
         layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(8)
 
+        # --- barre du haut : liste + compteur + bouton « Filtres » + retry ---
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.list_filter = QComboBox()
@@ -145,16 +147,20 @@ class CatalogueWidget(QWidget):
         self.list_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(filter_pair(tr("catalog.list"), self.list_filter))
 
-        self.sort_order = QComboBox()
-        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
-        self.sort_order.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
-
         bar.addStretch(1)
-        # le compteur vit dans la 1re ligne : jamais rogné par les filtres qui wrappent
+        # le compteur vit dans la 1re ligne : jamais rogné par les filtres du volet
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+        self.filters_btn = QPushButton(tr("catalog.filters"))
+        self.filters_btn.setObjectName("secondary")
+        self.filters_btn.setCheckable(True)
+        self.filters_btn.setIcon(ui_icons.icon("filter", 14, ICON_COLOR))
+        self.filters_btn.setToolTip(tr("catalog.filters.tooltip"))
+        self.filters_btn.toggled.connect(self._toggle_drawer)
+        bar.addWidget(self.filters_btn)
         self.retry_btn = QPushButton(tr("panel.retry"))
         self.retry_btn.setObjectName("secondary")
         self.retry_btn.setVisible(False)
@@ -162,7 +168,33 @@ class CatalogueWidget(QWidget):
         bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
 
-        # filtres rapides sur une seconde ligne : FlowLayout pour wrapper si la fenetre est etroite
+        # --- corps : contenu à gauche (stretch), volet latéral des filtres à droite ---
+        body = QHBoxLayout()
+        body.setSpacing(8)
+        layout.addLayout(body, 1)
+
+        self.sort_order = QComboBox()
+        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
+        self.sort_order.currentIndexChanged.connect(self._render_page)
+
+        # --- volet latéral repliable (bouton « Filtres ») : chips + filtres + panneau avancé ---
+        self.drawer = QWidget()
+        self.drawer.setObjectName("filterDrawer")
+        self.drawer.setMinimumWidth(280)
+        self.drawer.setMaximumWidth(340)
+        dscroll = QScrollArea()
+        dscroll.setObjectName("filterDrawerScroll")
+        dscroll.setWidgetResizable(True)
+        dscroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        dscroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        din = QWidget()
+        dlay = QVBoxLayout(din)
+        dlay.setContentsMargins(4, 4, 4, 4)
+        dlay.setSpacing(8)
+        # chips des filtres actifs en tête du volet : recalculés à chaque _render_page
+        self.chips = FilterChips()
+        dlay.addWidget(self.chips)
+        # filtres dans un FlowLayout : les paires label+contrôle wrappent entières
         bar = FlowLayout()
         bar.setSpacing(8)
         self.genre_filter = QComboBox()
@@ -200,16 +232,15 @@ class CatalogueWidget(QWidget):
         self.library_filter.currentIndexChanged.connect(self._render_page)
         bar.addWidget(filter_pair(tr("filter.library") + " :", self.library_filter))
 
+        bar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
+
         self.adv_btn = QPushButton(tr("catalog.filter.advanced"))
         self.adv_btn.setObjectName("secondary")
         self.adv_btn.setCheckable(True)
         self.adv_btn.toggled.connect(self._toggle_advanced)
         bar.addWidget(self.adv_btn)
         bar.addStretch(1)
-        layout.addLayout(bar)
-        # chips des filtres actifs (ligne sous la barre de filtres) : recalculés à chaque _render_page
-        self.chips = FilterChips()
-        layout.addWidget(self.chips)
+        dlay.addLayout(bar)
 
         # --- panneau « Découverte avancée » (repliable) : filtrage SERVEUR via
         # GET /api/{kind}/discover (patch daemon 0003) ; sur 404 (daemon non patché),
@@ -279,10 +310,16 @@ class CatalogueWidget(QWidget):
         self.adv_sort.currentIndexChanged.connect(self._apply_advanced)
         self.adv_rating.valueChanged.connect(self._apply_advanced)
         self.advanced_panel.setVisible(False)
-        layout.addWidget(self.advanced_panel)
+        dlay.addWidget(self.advanced_panel)
+        dlay.addStretch(1)
+        dscroll.setWidget(din)
+        dl = QVBoxLayout(self.drawer)
+        dl.setContentsMargins(0, 0, 0, 0)
+        dl.addWidget(dscroll)
+        self.drawer.setVisible(False)  # volet fermé par défaut, ouvert via « Filtres »
 
         self.stack = QStackedWidget()
-        layout.addWidget(self.stack, 1)
+        body.addWidget(self.stack, 1)
 
         left = QWidget()
         llayout = QVBoxLayout(left)
@@ -325,6 +362,7 @@ class CatalogueWidget(QWidget):
         pager.addStretch(1)
         llayout.addLayout(pager)
         self.stack.addWidget(left)
+        body.addWidget(self.drawer)  # volet filtres à droite du contenu
         # pas de reload() ici : le chargement est lazy (ensure_loaded à l'ouverture de l'onglet)
         self._genre_worker: _ListWorker | None = None
         self._start_genres()  # genres /api/{kind}/genres en arriere-plan (cache par kind)
@@ -332,9 +370,23 @@ class CatalogueWidget(QWidget):
     def ensure_loaded(self) -> None:
         """Charge la liste courante une seule fois, à l'ouverture de l'onglet.
         En cas d'échec, _loaded reste False : la prochaine ouverture retente."""
+        self.ensure_genres()  # le daemon démarre APRÈS la MainWindow : le 1er fetch peut avoir échoué
         if self._loaded:
             return
         self.reload()
+
+    def ensure_genres(self) -> None:
+        """Retente le chargement des genres si la combo est encore vide (le fetch du
+        __init__ a pu échouer : le daemon ne démarre qu'après la MainWindow).
+        Idempotent : cache peuplée, combo déjà peuplée ou worker en cours -> no-op."""
+        if self._genre_cache.get(self.kind):
+            return
+        if self.genre_filter.count() > 1:
+            return
+        wk = self._genre_worker
+        if wk is not None and wk.isRunning():
+            return
+        self._start_genres()
 
     def _start_genres(self) -> None:
         """Charge les genres localises depuis /api/{kind}/genres (client.genres) en
@@ -409,6 +461,10 @@ class CatalogueWidget(QWidget):
             self.reload()
         else:
             self._render_page()
+
+    def _toggle_drawer(self, checked: bool) -> None:
+        """Bouton « Filtres » : ouvre/ferme le volet latéral des filtres."""
+        self.drawer.setVisible(checked)
 
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)
@@ -643,6 +699,8 @@ class CatalogueWidget(QWidget):
         if self._advanced_params():
             chips.append(("advanced", tr("catalog.filter.advanced"), self._reset_advanced))
         self.chips.set_chips(chips)
+        # badge du bouton « Filtres » : nombre de filtres actifs
+        self.filters_btn.setText(tr("catalog.filters") + (f" ({len(chips)})" if chips else ""))
 
     def _filtered(self) -> list[TorrentResult]:
         """Filtres CLIENT-SIDE sur les items chargés (la source = la liste choisie) :

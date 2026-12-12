@@ -42,6 +42,7 @@ ICONS: dict[str, tuple[bool, str]] = {
     "chevron-right": (False, '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>'),
     "chevron-down": (False, '<path d="m5.5 9.5 6.5 6.5 6.5-6.5"/>'),
     "grid": (False, '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
+    "filter": (False, '<path d="M4 5h16l-6.2 7.3v5.2L10.2 20v-7.7Z"/>'),
     "loader": (False, '<path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/>'),
 }
 

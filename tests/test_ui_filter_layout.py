@@ -157,12 +157,13 @@ def catalogue(app, tmp_path, monkeypatch):
 
 
 def test_catalogue_filter_pairs_stay_on_one_line_at_narrow_width(app, catalogue):
-    """A 700 px, chaque paire label+contrôle de la barre de filtres catalogue wrappe
-    comme UN bloc : label et combo ont le même y (jamais « Tri : » orphelin)."""
+    """Dans le volet latéral ouvert, chaque paire label+contrôle wrappe comme UN bloc :
+    label et combo ont le même y (jamais « Tri : » orphelin)."""
+    catalogue.filters_btn.setChecked(True)  # ouvre le volet des filtres
     catalogue.resize(700, 600)
     QTest.qWait(50)
-    # liste/genre/année/note/vu/bibliothèque/tri = 7 paires indivisibles
-    _assert_pairs_indivisible(catalogue, 7, "catalogue")
+    # genre/année/note/vu/bibliothèque/tri = 6 paires indivisibles dans le volet
+    _assert_pairs_indivisible(catalogue.drawer, 6, "volet catalogue")
 
 
 def test_catalogue_count_label_anchored_right_at_narrow_width(app, catalogue):
@@ -180,6 +181,7 @@ def test_catalogue_count_label_anchored_right_at_narrow_width(app, catalogue):
 def test_catalogue_advanced_panel_pairs_indivisible(app, catalogue):
     """Panneau « Découverte avancée » : paires propres, « Depuis » et « Jusqu'en »
     dans UNE paire (jamais wrapés bizarrement l'un sans l'autre)."""
+    catalogue.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé est dedans
     catalogue.adv_btn.setChecked(True)
     catalogue.resize(700, 600)
     QTest.qWait(50)

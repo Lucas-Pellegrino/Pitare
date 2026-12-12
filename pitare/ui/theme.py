@@ -245,6 +245,13 @@ QMenu::item:selected {{ background: {t['accent_soft']}; }}
 
 QScrollArea {{ background: transparent; border: none; }}
 
+/* --- volet latéral des filtres (catalogue) --- */
+QWidget#filterDrawer {{
+    background: {t['surface']};
+    border: 1px solid {t['border']};
+    border-radius: {r['md']}px;
+}}
+
 /* --- sidebar --- */
 QListWidget#sidebar {{
     background: {t['bg_rail']};

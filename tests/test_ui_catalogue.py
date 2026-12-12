@@ -513,6 +513,7 @@ def _make_adv_widget(app, tmp_path, monkeypatch, client):
     w = CatalogueWidget(client)
     w.ensure_loaded()
     w.show()
+    w.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé y vit
     _wait_loaded(w)
     _wait_genres(w)  # panneau avancé peuplé depuis client.genres(kind)
     return w
@@ -711,16 +712,68 @@ def test_grid_wraps_items_to_next_row(app, tmp_path, monkeypatch):
     w.deleteLater()
 
 
-def test_filter_bar_is_two_compact_rows(app, catalogue):
-    """Barre réorganisée : ligne 1 = liste + tri + compteur + retry ; ligne 2 = filtres rapides."""
-    top = catalogue.layout().itemAt(0).layout()      # QHBox : liste, tri, stretch, compteur, retry
-    filters = catalogue.layout().itemAt(1).layout()  # FlowLayout : genre, année, note, vu, biblio, avancé
-    assert top is not None and filters is not None
-    sort_pair = catalogue.sort_order.parentWidget()
-    assert top.indexOf(sort_pair) >= 0
+def test_filter_drawer_toggle_and_layout(app, catalogue):
+    """Volet latéral des filtres : fermé par défaut, ouvert/fermé via le bouton
+    « Filtres » ; la barre du haut ne garde que liste + compteur + Filtres + retry,
+    tous les filtres (genre/année/note/vu/biblio/tri/avancé + chips) vivent dans le volet."""
+    top = catalogue.layout().itemAt(0).layout()  # QHBox : liste, stretch, compteur, Filtres, retry
+    assert top is not None
+    assert not catalogue.drawer.isVisible()  # volet fermé par défaut
+    assert top.indexOf(catalogue.list_filter.parentWidget()) >= 0
     assert top.indexOf(catalogue.count_label) >= 0
+    assert top.indexOf(catalogue.filters_btn) >= 0
     assert top.indexOf(catalogue.retry_btn) >= 0
-    assert filters.indexOf(sort_pair) < 0
-    genre_pair = catalogue.genre_filter.parentWidget()
-    assert filters.indexOf(genre_pair) >= 0
-    assert top.indexOf(genre_pair) < 0
+    assert top.indexOf(catalogue.genre_filter.parentWidget()) < 0
+    assert top.indexOf(catalogue.sort_order.parentWidget()) < 0
+    # les filtres vivent dans le volet latéral
+    assert catalogue.drawer.isAncestorOf(catalogue.genre_filter)
+    assert catalogue.drawer.isAncestorOf(catalogue.sort_order)
+    assert catalogue.drawer.isAncestorOf(catalogue.chips)
+    assert catalogue.drawer.isAncestorOf(catalogue.advanced_panel)
+    # bascule via le bouton checkable
+    catalogue.filters_btn.setChecked(True)
+    assert catalogue.drawer.isVisible()
+    catalogue.filters_btn.setChecked(False)
+    assert not catalogue.drawer.isVisible()
+
+
+def test_filters_btn_badge_counts_active_filters(app, catalogue):
+    """Le bouton « Filtres » affiche le nombre de filtres actifs entre parenthèses."""
+    assert catalogue.filters_btn.text() == "Filtres"
+    gidx = next(i for i in range(catalogue.genre_filter.count())
+                if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(gidx)
+    QTest.qWait(30)
+    assert catalogue.filters_btn.text() == "Filtres (1)"
+    catalogue.genre_filter.setCurrentIndex(0)
+    QTest.qWait(30)
+    assert catalogue.filters_btn.text() == "Filtres"
+
+
+
+def test_genres_retried_when_daemon_down_at_init(app, tmp_path, monkeypatch):
+    """Régression : le daemon démarre APRÈS la MainWindow (app.py) -> le 1er fetch
+    /api/{kind}/genres échoue au __init__ du widget (signal failed avalé). Le retry
+    via ensure_genres() (ouverture d'onglet / daemon prêt) doit peupler la combo."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+
+    class DownClient(FakeClient):
+        def genres(self, kind):
+            raise DaemonError("daemon absent au démarrage de l'app")
+
+    w = CatalogueWidget(DownClient(), kind="movies")
+    w.show()
+    _wait_genres(w)
+    assert w.genre_filter.count() == 1  # seul « Tous les genres » : symptôme du bug
+
+    w.client = FakeClient()  # le daemon est maintenant joignable
+    w.ensure_genres()        # retry (n'existe pas encore -> test rouge)
+    _wait_genres(w)
+    assert w.genre_filter.count() > 1
+    ids = [w.genre_filter.itemData(i) for i in range(w.genre_filter.count())]
+    assert 28 in ids
+    w.ensure_genres()  # idempotent : pas de nouveau worker
+    assert w.genre_filter.count() > 1
+    w.stop()
+    w.close()
+    w.deleteLater()

@@ -307,6 +307,11 @@ def main() -> int:
     pump(app, 120)
     window.grab().save(str(OUT / "07-films.png"))
 
+    # 07f: films, volet latéral des filtres ouvert
+    window.films.filters_btn.setChecked(True)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07f-films-filter-drawer.png"))
+
     # 07e: onglet Séries (shows TMDB)
     window.sidebar.set_current(2)
     wait_worker(window.series._worker, extra=window.series._genre_worker)
@@ -317,6 +322,7 @@ def main() -> int:
     window.sidebar.set_current(1)
     wait_worker(window.films._worker, extra=window.films._genre_worker)
     pump(app, 30)
+    window.films.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé est dedans
     window.films.adv_btn.setChecked(True)
     window.films._set_checked_genres([28, 12], mode="|")
     window.films.adv_sort.setCurrentIndex(window.films.adv_sort.findData("vote_average.desc"))
@@ -337,6 +343,7 @@ def main() -> int:
     window.sidebar.set_current(2)
     wait_worker(window.series._worker, extra=window.series._genre_worker)
     pump(app, 30)
+    window.series.filters_btn.setChecked(True)
     window.series.adv_btn.setChecked(True)
     window.series._set_checked_genres([10759], mode="|")
     window.series._apply_advanced()
@@ -348,6 +355,8 @@ def main() -> int:
     window.series._apply_advanced()
     wait_worker(window.series._worker, 8000)
     pump(app, 60)
+    window.films.filters_btn.setChecked(False)
+    window.series.filters_btn.setChecked(False)
     window.sidebar.set_current(1)
     pump(app)
 
