@@ -25,6 +25,10 @@ class FakeSession:
         self.calls.append((url, json, timeout))
         return FakeResp(self.payload)
 
+    @property
+    def last_variables(self):
+        return self.calls[-1][1]["variables"]
+
 
 SAMPLE = {"data": {"Page": {"media": [{
     "id": 21, "idMal": 21,
@@ -219,3 +223,42 @@ def test_parse_media_native_title():
          "seasonYear": 2002, "episodes": 220}
     e = parse_media(m)
     assert e.title == "Naruto" and e.title_english == "Naruto EN" and e.title_native == "ナルト"
+
+
+
+# --- Task 10 : filtres etendus + browse_anime_page (pageInfo hasMore/total) ---
+
+def test_browse_query_declares_new_filter_args_and_pageinfo():
+    from pitare.anime import BROWSE_QUERY
+
+    q = BROWSE_QUERY
+    for arg in ("genre_in", "genre_not_in", "tag_in", "tag_not_in",
+                "startDate_greater", "startDate_lesser", "season"):
+        assert ("$" + arg) in q, arg
+    assert "pageInfo" in q and "hasMore" in q and "total" in q
+
+
+def test_browse_anime_page_returns_entries_has_more_total():
+    from pitare.anime import browse_anime_page
+
+    media = SAMPLE["data"]["Page"]["media"]
+    payload = {"data": {"Page": {"pageInfo": {"total": 500, "hasMore": True}, "media": media}}}
+    fake = FakeSession(payload)
+    entries, has_more, total = browse_anime_page(
+        filters={"genre_in": ["Action", "Aventure"], "startDate_greater": 20200000},
+        page=1, per_page=50, session=fake)
+    assert has_more is True and total == 500 and len(entries) == 1
+    assert entries[0].anilist_id == 21
+    sent_vars = fake.last_variables
+    assert sent_vars["genre_in"] == ["Action", "Aventure"]
+    assert sent_vars["startDate_greater"] == 20200000
+
+
+def test_browse_anime_keeps_returning_plain_list():
+    from pitare.anime import browse_anime
+
+    fake = FakeSession(SAMPLE)
+    out = browse_anime(page=1, per_page=24, sort="POPULARITY_DESC",
+                       filters={"genre": "Action"}, session=fake)
+    assert isinstance(out, list)
+    assert len(out) == 1 and out[0].anilist_id == 21

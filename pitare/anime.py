@@ -44,6 +44,12 @@ MEDIA_FILTER_ARGS = {
     "averageScore_greater": "averageScore_greater",  # Int 0-100
     "episodes_greater": "episodes_greater",          # Int
     "duration_greater": "duration_greater",          # Int (minutes)
+    "genre_in": "genre_in",            # [String]
+    "genre_not_in": "genre_not_in",    # [String]
+    "tag_in": "tag_in",                # [String]
+    "tag_not_in": "tag_not_in",        # [String]
+    "startDate_greater": "startDate_greater",  # FuzzyDateInt (ex. 20200000)
+    "startDate_lesser": "startDate_lesser",    # FuzzyDateInt
 }
 
 _FILTER_VAR_TYPES = {
@@ -51,6 +57,9 @@ _FILTER_VAR_TYPES = {
     "season": "MediaSeason", "countryOfOrigin": "CountryCode",
     "genre": "String", "tag": "String", "seasonYear": "Int", "isAdult": "Boolean",
     "averageScore_greater": "Int", "episodes_greater": "Int", "duration_greater": "Int",
+    "genre_in": "[String]", "genre_not_in": "[String]",
+    "tag_in": "[String]", "tag_not_in": "[String]",
+    "startDate_greater": "FuzzyDateInt", "startDate_lesser": "FuzzyDateInt",
 }
 
 _BROWSE_ARGS = ", ".join(f"${k}: {_FILTER_VAR_TYPES[k]}" for k in MEDIA_FILTER_ARGS)
@@ -77,6 +86,7 @@ BROWSE_QUERY = (
     + _BROWSE_ARGS
     + ") {\n"
     "  Page(page: $page, perPage: $perPage) {\n"
+    "    pageInfo { total hasMore }\n"
     f"    media(type: ANIME, sort: $sort, search: $search, {_BROWSE_APPLY}) {{\n"
     f"      {_MEDIA_FIELDS}\n"
     "    }\n  }\n}"
@@ -188,19 +198,21 @@ def list_anime(
     return _page_media(data)
 
 
-def browse_anime(
+def browse_anime_page(
+    search: str = "",
     page: int = 1,
     per_page: int = 24,
     sort: str = "POPULARITY_DESC",
-    search: str = "",
     filters: dict | None = None,
     session=None,
-) -> list:
-    """Requete unifiee AniList : search texte + tous les filtres de Page.media.
+) -> tuple[list[AnimeEntry], bool, int]:
+    """Requete unifiee AniList avec pagination exacte (Page.pageInfo).
 
-    filters : cles de MEDIA_FILTER_ARGS (format, status, genre, tag, source,
-    seasonYear, countryOfOrigin, isAdult, averageScore_greater,
-    episodes_greater, duration_greater). Valeurs vides/None ignorees.
+    Retourne (entries, has_more, total). filters : cles de MEDIA_FILTER_ARGS
+    (format, status, source, genre, genre_in, genre_not_in, tag, tag_in,
+    tag_not_in, seasonYear, season, startDate_greater, startDate_lesser,
+    countryOfOrigin, isAdult, averageScore_greater, episodes_greater,
+    duration_greater). Valeurs vides/None ignorees.
     """
     variables = {"page": int(page), "perPage": int(per_page), "sort": [sort]}
     if search:
@@ -211,7 +223,33 @@ def browse_anime(
             continue
         variables[arg] = value
     data = anilist_graphql(BROWSE_QUERY, variables, session=session)
-    return _page_media(data)
+    page_obj = data.get("Page") or {}
+    entries = [parse_media(m) for m in page_obj.get("media") or [] if isinstance(m, dict)]
+    page_info = page_obj.get("pageInfo") or {}
+    has_more = bool(page_info.get("hasMore"))
+    total = int(page_info.get("total") or 0)
+    return entries, has_more, total
+
+
+def browse_anime(
+    page: int = 1,
+    per_page: int = 24,
+    sort: str = "POPULARITY_DESC",
+    search: str = "",
+    filters: dict | None = None,
+    session=None,
+) -> list:
+    """Requete unifiee AniList : search texte + tous les filtres de Page.media.
+
+    Retourne la liste seule (compat) ; voir browse_anime_page pour
+    has_more/total. filters : cles de MEDIA_FILTER_ARGS. Valeurs vides/None
+    ignorees.
+    """
+    entries, _, _ = browse_anime_page(
+        search=search, page=page, per_page=per_page, sort=sort,
+        filters=filters, session=session,
+    )
+    return entries
 
 
 _genre_cache: list | None = None
