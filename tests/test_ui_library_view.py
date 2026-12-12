@@ -29,7 +29,7 @@ class FakeClient:
     def __init__(self, seasons=None):
         self._seasons = seasons if seasons is not None else [{"season_number": 1, "episode_count": 3}]
 
-    def show(self, tmdb_id):
+    def show(self, tmdb_id, lang=None):
         return {"seasons": self._seasons}
 
 

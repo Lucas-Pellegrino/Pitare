@@ -312,7 +312,7 @@ def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
     calls = []
 
     class SpyClient(window.client.__class__):
-        def show(self, tmdb_id):
+        def show(self, tmdb_id, lang=None):
             return {"seasons": [{"season_number": 1, "episode_count": 12},
                                 {"season_number": 2, "episode_count": 24}]}
 

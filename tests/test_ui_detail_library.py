@@ -22,7 +22,7 @@ def app():
 
 
 class StubClient:
-    def show(self, tmdb_id):
+    def show(self, tmdb_id, lang=None):
         return {"seasons": [{"season_number": 1, "episode_count": 3}]}
 
     def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):

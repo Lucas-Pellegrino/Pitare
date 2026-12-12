@@ -33,7 +33,7 @@ class StubClient:
     def __init__(self):
         self.movie_calls = []
 
-    def show(self, tmdb_id):
+    def show(self, tmdb_id, lang=None):
         return {"seasons": []}
 
     def movie(self, tmdb_id):
@@ -197,7 +197,7 @@ class WatchedClient(PersonClient):
     def mark_unwatched(self, kind, tmdb_id, season=None, episode=None):
         self.watched_calls.append(("unwatched", kind, tmdb_id, season, episode))
 
-    def show(self, tmdb_id):
+    def show(self, tmdb_id, lang=None):
         return {"seasons": [{"season_number": 1, "name": "Season 1", "episode_count": 1, "watched": False}]}
 
     def season(self, tmdb_id, n):
@@ -443,5 +443,66 @@ def test_streams_table_header_alignment_matches_cells(app, tmp_path, monkeypatch
         assert item is not None
         assert item.textAlignment() & Qt.AlignmentFlag.AlignRight
         assert item.textAlignment() & Qt.AlignmentFlag.AlignVCenter
+    page.close()
+    page.deleteLater()
+
+
+
+class SeriesAltTitleClient:
+    """Stub : serie TMDB dont la fiche a un original_title + un titre EN (lang=en)."""
+
+    def __init__(self):
+        self.multi_calls = []
+        self.show_langs = []
+
+    def show(self, tmdb_id, lang=None):
+        self.show_langs.append(lang)
+        if lang == "en":
+            return {"tmdb_id": tmdb_id, "title": "Attack on Titan", "original_title": "進撃の巨人"}
+        return {
+            "tmdb_id": tmdb_id, "title": "L'Attaque des Titans", "original_title": "進撃の巨人",
+            "seasons": [{"season_number": 1, "episode_count": 25}, {"season_number": 2, "episode_count": 12}],
+        }
+
+    def season(self, tmdb_id, n):
+        return {"season_number": n, "episodes": [
+            {"season_number": n, "episode_number": 3, "name": "Ep 3", "watched": False}]}
+
+    def streams_progressive(self, *a, **k):
+        return []
+
+    def streams(self, *a, **k):
+        return []
+
+    def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None,
+                                progress_cb=None, streams_cb=None, cancel_event=None, **kw):
+        self.multi_calls.append({"title": title, "season": season, "episode": episode,
+                                 "alt_titles": alt_titles, "absolute": absolute})
+        return []
+
+
+def test_series_episode_search_uses_original_and_english_alt_titles(app, tmp_path, monkeypatch):
+    """Regression : les items TMDB n'ont pas de titre alternatif, la fiche show si.
+    Sans alt_titles, la recherche d'episode ne part qu'en titre localise (FR) -> 0 torrent
+    (mesure live : 'L'Attaque des Titans S02E03' -> 0 resultat, 'Attack on Titan S02E03' -> OK).
+    La fiche show fournit original_title et le titre EN (lang=en) : les deux doivent
+    partir en alt_titles des requetes episode."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = SeriesAltTitleClient()
+    page = MediaDetailPage(client=client)
+    media = TorrentResult(title="L'Attaque des Titans", uri="magnet:a", media_type="show",
+                          extra={"tmdb_id": 1429})
+    page.show_media(media)
+    _wait_workers(page)
+    page.open_episode(2, 3)
+    _wait_workers(page)
+    assert client.multi_calls, "streams_progressive_multi doit etre appele"
+    c = client.multi_calls[0]
+    assert (c["season"], c["episode"]) == (2, 3)
+    alts = c["alt_titles"] or []
+    assert "Attack on Titan" in alts, alts       # titre EN (lang=en) de la fiche
+    assert "進撃の巨人" in alts, alts  # titre original
+    assert "L'Attaque des Titans" not in alts     # le titre principal n'est pas un alt
+    assert "en" in client.show_langs              # la fiche EN a bien ete demandee
     page.close()
     page.deleteLater()

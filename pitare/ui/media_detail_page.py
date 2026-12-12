@@ -347,7 +347,7 @@ class MediaDetailPage(QWidget):
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
                 self._show_anime_seasons(int(result.extra.get("episodes_count") or 0))
             else:
-                self._start_fetch("seasons", lambda: self.client.show(tmdb_id))
+                self._start_fetch("seasons", lambda: self._fetch_show_details(tmdb_id))
         else:
             # streams en NDJSON (patch daemon) : affichage au fur et a mesure des providers
             self._start_fetch(
@@ -418,6 +418,20 @@ class MediaDetailPage(QWidget):
             return
         self._start_fetch("episodes", lambda: self.client.season(tmdb_id, int(season_number)))
 
+    def _fetch_show_details(self, tmdb_id: int) -> dict:
+        """Fiche serie + titre anglais (lang=en) : les trackers indexent le titre
+        original/anglais, pas le titre localise. Le titre EN est stocke dans le
+        payload ('title_english') pour les requetes de recherche d'episodes."""
+        data = self.client.show(tmdb_id)
+        if isinstance(data, dict):
+            try:
+                en = self.client.show(tmdb_id, lang="en")
+                if isinstance(en, dict) and en.get("title"):
+                    data.setdefault("title_english", en["title"])
+            except DaemonError:
+                pass
+        return data
+
     def _episode_search_params(self, season: int, episode: int) -> tuple[list[str], int | None]:
         """(titres alternatifs, numéro absolu) pour la recherche multi-queries d'un épisode."""
         from ..episode_queries import absolute_episode_number
@@ -425,16 +439,25 @@ class MediaDetailPage(QWidget):
         alt: list[str] = []
         seasons = None
         root = None
+        show_detail = None
         for name, payload in self._stack:
             if name == "media" and isinstance(payload, TorrentResult):
                 root = payload
             elif name == "seasons" and isinstance(payload, dict):
+                show_detail = payload
                 seasons = payload.get("seasons") or []
+        primary = (root.title or "") if root is not None else ""
+        # Titres alternatifs : AniList (title_english/title_native dans l'extra du média)
+        # ET fiche TMDB (original_title natif, title_english via lang=en) : les items
+        # de recherche TMDB n'ont que le titre localise, que les trackers n'indexent pas.
+        candidates: list = []
         if root is not None and isinstance(root.extra, dict):
-            for k in ("title_english", "title_native"):
-                v = root.extra.get(k)
-                if v and str(v) not in alt and str(v) != (root.title or ""):
-                    alt.append(str(v))
+            candidates += [root.extra.get(k) for k in ("title_english", "title_native", "original_title", "original_name")]
+        if show_detail is not None:
+            candidates += [show_detail.get(k) for k in ("title_english", "original_title", "original_name")]
+        for v in candidates:
+            if v and str(v) not in alt and str(v) != primary:
+                alt.append(str(v))
         if seasons:
             absolute = absolute_episode_number(seasons, season, episode)
         else:

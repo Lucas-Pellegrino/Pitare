@@ -118,7 +118,7 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
 
     calls = []
     class SpyClient:
-        def show(self, tmdb_id):
+        def show(self, tmdb_id, lang=None):
             return {"seasons": [{"season_number": 1, "episode_count": 12}]}
         def streams_progressive(self, *a, **k):
             return []

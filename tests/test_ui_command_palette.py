@@ -64,7 +64,7 @@ class FakeClient:
     def movie(self, tmdb_id):
         return {"tmdb_id": tmdb_id, "title": "The Matrix", "runtime": 136}
 
-    def show(self, tmdb_id):
+    def show(self, tmdb_id, lang=None):
         return {"tmdb_id": tmdb_id, "seasons": []}
 
     def season(self, tmdb_id, n):

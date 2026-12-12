@@ -556,9 +556,12 @@ class ElementumClient:
         data = self._get(f"api/{kind}/discover", params=q, timeout=60.0)
         return self._page_of(data)
 
-    def show(self, tmdb_id: int) -> dict:
-        """Fiche serie : GET /api/shows/{id} (details + resume des saisons)."""
-        return self._get(f"api/shows/{int(tmdb_id)}", timeout=60.0)
+    def show(self, tmdb_id: int, lang: str | None = None) -> dict:
+        """Fiche serie : GET /api/shows/{id} (details + resume des saisons).
+        `lang` force la langue TMDB de la fiche (ex. "en" pour le titre anglais,
+        que les trackers indexent) et surcharge le lang global du client."""
+        params = {"lang": lang} if lang else None
+        return self._get(f"api/shows/{int(tmdb_id)}", params=params, timeout=60.0)
 
     def season(self, tmdb_id: int, season_number: int) -> dict:
         """Saison avec ses episodes : GET /api/shows/{id}/seasons/{s}."""
