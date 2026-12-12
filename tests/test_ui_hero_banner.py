@@ -199,3 +199,24 @@ def test_hero_lib_badge_hidden_when_text_empty(app):
     assert not hero.lib_badge.isVisibleTo(hero)
     hero.close()
     hero.deleteLater()
+
+
+def test_backdrop_scaling_is_cached_per_size(app):
+    """Le backdrop scalé est mis en cache par (source, taille) : paintEvent ne
+    re-scale plus l'image à chaque repaint (fondu de navigation, barre indéterminée)."""
+    from PySide6.QtCore import QSize
+
+    hero = HeroBanner()
+    hero.resize(400, 340)
+    pix = QPixmap(1920, 1080)
+    pix.fill(QColor(120, 40, 40))
+    hero.set_backdrop(pix)
+    s1 = hero._scaled_backdrop_for(hero.size())
+    s2 = hero._scaled_backdrop_for(hero.size())
+    assert s1 is not None and s1 is s2  # même taille -> même objet, pas de rescale
+    s3 = hero._scaled_backdrop_for(QSize(500, 340))
+    assert s3 is not s1  # taille changée -> rescale
+    hero.set_backdrop(None)  # plus de backdrop ni de titre -> plus de fallback
+    assert hero._scaled_backdrop_for(hero.size()) is None
+    hero.close()
+    hero.deleteLater()

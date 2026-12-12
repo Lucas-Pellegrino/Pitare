@@ -30,6 +30,8 @@ class HeroBanner(QWidget):
         self._poster_fallback_key = None  # (titre, w, h) du dernier placeholder de poster
         self._poster_is_placeholder = False
         self._theme = theme  # theme des placeholders de repli (F12)
+        self._scaled_backdrop: QPixmap | None = None  # cache du backdrop scalé (paintEvent)
+        self._scaled_key = None  # (id(source), w, h) du dernier scaling mis en cache
         self.setFixedHeight(height)
         self.setObjectName("heroBanner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -109,6 +111,7 @@ class HeroBanner(QWidget):
 
     def set_backdrop(self, pix: QPixmap | None) -> None:
         self._backdrop = pix if (pix is not None and not pix.isNull()) else None
+        self._scaled_key = None  # invalide le cache du backdrop scalé
         self._apply_placeholder()
         self.update()
 
@@ -130,6 +133,7 @@ class HeroBanner(QWidget):
         self._theme = theme
         self._fallback_key = None  # force le recalcul du placeholder de fond
         self._poster_fallback_key = None  # idem pour le placeholder du poster
+        self._scaled_key = None  # invalide le cache du backdrop scalé
         self._apply_placeholder()
 
     def set_poster(self, pix: QPixmap | None) -> None:
@@ -173,6 +177,21 @@ class HeroBanner(QWidget):
             self.poster.setPixmap(self._poster_fallback)
             self._poster_is_placeholder = True
 
+    def _scaled_backdrop_for(self, size: QSize) -> QPixmap | None:
+        """Backdrop (réel ou placeholder) scalé à `size`, mis en cache par
+        (pixmap source, taille) : paintEvent ne re-scale plus l'image 1920x1080
+        à chaque repaint (fondu de navigation, barre de progression indéterminée)."""
+        backdrop = self._backdrop if self._backdrop is not None else self._fallback
+        if backdrop is None:
+            return None
+        key = (id(backdrop), size.width(), size.height())
+        if self._scaled_key != key or self._scaled_backdrop is None:
+            self._scaled_backdrop = backdrop.scaled(
+                size, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                Qt.TransformationMode.SmoothTransformation)
+            self._scaled_key = key
+        return self._scaled_backdrop
+
     def paintEvent(self, event) -> None:
         # la police du QSS n'est appliquée qu'après le premier paint : on
         # recalcule la hauteur max du synopsis (2 lignes) avec la vraie police
@@ -182,11 +201,9 @@ class HeroBanner(QWidget):
         self._apply_placeholder()  # le titre peut arriver après set_backdrop(None)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        backdrop = self._backdrop if self._backdrop is not None else self._fallback
-        if backdrop is not None:
-            p.drawPixmap(self.rect(), backdrop.scaled(
-                self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-                Qt.TransformationMode.SmoothTransformation))
+        scaled = self._scaled_backdrop_for(self.size())
+        if scaled is not None:
+            p.drawPixmap(self.rect(), scaled)
         else:
             g = QLinearGradient(0, 0, 0, self.height())
             g.setColorAt(0.0, QColor(26, 30, 40))
