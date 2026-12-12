@@ -3,6 +3,7 @@ fade in/out de 180 ms. Ancrée en haut à droite de la fenêtre."""
 
 from __future__ import annotations
 
+from PySide6 import Shiboken
 from PySide6.QtCore import QEvent, QPropertyAnimation, Qt, QTimer
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
@@ -114,19 +115,22 @@ class ToastStack(QWidget):
         self.setVisible(True)
         self.resize_to_parent()
 
-        # fade in sur la carte (l'ombre reste sur le wrapper)
-        eff = QGraphicsOpacityEffect(toast)
-        toast.setGraphicsEffect(eff)
-        anim = QPropertyAnimation(eff, b"opacity", toast)
-        anim.setDuration(180)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.start()
-        self._anims.append(anim)
+        # fade in sur la carte (l'ombre reste sur le wrapper) — SEULEMENT si la
+        # stack est visible : un QGraphicsOpacityEffect créé fenêtre cachée (toast
+        # poussé pendant le splash au lancement) laisse la carte se rendre SANS
+        # ses enfants au premier affichage (barre vide). Fenêtre cachée -> pas
+        # d'effet, la carte apparaîtra directement opaque au show().
+        if self.isVisible():
+            eff = QGraphicsOpacityEffect(toast)
+            toast.setGraphicsEffect(eff)
+            anim = QPropertyAnimation(eff, b"opacity", toast)
+            anim.setDuration(180)
+            anim.setStartValue(0.0)
+            anim.setEndValue(1.0)
+            anim.start()
+            self._anims.append(anim)
 
     def _fade_out(self, outer: QWidget) -> None:
-        from PySide6 import Shiboken
-
         if outer is None or not Shiboken.isValid(outer) or outer.parent() is None:
             return
         toast = outer.findChild(QWidget, "toast")
@@ -160,7 +164,17 @@ class ToastStack(QWidget):
         w = min(w, avail)  # clamp dur : même un parent très étroit ne déborde pas
         self.setMaximumWidth(avail)  # setFixedWidth ci-dessous pose min=max=w
         self.setFixedWidth(w)
-        self.adjustSize()
         x = parent.width() - w - 12
         self.move(max(12, x), 56)  # clamp à gauche, sous la top bar
         self.raise_()
+        # La hauteur est ajustée au PROCHAIN cycle d'events : le sizeHint du layout
+        # n'est recalculé qu'après traitement des LayoutRequest, un adjustSize()
+        # synchrone ici garderait la hauteur d'avant le push -> toasts écrasés à ~0.
+        QTimer.singleShot(0, self._fit_height)
+
+    def _fit_height(self) -> None:
+        """Hauteur exacte de la pile = sizeHint du layout (maintenant à jour)."""
+        if not Shiboken.isValid(self):
+            return
+        self._layout.invalidate()
+        self.adjustSize()

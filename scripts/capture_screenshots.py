@@ -446,11 +446,15 @@ def main() -> int:
     window._hide_busy()
     pump(app)
 
-    # 17: pile de toasts
+    # 17: pile de toasts (qWait reel : laisse le fondu 180 ms se terminer,
+    # sinon les toasts restent à opacity 0 et la capture ne les montre pas)
     window.notify("Lecture lancée : Big Buck Bunny (2008)", "success")
     window.notify("Ajouté à la file : Sintel (2010)", "info")
     window.notify("Échec du téléchargement d'un sous-titre", "error")
     pump(app, 30)
+    from PySide6.QtTest import QTest
+
+    QTest.qWait(400)
     window.grab().save(str(OUT / "17-toasts.png"))
     window.toasts.hide()
     pump(app)

@@ -155,3 +155,73 @@ def test_toast_stack_never_overflows_parent(app):
     assert outer is not None and outer.width() <= stack.width()
     parent.close()
     parent.deleteLater()
+
+
+def test_push_while_hidden_renders_content(app):
+    """Régression : un toast poussé pendant que la fenêtre est CACHÉE (splash au
+    lancement, _offer_resume à 1200 ms) ne doit PAS s'afficher comme une barre vide.
+
+    Cause : le QGraphicsOpacityEffect du fondu créé fenêtre cachée laisse la carte
+    se rendre sans ses enfants au premier affichage. Fix attendu : pas d'effet/anim
+    tant que la stack n'est pas visible, puis rendu complet dès le show().
+    """
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QGraphicsOpacityEffect
+
+    from pitare.ui.theme import stylesheet
+    from pitare.ui.tokens import tokens
+
+    app.setStyleSheet(stylesheet("dark"))
+    host = QWidget()
+    host.resize(800, 600)
+    stack = ToastStack(host, theme="dark")
+    stack.push("Reprendre « Film Test »", "info", timeout_ms=0,
+               action=lambda: None, action_label="Reprendre")
+    app.processEvents()
+    # fenêtre cachée : aucun effet d'opacité / aucune animation de fondu
+    toast = stack.findChild(QWidget, "toast")
+    assert toast is not None
+    assert not isinstance(toast.graphicsEffect(), QGraphicsOpacityEffect)
+    assert not stack._anims
+    # au show() de la fenêtre, le contenu du toast doit être présent dans le rendu
+    host.show()
+    QTest.qWait(300)
+    img = host.grab().toImage()
+    bg = QColor(tokens("dark")["surface"])
+    top_left = toast.mapTo(host, QPoint(0, 0))
+    rect = QRect(top_left, toast.size())
+    diff = 0
+    for x in range(max(0, rect.x()), min(rect.right(), img.width() - 1)):
+        for y in range(max(0, rect.y()), min(rect.bottom(), img.height() - 1)):
+            c = img.pixelColor(x, y)
+            if abs(c.red() - bg.red()) + abs(c.green() - bg.green()) + abs(c.blue() - bg.blue()) > 60:
+                diff += 1
+    assert diff > 50, f"toast rendu comme une barre vide (pixels différents du fond: {diff})"
+    host.close()
+    host.deleteLater()
+    app.setStyleSheet("")
+
+
+def test_stack_grows_with_each_toast(app):
+    """Régression : la hauteur de la pile suit chaque push (layout invalidé avant
+    adjustSize) — sinon la stack garde la hauteur d'avant et les cartes sont
+    écrasées à hauteur ~0 (toasts invisibles, ex. capture 17-toasts)."""
+    host = QWidget()
+    host.resize(800, 600)
+    host.show()
+    stack = ToastStack(host)
+    for i in range(3):
+        stack.push(f"message {i}", "info", timeout_ms=0)
+        app.processEvents()
+    QTest.qWait(50)
+    app.processEvents()
+    n = stack._layout.count()
+    assert n == 3
+    for i in range(n):
+        toast = stack._layout.itemAt(i).widget().findChild(QWidget, "toast")
+        assert toast is not None and toast.height() > 20, \
+            f"toast écrasé: {toast.geometry().getRect() if toast else None}"
+    assert stack.height() >= 3 * 30, f"stack trop basse: {stack.geometry().getRect()}"
+    host.close()
+    host.deleteLater()
