@@ -59,16 +59,16 @@ proposer une démarche de modernisation complète. **Aucune implémentation avan
 | Focus/a11y | focus 2px accent ✓, contrastes testés ✓ | + vérif 2.4.11 (aucun élément focus caché par barre sticky), cibles ≥ 24 px |
 | Icônes | SVG custom | audit poids de trait uniforme 1,5–2 px, caps arrondis |
 
-## 3. Approches proposées
+## 3. Approches proposées — **choix utilisateur : C (Maximal, validé le 2026-12-12)**
 
-- **A — « Fluent 2026 » (recommandé)** : tokens v4 + Mica par défaut + fonds rgba des
-  panneaux + motion tokenisée + polish composants (cartes, toasts, settings, focus). Sans
-  titlebar custom frameless. Risque contenu, fort impact visuel.
+- **A — « Fluent 2026 »** : tokens v4 + Mica par défaut + fonds rgba des
+  panneaux + motion tokenisée + polish composants. Sans titlebar custom frameless.
 - **B — « Tokens + motion » conservateur** : tokens v4 + motion + hovers, sans matériaux
-  translucides (Mica reste off). Risque faible, impact moindre.
-- **C — « Maximal »** : A + fenêtre frameless custom (titlebar avec zone drag, boutons
-  min/max/close stylés, snap layouts). Très moderne mais risque élevé (drag, resize,
-  multi-écrans, tests lourds, régression possible sur la plateforme réelle).
+  translucides. Risque faible, impact moindre.
+- **C — « Maximal » ✅ VALIDÉ** : A + fenêtre frameless custom (titlebar avec zone drag
+  HTCAPTION, boutons min/max/close stylés, resize natif via WM_NCHITTEST, coins DWM,
+  snap layouts). Risque élevé mais géré : hit-test factorisé en fonction pure testée,
+  frameless uniquement sur win32, fallback barre native ailleurs.
 
 ## 4. Démarche proposée (phases, chacune avec porte de vérification)
 
@@ -104,5 +104,7 @@ Chaque phase : branche dédiée, tests design-tokens + suite UI chunkés verts, 
 
 ## 6. Non-buts (YAGNI)
 
-Pas de titlebar frameless custom (approche C) sans validation explicite séparée ; pas de thème
-clair « glass » agressif ; pas d'animations de page entières.
+Pas de thème clair « glass » agressif ; pas d'animations de page entières ; pas de blur
+QGraphicsBlurEffect sur enfants positionnés manuellement (bug 6fa0e2f). La titlebar custom
+frameless fait partie du périmètre (choix C) mais **uniquement sur win32** — barre native
+sur macOS/Linux et en test offscreen.
