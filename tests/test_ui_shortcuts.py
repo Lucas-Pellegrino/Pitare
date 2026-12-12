@@ -83,6 +83,7 @@ def window(app, tmp_path, monkeypatch):
     w = MainWindow(Settings(), FakeClient(), FakePlayer())
     w.settings.ask_subtitle_language = False  # pas de dialogue modal en test
     w.show()
+    QApplication.setActiveWindow(w)  # u14: offscreen, activateWindow() ne rend pas toujours la fenetre active
     w.activateWindow()
     QTest.qWait(50)
     yield w
@@ -97,6 +98,13 @@ def test_ctrl_f_focus_search(app, window, monkeypatch):
     from pitare.ui.command_palette import CommandPalette
     opened = []
     monkeypatch.setattr(CommandPalette, "exec", lambda self: opened.append(self) or 0)
+    # u14: fenetre active forcee + focus residuel d'un autre module efface (sinon le
+    # shortcut Ctrl+F n'est pas declenche quand un autre widget a garde la fenetre active)
+    QApplication.setActiveWindow(window)
+    fw = QApplication.focusWidget()
+    if fw is not None and not window.isAncestorOf(fw):
+        fw.clearFocus()
+    QTest.qWait(20)
     QTest.keyClick(window, Qt.Key.Key_F, Qt.ControlModifier)
     QTest.qWait(50)
     assert opened and opened[0].edit is not None
