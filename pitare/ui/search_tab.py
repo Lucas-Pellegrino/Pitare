@@ -129,7 +129,8 @@ class SearchTab(QWidget):
         self._sort_col = -1
         self._sort_desc = False
         self.resolver = TmdbResolver(client, default_config_dir() / "anime" / "tmdb_cache.json")
-        self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self._theme = "dark"  # propagated via set_theme (F12: card/placeholder contrast)
+        self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
         self.loader.loaded.connect(self._on_thumbnail)
         # cle vignette -> item de grille, par section (O(1))
@@ -982,7 +983,7 @@ class SearchTab(QWidget):
                 key = f"{r.title}#{n}"
                 n += 1
             self._home_thumb_items[key] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, self._media_chip(r), year=self._year_of(r) or None, **card_flags(r)))
+            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, self._media_chip(r), year=self._year_of(r) or None, theme=self._theme, **card_flags(r)))
             self.trend_grid.addItem(item)
             url = (
                 r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")
@@ -1193,7 +1194,7 @@ class SearchTab(QWidget):
                 key = f"{r.title}#{n}"
                 n += 1
             thumb_map[key] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, chip_fn(r), year=self._year_of(r) or None, **card_flags(r)))
+            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, chip_fn(r), year=self._year_of(r) or None, theme=self._theme, **card_flags(r)))
             self._card_hover[id(item)] = (item, None)  # (item, bd_key) pour le hover preview
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             if url:
@@ -1369,7 +1370,14 @@ class SearchTab(QWidget):
         chip = self._media_chip(r) if isinstance(r, TorrentResult) else ""
         item.setIcon(compose_card(bd, r.title if isinstance(r, TorrentResult) else "", chip,
                                      year=(self._year_of(r) or None) if isinstance(r, TorrentResult) else None,
+                                     theme=self._theme,
                                      **card_flags(r) if isinstance(r, TorrentResult) else {}))
+
+    def set_theme(self, theme: str) -> None:
+        """Propagates the theme to thumbnails/cards and the resume hero (F12)."""
+        self._theme = theme
+        self.loader.set_theme(theme)
+        self.resume_hero.set_theme(theme)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
@@ -1388,7 +1396,7 @@ class SearchTab(QWidget):
                 continue
             result = item.data(Qt.ItemDataRole.UserRole)
             if isinstance(result, TorrentResult):
-                item.setIcon(compose_card(pix, result.title, chip_fn(result), year=self._year_of(result) or None, **card_flags(result)))
+                item.setIcon(compose_card(pix, result.title, chip_fn(result), year=self._year_of(result) or None, theme=self._theme, **card_flags(result)))
 
     def enqueue_row(self, row: int) -> None:
         """Emet enqueue_requested pour le torrent de la ligne `row` (testable sans menu)."""

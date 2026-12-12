@@ -121,7 +121,8 @@ class CatalogueWidget(QWidget):
         self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
         self.client = client
         self.kind = kind if kind in LISTS_BY_KIND else "movies"
-        self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self._theme = "dark"  # propagated via set_theme (F12)
+        self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
         self.all_results: list[TorrentResult] = []
@@ -720,7 +721,7 @@ class CatalogueWidget(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality, year=_year_of(r) or None, **card_flags(r)))
+            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, r.quality, year=_year_of(r) or None, theme=self._theme, **card_flags(r)))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -761,6 +762,11 @@ class CatalogueWidget(QWidget):
         if isinstance(result, TorrentResult):
             self.open_media.emit(result)  # la page detail appartient a MainWindow
 
+    def set_theme(self, theme: str) -> None:
+        """Propagates the theme to thumbnails/cards (F12: contrast in light theme)."""
+        self._theme = theme
+        self.loader.set_theme(theme)
+
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
@@ -769,4 +775,4 @@ class CatalogueWidget(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
-            item.setIcon(compose_card(pix, result.title, result.quality, year=_year_of(result) or None, **card_flags(result)))
+            item.setIcon(compose_card(pix, result.title, result.quality, year=_year_of(result) or None, theme=self._theme, **card_flags(result)))

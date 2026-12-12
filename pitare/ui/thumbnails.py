@@ -29,14 +29,19 @@ def allowed_thumb_url(url: str) -> bool:
     return host in _THUMB_HOSTS or any(host == s[1:] or host.endswith(s) for s in _THUMB_HOST_SUFFIXES)
 
 
-def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
+def placeholder_pixmap(title: str, size: QSize = CARD_SIZE, theme: str = "dark") -> QPixmap:
     digest = hashlib.sha256(title.encode("utf-8")).digest()
     c1 = QColor(digest[0], digest[1], digest[2])
     c2 = QColor(digest[3], digest[4], digest[5])
-    # assourdir vers un gris bleuté (55%) : identité par titre mais sobre, identique dark/light
-    gray = QColor(96, 106, 122)
+    # assourdir vers un gris bleuté : identité par titre mais sobre.
+    # dark : gris bleuté moyen (55%) ; light : ardoise foncée (70%) pour garder
+    # initiales blanches et titre de carte >= 4.5:1 sur le placeholder (WCAG AA, F12)
+    if theme == "light":
+        gray, mix_f = QColor(52, 58, 70), 0.70
+    else:
+        gray, mix_f = QColor(96, 106, 122), 0.55
 
-    def _mix(c: QColor, f: float = 0.55) -> QColor:
+    def _mix(c: QColor, f: float = mix_f) -> QColor:
         return QColor(
             round(c.red() * (1 - f) + gray.red() * f),
             round(c.green() * (1 - f) + gray.green() * f),
@@ -62,10 +67,10 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
     return pix
 
 
-def placeholder_for(title: str, size: QSize = CARD_SIZE) -> QPixmap:
+def placeholder_for(title: str, size: QSize = CARD_SIZE, theme: str = "dark") -> QPixmap:
     """Placeholder unifié (dégradé 2 couleurs + initiales) pour TOUTES les surfaces :
     cartes, poster de la fiche détail, hero. Alias sémantique de placeholder_pixmap."""
-    return placeholder_pixmap(title, size)
+    return placeholder_pixmap(title, size, theme=theme)
 
 
 class _FetchSignals(QObject):
@@ -104,8 +109,9 @@ class _FetchTask(QRunnable):
 class ThumbnailLoader(QObject):
     loaded = Signal(str, object)
 
-    def __init__(self, cache_dir: Path) -> None:
+    def __init__(self, cache_dir: Path, theme: str = "dark") -> None:
         super().__init__()
+        self._theme = theme  # thème des placeholders émis (F12 : contraste en light)
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._pending: set[str] = set()
@@ -120,6 +126,10 @@ class ThumbnailLoader(QObject):
         """Annule les fetchs en attente et attend la fin des fetchs en cours."""
         self._pool.clear()
         self._pool.waitForDone(3000)
+
+    def set_theme(self, theme: str) -> None:
+        """Thème utilisé pour les placeholders émis quand aucune vignette n'est disponible."""
+        self._theme = theme
 
     def _on_done(self, key: str, data: bytes) -> None:
         # thread GUI : c'est ici qu'on construit le QPixmap
@@ -145,7 +155,7 @@ class ThumbnailLoader(QObject):
                 self.loaded.emit(key, pix)
                 return
         if not url or not allowed_thumb_url(url):
-            self.loaded.emit(key, placeholder_pixmap(title))
+            self.loaded.emit(key, placeholder_pixmap(title, theme=self._theme))
             return
         self._pending.add(key)
         self._pool.start(_FetchTask(key, url, cache_file, self._signals))
@@ -207,12 +217,15 @@ def _draw_chip(p: QPainter, text: str, right: int, top: int) -> None:
 
 
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0,
-                 watched: bool = False, in_library: bool = False, year: str | None = None) -> QPixmap:
+                 watched: bool = False, in_library: bool = False, year: str | None = None,
+                 theme: str = "dark") -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
     chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte.
     `watched` dessine un badge coche en haut à gauche ; `in_library` un bookmark en bas à droite ;
     `progress` (0..1) une barre en bas ; `year` un badge année en haut à droite (même style que le
-    chip qualité, qui passe alors juste en dessous)."""
+    chip qualité, qui passe alors juste en dessous). `theme` ne joue que sur le
+    repli placeholder et l'overlay du bas : en light, overlay renforcé pour garder
+    le titre blanc >= 4.5:1 même sur un poster clair (WCAG AA, F12)."""
     card = QPixmap(CARD_SIZE)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)
@@ -225,12 +238,19 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
     path.addRoundedRect(path_rect, radius, radius)
     p.setClipPath(path)
     if poster.isNull():
-        poster = placeholder_pixmap(title, CARD_SIZE)
+        poster = placeholder_pixmap(title, CARD_SIZE, theme=theme)
     p.drawPixmap(card.rect(), poster.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
-    # overlay : transparent jusqu'à 55% de hauteur, fondu jusqu'à 190/255 en bas
-    overlay = QLinearGradient(0, CARD_SIZE.height() * 0.55, 0, CARD_SIZE.height())
-    overlay.setColorAt(0.0, QColor(0, 0, 0, 0))
-    overlay.setColorAt(1.0, QColor(0, 0, 0, 190))
+    # overlay du bas : dark = fondu doux depuis 55% de hauteur (190/255 en bas) ;
+    # light = renforcé dès 45% (240/255 en bas, teinte fixe 10,12,16) pour que le
+    # titre blanc reste >= 4.5:1 même sur un poster/placeholder clair (WCAG AA, F12)
+    if theme == "light":
+        overlay = QLinearGradient(0, CARD_SIZE.height() * 0.45, 0, CARD_SIZE.height())
+        overlay.setColorAt(0.0, QColor(10, 12, 16, 60))
+        overlay.setColorAt(1.0, QColor(10, 12, 16, 240))
+    else:
+        overlay = QLinearGradient(0, CARD_SIZE.height() * 0.55, 0, CARD_SIZE.height())
+        overlay.setColorAt(0.0, QColor(0, 0, 0, 0))
+        overlay.setColorAt(1.0, QColor(0, 0, 0, 190))
     p.fillRect(card.rect(), overlay)
     chip_top = 10
     if year:

@@ -172,7 +172,7 @@ class MiniPlayer(QWidget):
 
     def _placeholder_thumb(self, title: str) -> None:
         """Vignette par defaut : placeholder degrade + initiales, 56x32 rounded 6."""
-        pix = placeholder_for(title or " ", QSize(112, 64))
+        pix = placeholder_for(title or " ", QSize(112, 64), theme=self._theme)
         self.thumb.setPixmap(rounded_pixmap(pix, 56, 32, 6))
 
     def set_thumb(self, pix: QPixmap | None) -> None:

@@ -341,7 +341,7 @@ class MediaDetailPage(QWidget):
         self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
         # hero en fallback (placeholder dégradé + initiales, comme les cartes) tant que le backdrop n'est pas arrivé
         self.hero.set_backdrop(None)
-        self.hero.set_poster(placeholder_for(result.title, self.poster_label.size()))
+        self.hero.set_poster(placeholder_for(result.title, self.poster_label.size(), theme=self._theme))
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
@@ -493,6 +493,8 @@ class MediaDetailPage(QWidget):
         from .tokens import tokens as _tokens
 
         self._theme = theme
+        self.loader.set_theme(theme)
+        self.hero.set_theme(theme)
         color = _tokens(theme)["text"]
         self.back_btn.setIcon(ui_icons.icon("arrow-left", 16, color))
         self.fav_btn.setIcon(ui_icons.icon("heart", 16, color))
@@ -677,7 +679,7 @@ class MediaDetailPage(QWidget):
             if item is not None:
                 r = item.data(Qt.ItemDataRole.UserRole)
                 if isinstance(r, TorrentResult):
-                    item.setIcon(compose_card(pix, r.title, r.quality))
+                    item.setIcon(compose_card(pix, r.title, r.quality, theme=self._theme))
 
     # --- rendu ---------------------------------------------------------------
 
@@ -928,7 +930,7 @@ class MediaDetailPage(QWidget):
             extra = dict(result.extra) if isinstance(result.extra, dict) else {}
             extra.setdefault("media_type", result.media_type)
             self._populate_header(extra)
-            self.poster_label.setPixmap(placeholder_for(result.title, self.poster_label.size()))
+            self.poster_label.setPixmap(placeholder_for(result.title, self.poster_label.size(), theme=self._theme))
         elif name == "seasons":
             # le header garde les infos du média, enrichies avec la fiche daemon (genres, casting...)
             from .rows import RowWidget
@@ -957,7 +959,7 @@ class MediaDetailPage(QWidget):
                     title=tr("detail.default_season").format(n=season.get("season_number")),
                     subtitle=str(season.get("name") or ""),
                     meta=meta,
-                    icon=placeholder_pixmap(f"S{season.get('season_number')}", QSize(44, 44)),
+                    icon=placeholder_pixmap(f"S{season.get('season_number')}", QSize(44, 44), theme=self._theme),
                 ))
         elif name == "episodes":
             from .rows import RowWidget
@@ -982,7 +984,7 @@ class MediaDetailPage(QWidget):
                     title=tr("detail.episode_label").format(n=ep_number, name=ep.get("name") or ""),
                     subtitle=str(ep.get("overview") or ""),
                     meta=meta,
-                    icon=placeholder_pixmap(f"E{ep_number:02d}", QSize(44, 44)),
+                    icon=placeholder_pixmap(f"E{ep_number:02d}", QSize(44, 44), theme=self._theme),
                 ))
         elif name == "streams":
             self.streams = list(payload or [])
@@ -1015,7 +1017,7 @@ class MediaDetailPage(QWidget):
             profile = person.get("profile")
             if pid and profile:
                 self.loader.request(f"person:{pid}", profile, name_txt)
-            self.hero.set_poster(placeholder_for(name_txt or "?", self.poster_label.size()))
+            self.hero.set_poster(placeholder_for(name_txt or "?", self.poster_label.size(), theme=self._theme))
             # filmographie : films + séries en cartes cliquables
             self.person_grid.clear()
             self._person_thumb_items.clear()
@@ -1027,7 +1029,7 @@ class MediaDetailPage(QWidget):
                 item.setSizeHint(CARD_SIZE + QSize(4, 4))
                 item.setData(Qt.ItemDataRole.UserRole, r)
                 item.setToolTip(r.title)
-                item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality))
+                item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, r.quality, theme=self._theme))
                 self.person_grid.addItem(item)
                 self._person_thumb_items[r.title] = item
                 url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")

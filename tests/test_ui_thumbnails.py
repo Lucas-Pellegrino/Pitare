@@ -240,3 +240,60 @@ def test_year_of_reads_extra():
     assert year_of(TorrentResult(title="C", uri="", extra={"release_date": "1999-03-31"})) == "1999"
     assert year_of(TorrentResult(title="D", uri="", extra={})) == ""
     assert year_of(TorrentResult(title="E", uri="", extra=None)) == ""
+
+
+def _band_contrast_blanc(img, y0, y1):
+    """Contraste du texte blanc vs fond de la bande [y0, y1) d'une image de carte.
+
+    Retourne (contraste sur fond moyen, pire contraste de ligne) ; les pixels
+    de texte (blanc) sont exclus du fond. WCAG : helpers de test_design_tokens.
+    """
+    from test_design_tokens import contrast as _contrast
+
+    rows = []
+    for y in range(y0, y1):
+        bg = []
+        for x in range(10, img.width() - 10):
+            c = img.pixelColor(x, y)
+            if c.alpha() > 200 and not (c.red() > 230 and c.green() > 230 and c.blue() > 230):
+                bg.append((c.red(), c.green(), c.blue()))
+        if bg:
+            avg = tuple(sum(q[i] for q in bg) // len(bg) for i in range(3))
+            rows.append(_contrast("#ffffff", "#%02X%02X%02X" % avg))
+    assert rows, "bande sans fond"
+    return sum(rows) / len(rows), min(rows)
+
+
+def test_card_title_contrast_on_placeholder_light_theme(app):
+    """F12 : en theme clair, le titre blanc peint en bas de carte garde >= 4.5:1
+    sur toute la zone du bas de la carte (overlay compris) et les initiales
+    blanches du placeholder >= 4.5:1 ; en dark la bande du titre reste >= 4.5:1
+    (garde-fou, deja OK aujourd'hui)."""
+    from pitare.ui.thumbnails import CARD_SIZE, compose_card, placeholder_pixmap
+
+    H = CARD_SIZE.height()
+    titles = (
+        "Sintel",
+        "Sintel (2010) - Blender Open Movie",
+        "Tears of Steel (2012) - Blender Open Movie",
+    )
+    for title in titles:
+        # dark : garde-fou — bande du titre (70..45 px du bas) >= 4.5:1
+        dark = compose_card(placeholder_pixmap(title, theme="dark"), title, "", theme="dark")
+        img = dark.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        avg_c, _ = _band_contrast_blanc(img, H - 70, H - 45)
+        assert avg_c >= 4.5, f"dark/{title}: fond moyen {avg_c:.2f}:1 < 4.5:1"
+
+        # light : bas de la carte complet (l'overlay commence a 55% de hauteur)
+        light = compose_card(placeholder_pixmap(title, theme="light"), title, "", theme="light")
+        img = light.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        avg_c, worst_c = _band_contrast_blanc(img, int(H * 0.55), H - 6)
+        assert avg_c >= 4.5, f"light/{title}: fond moyen {avg_c:.2f}:1 < 4.5:1"
+        assert worst_c >= 4.5, f"light/{title}: pire ligne {worst_c:.2f}:1 < 4.5:1"
+
+        # initiales blanches au centre du placeholder en light
+        pix = placeholder_pixmap(title, theme="light")
+        pimg = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        h = pimg.height()
+        avg_c, _ = _band_contrast_blanc(pimg, h // 2 - 30, h // 2 + 30)
+        assert avg_c >= 4.5, f"light/{title}: initiales {avg_c:.2f}:1 < 4.5:1"

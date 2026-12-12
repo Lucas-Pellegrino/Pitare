@@ -20,12 +20,13 @@ POSTER_W, POSTER_H = 120, 180
 
 
 class HeroBanner(QWidget):
-    def __init__(self, parent=None, height: int = HERO_HEIGHT) -> None:
+    def __init__(self, parent=None, height: int = HERO_HEIGHT, theme: str = "dark") -> None:
         super().__init__(parent)
         self._backdrop: QPixmap | None = None
         self._fallback: QPixmap | None = None  # placeholder dégradé quand pas de backdrop
         self._fallback_key = None  # (titre, w, h) du dernier placeholder de fond
         self._poster_is_placeholder = False
+        self._theme = theme  # theme des placeholders de repli (F12)
         self.setFixedHeight(height)
         self.setObjectName("heroBanner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -120,6 +121,12 @@ class HeroBanner(QWidget):
         self.progress_label.setText(f"{v}%")
         self.progress_row.setVisible(True)
 
+    def set_theme(self, theme: str) -> None:
+        """Theme des placeholders de repli (F12: contraste des initiales en light)."""
+        self._theme = theme
+        self._fallback_key = None  # force le recalcul du placeholder de fond
+        self._apply_placeholder()
+
     def set_poster(self, pix: QPixmap | None) -> None:
         if pix is not None and not pix.isNull():
             self.poster.setPixmap(pix)
@@ -139,11 +146,11 @@ class HeroBanner(QWidget):
                 w, h = 1200, h or HERO_HEIGHT
             key = (title, w, h)
             if self._fallback_key != key:
-                self._fallback = placeholder_pixmap(title, QSize(w, h))
+                self._fallback = placeholder_pixmap(title, QSize(w, h), theme=self._theme)
                 self._fallback_key = key
         current = self.poster.pixmap()
         if current is None or current.isNull() or self._poster_is_placeholder:
-            self.poster.setPixmap(placeholder_pixmap(title, self.poster.size()))
+            self.poster.setPixmap(placeholder_pixmap(title, self.poster.size(), theme=self._theme))
             self._poster_is_placeholder = True
 
     def paintEvent(self, event) -> None:

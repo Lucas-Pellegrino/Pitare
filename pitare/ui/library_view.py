@@ -73,7 +73,8 @@ class LibraryView(QWidget):
         super().__init__()
         self.library = library
         self.client = client  # ElementumClient, pour les saisons TMDB (épisode suivant / vu)
-        self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self._theme = "dark"  # propagated via set_theme (F12)
+        self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, list[QListWidgetItem]] = {}  # work_key -> items (multi-sections)
         self._last_open: dict[str, float] = {}  # debounce des clics (double-clic = 2 signaux)
@@ -275,7 +276,7 @@ class LibraryView(QWidget):
             badge = f"{progress * 100:.0f}%"
         w["_badge"] = badge
         w["_progress"] = progress
-        item.setIcon(compose_card(placeholder_pixmap(title), title, badge, progress=progress))
+        item.setIcon(compose_card(placeholder_pixmap(title, theme=self._theme), title, badge, progress=progress, theme=self._theme))
         url = w.get("poster") or w.get("image")
         if url:
             self.loader.request(key, url, title)
@@ -488,10 +489,15 @@ class LibraryView(QWidget):
         if worker in self._seasons_workers:
             self._seasons_workers.remove(worker)
 
+    def set_theme(self, theme: str) -> None:
+        """Propagates the theme to thumbnails/cards (F12: contrast in light theme)."""
+        self._theme = theme
+        self.loader.set_theme(theme)
+
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
         for item in self._thumb_items.get(key, []):
             w = item.data(Qt.ItemDataRole.UserRole)
             title = w.get("last_title") or w.get("title") or "?"
-            item.setIcon(compose_card(pix, title, w.get("_badge") or "", progress=float(w.get("_progress") or -1.0)))
+            item.setIcon(compose_card(pix, title, w.get("_badge") or "", progress=float(w.get("_progress") or -1.0), theme=self._theme))

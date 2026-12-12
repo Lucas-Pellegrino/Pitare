@@ -117,7 +117,8 @@ class AnimeTab(QWidget):
         self.client = client
         cache_dir = Path(cache_dir) if cache_dir else default_config_dir() / "anime"
         self.resolver = TmdbResolver(client, cache_dir / "tmdb_cache.json")
-        self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
+        self._theme = "dark"  # propagated via set_theme (F12)
+        self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
         self.entries: list = []
@@ -552,7 +553,7 @@ class AnimeTab(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, "", year=year_of(r) or None))
+            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, "", year=year_of(r) or None, theme=self._theme))
             if e.cover:
                 self.loader.request(r.title, e.cover, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -592,6 +593,11 @@ class AnimeTab(QWidget):
         if result is not None:
             self.open_media.emit(result)
 
+    def set_theme(self, theme: str) -> None:
+        """Propagates the theme to thumbnails/cards (F12: contrast in light theme)."""
+        self._theme = theme
+        self.loader.set_theme(theme)
+
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
@@ -599,4 +605,4 @@ class AnimeTab(QWidget):
         if item is None:
             return
         result = item.data(Qt.ItemDataRole.UserRole)
-        item.setIcon(compose_card(pix, result.title, result.quality, year=year_of(result) or None))
+        item.setIcon(compose_card(pix, result.title, result.quality, year=year_of(result) or None, theme=self._theme))

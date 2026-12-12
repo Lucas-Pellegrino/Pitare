@@ -164,6 +164,19 @@ def pump(app, n=20):
         app.processEvents()
 
 
+def _retheme_cards(tab):
+    """Re-emet les vignettes pour recomposer les cartes avec le thème courant (F12)."""
+    from PySide6.QtCore import Qt
+
+    maps = [m for m in (getattr(tab, "_home_thumb_items", None), getattr(tab, "_thumb_items", None),
+                         getattr(tab, "_local_thumb_items", None), getattr(tab, "_anime_thumb_items", None)) if m]
+    for m in maps:
+        for key, item in list(m.items()):
+            data = item.data(Qt.ItemDataRole.UserRole)
+            title = getattr(data, "title", None) or (data.get("last_title") or data.get("title") if isinstance(data, dict) else None) or key
+            tab.loader.request(key, None, title)
+
+
 def wait_worker(worker, timeout=5000, extra=None):
     for w in [worker, extra]:
         if w is not None and w.isRunning():
@@ -274,9 +287,13 @@ def main() -> int:
     pump(app)
 
     app.setStyleSheet(stylesheet("light"))
+    window._propagate_theme("light")
+    _retheme_cards(window.search_tab)
     pump(app, 10)
     window.grab().save(str(OUT / "06-theme-light.png"))
     app.setStyleSheet(stylesheet("dark"))
+    window._propagate_theme("dark")
+    _retheme_cards(window.search_tab)
 
     window.sidebar.set_current(1)
     wait_worker(window.films._worker, extra=window.films._genre_worker)

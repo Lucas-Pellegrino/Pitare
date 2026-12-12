@@ -305,6 +305,9 @@ class MainWindow(QMainWindow):
         # chrome Windows 11 natif : coins arrondis (+ Mica si activé) — R11 lot 3
         QTimer.singleShot(0, self._apply_win11_chrome)
 
+        # initial theme for pixmap-painting widgets (cards/placeholders, F12)
+        self._propagate_theme(settings.theme)
+
     def _apply_win11_chrome(self) -> None:
         """Coins arrondis natifs Win11 via DWM (no-op hors Win11). Mica si setting activé."""
         try:
@@ -1031,6 +1034,19 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("play.stopped"))
         self.current = None
 
+    def _propagate_theme(self, theme: str) -> None:
+        """Propagates the theme to every widget that paints pixmaps (cards, placeholders, hero)."""
+        self.sidebar.set_theme(theme)
+        self.detail_page.set_theme(theme)
+        self.mini.set_theme(theme)
+        self.toasts.set_theme(theme)
+        self.search_tab.set_theme(theme)
+        self.films.set_theme(theme)
+        self.series.set_theme(theme)
+        self.anime_tab.set_theme(theme)
+        self.library_view.set_theme(theme)
+        self._mini_thumbs.set_theme(theme)
+
     def _apply_settings(self) -> None:
         """Applique les réglages modifiés dans l'onglet Paramètres à la volée."""
 
@@ -1042,11 +1058,8 @@ class MainWindow(QMainWindow):
         QApplication.instance().setStyleSheet(
             stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
         )
-        self.sidebar.set_theme(self.settings.theme)
-        self.detail_page.set_theme(self.settings.theme)
+        self._propagate_theme(self.settings.theme)
         self.sidebar.retranslate(tr)
-        self.mini.set_theme(self.settings.theme)
-        self.toasts.set_theme(self.settings.theme)
         try:
             save_settings(self.settings, default_config_dir() / "settings.json")
         except OSError:
