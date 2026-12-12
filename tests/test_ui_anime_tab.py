@@ -38,10 +38,15 @@ def browse_calls(monkeypatch):
     calls = []
 
     def fake_browse(page=1, per_page=24, sort="POPULARITY_DESC", search="", filters=None, **k):
-        calls.append({"sort": sort, "search": search, "filters": dict(filters or {})})
+        calls.append({"page": page, "per_page": per_page, "sort": sort, "search": search, "filters": dict(filters or {})})
         return _entries(5)
 
+    def fake_browse_page(search="", page=1, per_page=24, sort="POPULARITY_DESC", filters=None, **k):
+        calls.append({"page": page, "per_page": per_page, "sort": sort, "search": search, "filters": dict(filters or {})})
+        return _entries(5), page < 3, 15
+
     monkeypatch.setattr(at, "browse_anime", fake_browse)
+    monkeypatch.setattr(at, "browse_anime_page", fake_browse_page)
     monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
     return calls
 
@@ -95,7 +100,7 @@ def test_ui_anime_tab_filters_mapped_to_graphql_args(app, browse_calls, tmp_path
     for widget in (w.format_filter, w.year_filter, w.rating_filter, w.tag_filter):
         widget.blockSignals(True)
     w.format_filter.setCurrentIndex(w.format_filter.findData("MOVIE"))
-    w.year_filter.setText("2024")
+    w.year_filter.setCurrentIndex(w.year_filter.findText("2024"))
     w.rating_filter.setCurrentIndex(w.rating_filter.findData(8.0))
     w.tag_filter.setText("isekai")
     for widget in (w.format_filter, w.year_filter, w.rating_filter, w.tag_filter):
@@ -134,7 +139,7 @@ def test_ui_anime_tab_genres_loaded(app, browse_calls, tmp_path):
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
     _wait_worker(w)
-    labels = [w.genre_filter.itemText(i) for i in range(w.genre_filter.count())]
+    labels = [w.genre_list.item(i).text() for i in range(w.genre_list.count())]
     assert "Action" in labels and "Drama" in labels
     w.stop()
     w.loader.stop()
@@ -212,23 +217,21 @@ def test_ui_anime_tab_stop_ends_running_worker(app, tmp_path):
     assert worker.cancelled is True  # annulation coopérative, jamais terminate()
 
 
-def test_ui_anime_tab_year_filter_debounced(app, browse_calls, tmp_path):
-    """M4 : textChanged sur le filtre annee ne declenche pas reload a chaque
-    touche — un QTimer de 400 ms debounce avant l'appel reel."""
+def test_ui_anime_tab_year_combo_selects_exact_year(app, browse_calls, tmp_path):
+    """A4 : le filtre annee est une combo ; choisir '2024' recharge avec seasonYear=2024."""
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
     _wait_worker(w)
     browse_calls.clear()
-    w.year_filter.setText("2024")
-    assert browse_calls == []  # debounce : aucun appel immediat
-    w._filter_timer.timeout.emit()  # simule l'expiration du timer
-    _wait_worker(w)
+    idx = w.year_filter.findText("2024")
+    assert idx >= 0
+    w.year_filter.setCurrentIndex(idx)
+    assert _wait_worker(w)
     assert browse_calls and browse_calls[-1]["filters"].get("seasonYear") == 2024
     w.stop()
     w.loader.stop()
     w.deleteLater()
-
 
 def test_ui_anime_tab_tag_filter_debounced(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
@@ -262,15 +265,25 @@ def test_ui_anime_tab_clears_grid_while_loading(app, browse_calls, tmp_path):
     w.deleteLater()
 
 
-def test_year_filter_placeholder_and_width(app, browse_calls, tmp_path):
-    """A10 : le champ Année de la barre de filtres est lisible (placeholder
-    '2024', largeur >= 90px — il était tronqué à 'ex…')."""
+def test_year_filter_is_combo_with_all_years_decades_before1990(app, browse_calls, tmp_path):
+    """A4/A10 : le filtre Annee est une combo lisible : Toutes, 6 dernieres annees,
+    decennies 2020s..1990s et 'Avant 1990'."""
+    import datetime
+
     import pitare.ui.anime_tab as at
+    from pitare.i18n import tr
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
     _wait_worker(w)
-    assert w.year_filter.placeholderText() == "2024"
-    assert w.year_filter.maximumWidth() >= 90
+    texts = [w.year_filter.itemText(i) for i in range(w.year_filter.count())]
+    assert texts[0] == tr("anime.filter.year.all")
+    assert w.year_filter.itemData(0) is None
+    y = datetime.date.today().year
+    for yy in range(y, y - 6, -1):
+        assert str(yy) in texts
+    for d in ("2020s", "2010s", "2000s", "1990s"):
+        assert d in texts
+    assert tr("anime.filter.year.before1990") in texts
     w.stop()
     w.loader.stop()
     w.deleteLater()
@@ -293,7 +306,13 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
         gate.wait(5)  # bloque tant que le test ne l'a pas libéré
         return _entries(5)
 
+    def fake_browse_page(search="", page=1, per_page=24, sort="POPULARITY_DESC", filters=None, **k):
+        calls.append({"page": page, "per_page": per_page, "sort": sort, "search": search, "filters": dict(filters or {})})
+        gate.wait(5)  # bloque tant que le test ne l'a pas libéré
+        return _entries(5), False, 5
+
     monkeypatch.setattr(at, "browse_anime", fake_browse)
+    monkeypatch.setattr(at, "browse_anime_page", fake_browse_page)
     monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)  # __init__ lance reload() -> worker 1 bloqué
@@ -311,3 +330,97 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_next_page_fetches_anilist_page_2_when_client_page_exhausted(app, browse_calls, tmp_path):
+    """A2 : page client pleine + hasNextPage AniList -> vrai fetch de la page 2 cote serveur."""
+    import pitare.ui.anime_tab as at
+
+    tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(tab)
+    browse_calls.clear()
+    tab.entries = _entries(24)  # PAGE_SIZE=24 : la page client 0 est pleine
+    tab.page = 0
+    tab._anilist_page = 1
+    tab._has_more = True
+    tab._next_page()
+    assert _wait_worker(tab)
+    assert any(c.get("page") == 2 for c in browse_calls), browse_calls
+    tab.stop()
+    tab.loader.stop()
+    tab.deleteLater()
+
+
+def test_year_combo_maps_decade_to_start_date_range(app, browse_calls, tmp_path):
+    """A4 : '2020s' -> startDate_greater/lesser (FuzzyDateInt), pas seasonYear."""
+    import pitare.ui.anime_tab as at
+
+    tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(tab)
+    browse_calls.clear()
+    idx = tab.year_filter.findText("2020s")
+    assert idx >= 0
+    tab.year_filter.setCurrentIndex(idx)
+    assert _wait_worker(tab)
+    f = browse_calls[-1]["filters"]
+    assert f["startDate_greater"] == 20200000 and f["startDate_lesser"] == 20300000
+    assert "seasonYear" not in f
+    tab.stop()
+    tab.loader.stop()
+    tab.deleteLater()
+
+
+def test_year_combo_exact_year_maps_to_seasonYear(app, browse_calls, tmp_path):
+    """A4 : une annee exacte -> seasonYear, sans startDate_*."""
+    import pitare.ui.anime_tab as at
+
+    tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(tab)
+    browse_calls.clear()
+    idx = tab.year_filter.findText("2024")
+    assert idx >= 0
+    tab.year_filter.setCurrentIndex(idx)
+    assert _wait_worker(tab)
+    f = browse_calls[-1]["filters"]
+    assert f["seasonYear"] == 2024
+    assert "startDate_greater" not in f and "startDate_lesser" not in f
+    tab.stop()
+    tab.loader.stop()
+    tab.deleteLater()
+
+
+def test_multi_genre_include_and_exclude(app, browse_calls, tmp_path):
+    """A3 : multi-genres -> genre_in (mode inclure) / genre_not_in (mode exclure)."""
+    import pitare.ui.anime_tab as at
+
+    tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(tab)
+    browse_calls.clear()
+    tab._set_checked_genres(["Action", "Aventure"], exclude=False)
+    assert _wait_worker(tab)
+    f = browse_calls[-1]["filters"]
+    assert f["genre_in"] == ["Action", "Aventure"]
+    assert "genre_not_in" not in f
+    tab._set_checked_genres(["Hentai"], exclude=True)
+    assert _wait_worker(tab)
+    f = browse_calls[-1]["filters"]
+    assert f["genre_not_in"] == ["Hentai"]
+    assert "genre_in" not in f
+    tab.stop()
+    tab.loader.stop()
+    tab.deleteLater()
+
+
+def test_sort_combo_syncs_with_list_preset(app, browse_calls, tmp_path):
+    """A5 : choisir la liste 'Mieux notes' synchronise la combo tri sur SCORE_DESC."""
+    import pitare.ui.anime_tab as at
+
+    tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(tab)
+    idx = [key for key, _ in at.LISTS].index("anime.list.top")
+    tab.list_filter.setCurrentIndex(idx)
+    assert _wait_worker(tab)
+    assert tab.sort_filter.currentData() == "SCORE_DESC"
+    tab.stop()
+    tab.loader.stop()
+    tab.deleteLater()

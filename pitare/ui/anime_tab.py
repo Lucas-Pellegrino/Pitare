@@ -31,6 +31,7 @@ from ..anime import (
     TmdbResolver,
     anime_to_result,
     browse_anime,
+    browse_anime_page,
     genre_collection,
 )
 from ..config import default_config_dir
@@ -86,7 +87,7 @@ def _current_season() -> tuple[int, str]:
 class _FetchWorker(QThread):
     """Chargement AniList dans un thread : l'UI ne doit pas geler."""
 
-    done = Signal(list)
+    done = Signal(object)
     failed = Signal(str)
 
     def __init__(self, fn) -> None:
@@ -120,6 +121,10 @@ class AnimeTab(QWidget):
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
         self.entries: list = []
         self.page = 0
+        self._anilist_page = 1   # derniere page AniList chargee (per_page = PAGE_SIZE)
+        self._pending_page = 1  # page demandee par le fetch en cours (append)
+        self._has_more = False   # PageInfo.hasNextPage
+        self._total = 0          # PageInfo.total
         self._worker: _FetchWorker | None = None
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
@@ -132,7 +137,7 @@ class AnimeTab(QWidget):
         bar.setSpacing(8)
         self.list_filter = QComboBox()
         self.list_filter.addItems([tr(key) for key, _ in LISTS])
-        self.list_filter.currentIndexChanged.connect(self.reload)
+        self.list_filter.currentIndexChanged.connect(self._on_list_changed)
         bar.addWidget(self.list_filter)
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(tr("anime.search.placeholder"))
@@ -166,22 +171,23 @@ class AnimeTab(QWidget):
 
         self.format_filter = _combo(FORMATS, "anime.filter.format")
         self.status_filter = _combo(STATUSES, "anime.filter.status")
-        fbar.addWidget(QLabel(tr("anime.filter.genre")))
-        self.genre_filter = QComboBox()
-        self.genre_filter.addItem(tr("anime.filter.all"), None)
-        self.genre_filter.currentIndexChanged.connect(self.reload)
-        fbar.addWidget(self.genre_filter)
         fbar.addWidget(QLabel(tr("anime.filter.year")))
-        self.year_filter = QLineEdit()
-        self.year_filter.setPlaceholderText(tr("anime.filter.year.placeholder"))
-        self.year_filter.setMaximumWidth(90)
-        # debounce 400 ms : textChanged -> reload ferait 1 requete AniList par touche (rate-limit)
+        self.year_filter = QComboBox()
+        self.year_filter.addItem(tr("anime.filter.year.all"), None)
+        current_year = datetime.date.today().year
+        for y in range(current_year, current_year - 6, -1):  # 6 dernieres annees
+            self.year_filter.addItem(str(y), ("year", y))
+        for label, a, b in (("2020s", 2020, 2030), ("2010s", 2010, 2020),
+                            ("2000s", 2000, 2010), ("1990s", 1990, 2000)):
+            self.year_filter.addItem(label, ("range", a, b))
+        self.year_filter.addItem(tr("anime.filter.year.before1990"), ("range", 0, 1990))
+        self.year_filter.currentIndexChanged.connect(self.reload)
+        fbar.addWidget(self.year_filter)
+        # debounce 400 ms sur le champ tag : 1 requete AniList par frappe sinon (rate-limit)
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(400)
         self._filter_timer.timeout.connect(self.reload)
-        self.year_filter.textChanged.connect(lambda _=None: self._filter_timer.start())
-        fbar.addWidget(self.year_filter)
         fbar.addWidget(QLabel(tr("anime.filter.rating")))
         self.rating_filter = QComboBox()
         self.rating_filter.addItem(tr("anime.filter.all"), None)
@@ -208,6 +214,16 @@ class AnimeTab(QWidget):
         abar = FlowLayout(self.advanced_panel)
         abar.setContentsMargins(0, 0, 0, 0)
         abar.setSpacing(8)
+        abar.addWidget(QLabel(tr("anime.filter.genre")))
+        self.genre_mode = QComboBox()
+        self.genre_mode.addItem(tr("anime.filter.genre.mode.include"), "in")
+        self.genre_mode.addItem(tr("anime.filter.genre.mode.exclude"), "not")
+        self.genre_mode.currentIndexChanged.connect(self.reload)
+        abar.addWidget(self.genre_mode)
+        self.genre_list = QListWidget()
+        self.genre_list.setMaximumHeight(160)
+        self.genre_list.itemChanged.connect(self.reload)
+        abar.addWidget(self.genre_list)
         abar.addWidget(QLabel(tr("anime.filter.source")))
         self.source_filter = QComboBox()
         for v in SOURCES:
@@ -295,13 +311,35 @@ class AnimeTab(QWidget):
 
     def _on_genres(self, genres: list) -> None:
         self._genre_worker = None
-        current = self.genre_filter.currentData()
-        self.genre_filter.blockSignals(True)
+        self.genre_list.blockSignals(True)
+        self.genre_list.clear()
         for g in genres:
-            self.genre_filter.addItem(g, g)
-        idx = self.genre_filter.findData(current)
-        self.genre_filter.setCurrentIndex(idx if idx >= 0 else 0)
-        self.genre_filter.blockSignals(False)
+            item = QListWidgetItem(g)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.genre_list.addItem(item)
+        self.genre_list.blockSignals(False)
+
+    def _set_checked_genres(self, names: list, exclude: bool = False) -> None:
+        """Coche les genres voulus (crees si absents) + pose le mode in/excl, puis recharge."""
+        names = list(names)
+        self.genre_list.blockSignals(True)
+        for i in range(self.genre_list.count()):
+            item = self.genre_list.item(i)
+            item.setCheckState(Qt.CheckState.Checked if item.text() in names else Qt.CheckState.Unchecked)
+        existing = {self.genre_list.item(i).text() for i in range(self.genre_list.count())}
+        for n in names:
+            if n not in existing:
+                item = QListWidgetItem(n)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Checked)
+                self.genre_list.addItem(item)
+        self.genre_list.blockSignals(False)
+        idx = self.genre_mode.findData("not" if exclude else "in")
+        self.genre_mode.blockSignals(True)
+        self.genre_mode.setCurrentIndex(idx if idx >= 0 else 0)
+        self.genre_mode.blockSignals(False)
+        self.reload()
 
     def stop(self) -> None:
         """Annule coopérativement les workers en cours (jamais terminate() :
@@ -321,7 +359,6 @@ class AnimeTab(QWidget):
         filters = {
             "format": self.format_filter.currentData(),
             "status": self.status_filter.currentData(),
-            "genre": self.genre_filter.currentData(),
             "source": self.source_filter.currentData(),
             "countryOfOrigin": self.country_filter.currentData(),
             "tag": self.tag_filter.text().strip() or None,
@@ -329,9 +366,18 @@ class AnimeTab(QWidget):
             "episodes_greater": self.episodes_filter.value() or None,
             "isAdult": True if self.adult_check.isChecked() else False,
         }
-        year = self.year_filter.text().strip()
-        if year.isdigit():
-            filters["seasonYear"] = int(year)
+        ydata = self.year_filter.currentData()  # ("year", y) ou ("range", a, b) ; QVariant -> list
+        if isinstance(ydata, (list, tuple)) and len(ydata) == 2 and ydata[0] == "year":
+            filters["seasonYear"] = int(ydata[1])
+        elif isinstance(ydata, (list, tuple)) and len(ydata) == 3 and ydata[0] == "range":
+            a, b = int(ydata[1]), int(ydata[2])  # decennie / "avant 1990" -> plage startDate (FuzzyDateInt)
+            if a > 0:
+                filters["startDate_greater"] = a * 10000
+            filters["startDate_lesser"] = b * 10000
+        checked = [self.genre_list.item(i).text() for i in range(self.genre_list.count())
+                   if self.genre_list.item(i).checkState() == Qt.CheckState.Checked]
+        if checked:  # multi-genres : genre_in (AND) ou genre_not_in selon le mode
+            filters["genre_not_in" if self.genre_mode.currentData() == "not" else "genre_in"] = checked
         rating = self.rating_filter.currentData()
         if rating:
             filters["averageScore_greater"] = int(float(rating) * 10)  # AniList: score sur 0-100
@@ -340,10 +386,20 @@ class AnimeTab(QWidget):
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)
 
-    def reload(self) -> None:
-        if self._worker is not None:
-            self._release_worker()  # en cours -> annulé ; fini mais signal pas traité -> libéré ; on relance dans les deux cas
-        self.page = 0
+    def _on_list_changed(self, idx: int) -> None:
+        """A5 : le preset de tri de la liste choisie synchronise la combo tri."""
+        _, kwargs = LISTS[idx]
+        sort = kwargs.get("sort")
+        if sort:
+            i = self.sort_filter.findData(sort)
+            if i >= 0:
+                self.sort_filter.blockSignals(True)
+                self.sort_filter.setCurrentIndex(i)
+                self.sort_filter.blockSignals(False)
+        self.reload()
+
+    def _request_args(self) -> tuple:
+        """(sort, search, filters) courants : preset de liste + filtres UI."""
         _, kwargs = LISTS[self.list_filter.currentIndex()]
         kwargs = dict(kwargs)
         preset_filters = {}
@@ -357,10 +413,19 @@ class AnimeTab(QWidget):
         search = self.search_edit.text().strip()
         filters = self._collect_filters()
         filters.update(preset_filters)  # le preset (saison en cours) prime sur le filtre statut manuel
+        return sort, search, filters
+
+    def reload(self) -> None:
+        if self._worker is not None:
+            self._release_worker()  # en cours -> annulé ; fini mais signal pas traité -> libéré ; on relance dans les deux cas
+        self.page = 0
+        self._anilist_page = 1  # on repart de la page 1 AniList (per_page = PAGE_SIZE)
+        sort, search, filters = self._request_args()
         self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
         self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
-        self._start(lambda: browse_anime(page=1, per_page=100, sort=sort, search=search, filters=filters))
+        self._start(lambda: browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
+                                               sort=sort, filters=filters) + (True,))
 
     def _on_search(self) -> None:
         self.reload()  # la recherche texte passe aussi par browse_anime (search + filtres)
@@ -380,9 +445,21 @@ class AnimeTab(QWidget):
         worker, self._worker = self._worker, None
         cancel_worker(worker, self._graveyard)
 
-    def _on_loaded(self, entries: list) -> None:
+    def _on_loaded(self, result) -> None:
         self._release_worker()
-        self.entries = entries
+        if isinstance(result, tuple) and len(result) == 4:
+            entries, first, has_more, total = result
+        else:  # appel direct (tests) avec une liste seule -> remplace
+            entries, first = result, True
+            has_more, total = getattr(self, "_has_more", False), len(result)
+        if first:
+            self.entries = list(entries)
+            self.page = 0
+        else:  # page AniList suivante : on append a la grille
+            self.entries.extend(entries)
+            self._anilist_page = self._pending_page
+        self._has_more = bool(has_more)
+        self._total = total
         self._render_page()
 
     def _on_failed(self, message: str) -> None:
@@ -412,8 +489,11 @@ class AnimeTab(QWidget):
                 self.loader.request(r.title, e.cover, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
-        self.next_btn.setEnabled(self.page < pages - 1)
-        self.count_label.setText(tr("anime.count").format(n=len(items)))
+        self.next_btn.setEnabled(self.page < pages - 1 or self._has_more)  # hasNextPage AniList
+        count = tr("anime.count").format(n=len(items))
+        if self._total > len(items):
+            count = f"{count} / {self._total}"
+        self.count_label.setText(count)
 
     def _prev_page(self) -> None:
         if self.page > 0:
@@ -421,8 +501,19 @@ class AnimeTab(QWidget):
             self._render_page()
 
     def _next_page(self) -> None:
-        self.page += 1
-        self._render_page()
+        pages = max(1, (len(self.entries) + PAGE_SIZE - 1) // PAGE_SIZE)
+        if self.page < pages - 1:
+            self.page += 1
+            self._render_page()
+            return
+        # page client pleine : si AniList a une suite, la chercher (vraie pagination serveur)
+        if not self._has_more or (self._worker is not None and self._worker.isRunning()):
+            return
+        self._pending_page = self._anilist_page + 1
+        page = self._pending_page
+        sort, search, filters = self._request_args()
+        self._start(lambda: browse_anime_page(search=search, page=page, per_page=PAGE_SIZE,
+                                               sort=sort, filters=filters) + (False,))
 
     def _on_open(self) -> None:
         item = self.grid.currentItem()

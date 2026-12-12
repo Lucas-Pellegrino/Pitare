@@ -203,6 +203,7 @@ def main() -> int:
         for i in range(1, 13)
     ]
     anime_tab_mod.browse_anime = lambda *a, **k: list(_fake_anime)
+    anime_tab_mod.browse_anime_page = lambda *a, **k: (list(_fake_anime), False, len(_fake_anime))
     anime_tab_mod.genre_collection = lambda *a, **k: ["Action", "Adventure", "Comedy", "Drama", "Fantasy"]
     # recherche unifiée : AniList stubbé aussi dans l'onglet recherche
     import pitare.ui.search_tab as search_tab_mod
