@@ -30,6 +30,8 @@ ICONS: dict[str, tuple[bool, str]] = {
     "skip-fwd": (True, '<rect x="16.4" y="5" width="2.6" height="14" rx="1"/><path d="M5 5.8v12.4a.6.6 0 0 0 .9.5l9.2-6.2a.6.6 0 0 0 0-1L5.9 5.3A.6.6 0 0 0 5 5.8Z"/>'),
     "volume": (False, '<path d="M11 5 6.5 9H3.5v6h3L11 19Z"/><path d="M14.5 9.5a4 4 0 0 1 0 5"/><path d="M17 7a8 8 0 0 1 0 10"/>'),
     "maximize": (False, '<path d="M8 3.5H5.5a2 2 0 0 0-2 2V8M16 3.5h2.5a2 2 0 0 1 2 2V8M8 20.5H5.5a2 2 0 0 1-2-2V16M16 20.5h2.5a2 2 0 0 0 2-2V16"/>'),
+    "minimize": (False, '<path d="M5 12h14"/>'),
+    "restore": (False, '<rect x="8.5" y="8.5" width="12" height="12" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2.5"/>'),
     "list": (False, '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/>'),
     "settings": (False, '<path d="M4 7.5h9M17.5 7.5H20M4 16.5h3.5M12 16.5h8"/><circle cx="15" cy="7.5" r="2.2"/><circle cx="9.5" cy="16.5" r="2.2"/>'),
     "x": (False, '<path d="m6 6 12 12M18 6 6 18"/>'),

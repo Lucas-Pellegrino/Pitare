@@ -123,6 +123,20 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
+        # Fenêtre frameless + titlebar custom sur Windows (setting win11_frameless, kill-switch).
+        # Hors win32 (macOS/Linux/offscreen CI) : barre de titre native, aucun changement.
+        import sys as _sys
+
+        self.titlebar = None
+        self._frameless = bool(getattr(settings, "win11_frameless", True)) and _sys.platform.startswith("win")
+        if self._frameless:
+            self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+            from .titlebar import TitleBar
+
+            self.titlebar = TitleBar(self, tr)
+            root.addWidget(self.titlebar)
+        self.setMinimumSize(960, 600)
+
         top_widget = QWidget()
         top_widget.setObjectName("topBar")
         top = QHBoxLayout(top_widget)
@@ -320,6 +334,47 @@ class MainWindow(QMainWindow):
             apply_win11_chrome(int(self.winId()), mica=bool(getattr(self.settings, "win11_mica", False)))
         except Exception:
             pass  # jamais de crash pour du chrome
+
+    def nativeEvent(self, eventType, message):  # noqa: N802 (override Qt)
+        """WM_NCHITTEST : rend la fenêtre frameless déplaçable/resizable comme une native
+        (drag via HTCAPTION sur la titlebar, resize par les 6 px de bord, snap layouts)."""
+        if self._frameless and eventType == b"windows_generic_MSG":
+            try:
+                import ctypes
+                from ctypes import wintypes
+
+                from PySide6.QtCore import QPoint
+
+                from .titlebar import HTCLIENT, WM_NCHITTEST, hit_test
+
+                msg = wintypes.MSG.from_address(int(message))
+                if msg.message == WM_NCHITTEST:
+                    x = wintypes.SHORT(msg.lParam & 0xFFFF).value
+                    y = wintypes.SHORT((msg.lParam >> 16) & 0xFFFF).value
+                    pt = self.mapFromGlobal(QPoint(x, y))
+                    ht = self._nchit_test(pt.x(), pt.y())
+                    if ht != HTCLIENT:
+                        return True, ht
+            except Exception:
+                pass  # jamais de crash pour du hit-test
+        return super().nativeEvent(eventType, message)
+
+    def _nchit_test(self, x: int, y: int) -> int:
+        """Hit-test testable sans événement natif (win32 frameless uniquement)."""
+        from PySide6.QtCore import QPoint
+
+        from .titlebar import HTCLIENT, hit_test
+
+        if self.titlebar is None:
+            return HTCLIENT
+        tr_rect = self.titlebar.geometry()
+        tr_rect.moveTopLeft(self.titlebar.mapTo(self, QPoint(0, 0)))
+        btn_rects = []
+        for b in (self.titlebar.min_btn, self.titlebar.max_btn, self.titlebar.close_btn):
+            r = b.geometry()
+            r.moveTopLeft(b.mapTo(self, QPoint(0, 0)))
+            btn_rects.append(r)
+        return hit_test(x, y, self.width(), self.height(), tr_rect, btn_rects)
 
     def _on_escape(self) -> None:
         """Echap : annule le chargement en cours, ou revient en arriere depuis la
@@ -1058,6 +1113,8 @@ class MainWindow(QMainWindow):
     def _propagate_theme(self, theme: str) -> None:
         """Propagates the theme to every widget that paints pixmaps (cards, placeholders, hero)."""
         self.sidebar.set_theme(theme)
+        if self.titlebar is not None:
+            self.titlebar.set_theme(theme)
         self.detail_page.set_theme(theme)
         self.mini.set_theme(theme)
         self.toasts.set_theme(theme)

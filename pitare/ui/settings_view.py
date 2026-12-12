@@ -261,6 +261,10 @@ class SettingsView(QWidget):
         self.reduce_motion.setChecked(settings.reduce_motion)
         form.addRow(self.reduce_motion)
 
+        self.win11_frameless = QCheckBox(tr("settings.win11_frameless"))
+        self.win11_frameless.setChecked(getattr(settings, "win11_frameless", True))
+        form.addRow(self.win11_frameless)
+
         self.language = QComboBox()
         self.language.addItem(tr("settings.lang_fr"), "fr")
         self.language.addItem(tr("settings.lang_en"), "en")
@@ -595,6 +599,7 @@ class SettingsView(QWidget):
         self.settings.density = self.density.currentData() or "comfortable"
         self.settings.tv_mode = self.tv_mode.isChecked()
         self.settings.reduce_motion = self.reduce_motion.isChecked()
+        self.settings.win11_frameless = self.win11_frameless.isChecked()
         self.settings.language = self.language.currentData() or "fr"
         save_settings(self.settings, default_config_dir() / "settings.json")
         self.settings_applied.emit()

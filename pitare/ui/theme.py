@@ -297,6 +297,21 @@ QListWidget#sidebar::item:selected {{
 
 /* --- zones structurelles --- */
 QWidget#topBar {{ border-bottom: 1px solid {t['border']}; }}
+
+/* --- titlebar custom (fenêtre frameless Win11) --- */
+QWidget#titleBar {{ background: {t['bg_rail']}; border-bottom: 1px solid {t['border']}; }}
+QLabel#titleLogo {{
+    background: {t['accent']}; color: #ffffff; border-radius: 6px;
+    padding: 2px 8px; font-weight: 800; font-size: 13px;
+}}
+QLabel#titleName {{ color: {t['muted']}; font-weight: 600; font-size: {ty['caption']}px; }}
+QPushButton#minBtn, QPushButton#maxBtn, QPushButton#closeBtn {{
+    background: transparent; border: none; border-radius: 0;
+    padding: 0px; color: {t['text']};
+}}
+QPushButton#minBtn:hover, QPushButton#maxBtn:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
+QPushButton#closeBtn:hover {{ background: #E81123; color: #ffffff; }}  /* rouge Win11 */
+QPushButton#minBtn:focus, QPushButton#maxBtn:focus, QPushButton#closeBtn:focus {{ border: 2px solid {t['accent']}; }}
 QWidget#detailsPanel {{
     background: {t['bg_rail']};
     border-left: 1px solid {t['border']};
