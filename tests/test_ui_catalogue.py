@@ -488,11 +488,14 @@ def test_render_auto_loads_next_server_page_when_filtered_page_empty(app, tmp_pa
 
 def test_count_label_shows_filtered_over_loaded(app, catalogue):
     """Le compteur affiche « n affichés / m chargés » quand un filtre est actif."""
-    from pitare.i18n import tr
+    from pitare.i18n import set_language, tr, tr_plural
+    set_language("fr")
     catalogue.rating_filter.setCurrentIndex(_combo_index(catalogue.rating_filter, 8.0))
     assert _titles(catalogue) == ["Alpha"]
     text = catalogue.count_label.text()
-    assert text == tr("catalog.count.filtered").format(shown=1, loaded=3)
+    assert text == tr("catalog.count.filtered").format(
+        shown=tr_plural("catalog.count.shown", 1), loaded=tr_plural("catalog.count.loaded", 3))
+    assert text == "1 affiché sur 3 chargés"
     assert "1" in text and "3" in text
 
 

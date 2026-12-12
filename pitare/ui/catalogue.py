@@ -728,7 +728,10 @@ class CatalogueWidget(QWidget):
         can_load_more = not self.server_exhausted and len(self.all_results) < self.MAX_LOADED
         self.next_btn.setEnabled(self.page < pages - 1 or can_load_more)
         if self._has_active_filters():
-            self.count_label.setText(tr_plural("catalog.count.filtered", len(items), shown=len(items), loaded=len(self.all_results)))
+            self.count_label.setText(tr("catalog.count.filtered").format(
+                shown=tr_plural("catalog.count.shown", len(items)),
+                loaded=tr_plural("catalog.count.loaded", len(self.all_results)),
+            ))
         else:
             self.count_label.setText(tr("catalog.count").format(n=len(items)))
         self._update_chips()  # chips des filtres actifs, au même endroit que count_label

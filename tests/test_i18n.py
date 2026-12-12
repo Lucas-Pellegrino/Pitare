@@ -98,3 +98,40 @@ def test_count_keys_have_singular_and_plural_forms():
     assert tr_plural("search.count", 2) == "2 results"
     assert tr_plural("confirm.clear_queue", 2) == "Clear the queue (2 items)?"
     set_language("fr")
+
+
+def test_count_filtered_plural_agrees_in_french():
+    """N5 : accord séparé affiché/chargé — « 1 affiché sur 500 chargés », « 2 affichés sur 1 chargé »."""
+    from pitare.i18n import set_language, tr, tr_plural
+
+    set_language("fr")
+    assert tr_plural("catalog.count.shown", 1) == "1 affiché"
+    assert tr_plural("catalog.count.shown", 2) == "2 affichés"
+    assert tr_plural("catalog.count.loaded", 1) == "1 chargé"
+    assert tr_plural("catalog.count.loaded", 500) == "500 chargés"
+    # la clé de jonction n'a plus de « (s) » : c'est juste « {shown} sur {loaded} »
+    assert tr("catalog.count.filtered") == "{shown} sur {loaded}"
+    txt = tr("catalog.count.filtered").format(
+        shown=tr_plural("catalog.count.shown", 1),
+        loaded=tr_plural("catalog.count.loaded", 500),
+    )
+    assert txt == "1 affiché sur 500 chargés"
+    txt = tr("catalog.count.filtered").format(
+        shown=tr_plural("catalog.count.shown", 2),
+        loaded=tr_plural("catalog.count.loaded", 1),
+    )
+    assert txt == "2 affichés sur 1 chargé"
+
+    set_language("en")
+    assert tr_plural("catalog.count.shown", 1) == "1 shown"
+    assert tr_plural("catalog.count.shown", 2) == "2 shown"
+    assert tr_plural("catalog.count.loaded", 1) == "1 loaded"
+    assert tr_plural("catalog.count.loaded", 500) == "500 loaded"
+    assert tr("catalog.count.filtered") == "{shown} of {loaded}"
+    txt = tr("catalog.count.filtered").format(
+        shown=tr_plural("catalog.count.shown", 1),
+        loaded=tr_plural("catalog.count.loaded", 500),
+    )
+    assert txt == "1 shown of 500 loaded"
+
+    set_language("fr")
