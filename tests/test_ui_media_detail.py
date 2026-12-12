@@ -506,3 +506,99 @@ def test_series_episode_search_uses_original_and_english_alt_titles(app, tmp_pat
     assert "en" in client.show_langs              # la fiche EN a bien ete demandee
     page.close()
     page.deleteLater()
+
+
+def test_show_media_rerenders_header_immediately_during_previous_load(app, tmp_path, monkeypatch):
+    """Fiche B ouverte pendant le chargement de la fiche A : header de B rendu tout de
+    suite, show_media() non bloquant (régression : header fantôme de A + gel 5 s)."""
+    import threading
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    gate = threading.Event()
+
+    class GatedClient(StubClient):
+        def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
+            gate.wait(5)
+            return []
+
+    page = MediaDetailPage(client=GatedClient())
+    page.show_media(TorrentResult(title="Film A", uri="magnet:a", media_type="movie", extra={"tmdb_id": 1}))
+    QTest.qWait(50)  # le fetch streams de A est en vol
+    assert page._list_state == "loading"
+    t0 = time.monotonic()
+    page.show_media(TorrentResult(title="Film B", uri="magnet:b", media_type="movie", extra={"tmdb_id": 2}))
+    assert time.monotonic() - t0 < 1.0  # pas de wait bloquant
+    assert page.title_label.text() == "Film B"  # header de B rendu immédiatement
+    assert page.streams_table.rowCount() == 0  # plus de lignes fantômes de A
+    gate.set()
+    _wait_workers(page)
+    page.close()
+    page.deleteLater()
+
+
+def test_back_from_root_cancels_running_worker(app, tmp_path, monkeypatch):
+    """Retour à la racine depuis la fiche : le worker streams en vol est annulé
+    (avant : il continuait en arrière-plan et son wait(5000) se payait au show_media suivant)."""
+    import threading
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    gate = threading.Event()
+
+    class GatedClient(StubClient):
+        def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
+            gate.wait(5)
+            return []
+
+    page = MediaDetailPage(client=GatedClient())
+    page.show_media(_movie_result())
+    QTest.qWait(50)
+    assert page._worker is not None and page._worker.isRunning()
+    got = []
+    page.back_requested.connect(lambda: got.append(1))
+    page.back()
+    assert got == [1]
+    assert page._worker is None  # annulé coopérativement
+    gate.set()
+    _wait_workers(page)
+    page.close()
+    page.deleteLater()
+
+
+def test_late_thumbnail_of_previous_media_is_ignored(app, tmp_path, monkeypatch):
+    """Une vignette qui arrive APRÈS le changement de fiche (clé d'une autre fiche)
+    ne doit pas écraser le poster/backdrop de la fiche courante."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    from PySide6.QtGui import QPixmap
+
+    page = MediaDetailPage(client=StubClient())
+    page.show_media(TorrentResult(title="Film A", uri="magnet:a", media_type="movie", extra={"tmdb_id": 1}))
+    page.show_media(TorrentResult(title="Film B", uri="magnet:b", media_type="movie", extra={"tmdb_id": 2}))
+    pix = QPixmap(10, 10)
+    pix.fill()
+    posters, backdrops = [], []
+    monkeypatch.setattr(page.hero, "set_poster", lambda p: posters.append(p))
+    monkeypatch.setattr(page.hero, "set_backdrop", lambda p: backdrops.append(p))
+    page._on_thumbnail("poster:1", pix)   # vignette tardive de A
+    page._on_thumbnail("banner:1", pix)   # idem
+    assert posters == [] and backdrops == []  # ignorées
+    page._on_thumbnail("poster:2", pix)   # vignette de la fiche courante
+    assert len(posters) == 1
+    page.close()
+    page.deleteLater()
+
+
+def test_detail_fetch_of_previous_media_does_not_pollute_new_header(app, tmp_path, monkeypatch):
+    """Le fetch de fiche détaillée lancé pour A qui termine après le passage à B
+    ne doit pas fusionner ses clés dans le header de B."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    a = TorrentResult(title="Film A", uri="magnet:a", media_type="movie", extra={"tmdb_id": 1})
+    b = TorrentResult(title="Film B", uri="magnet:b", media_type="movie", extra={"tmdb_id": 0})
+    page.show_media(a)
+    page.show_media(b)
+    page._detail_media = a  # le détail en vol concernait A, pas B
+    page._on_media_detail_done({"tagline": "ANCIENNE FICHE", "runtime": 99})
+    assert "tagline" not in (page._media_result().extra or {})
+    assert page.tagline_label.text() != "ANCIENNE FICHE"
+    page.close()
+    page.deleteLater()

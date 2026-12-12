@@ -98,6 +98,9 @@ class MediaDetailPage(QWidget):
         self._detail_worker: _FetchWorker | None = None  # fetch fiche détaillée (movie/show) en parallèle des streams
         self._intent: tuple[str, Callable[[], object]] | None = None  # pour Reessayer
         self._trailer_key = ""  # cle YouTube de la bande-annonce courante ("" = pas de BA)
+        self._poster_key = ""  # cle vignette courante du hero (poster:<tmdb_id> ou person:<id>)
+        self._banner_key = ""  # cle backdrop courante (banner:<tmdb_id>) — gardes anti vignette tardive
+        self._detail_media = None  # média pour lequel le fetch détail en vol a été lancé
         self.streams: list[TorrentResult] = []
         self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
         self.library = None  # Library renseignée par MainWindow (boutons favori/suivi)
@@ -330,6 +333,11 @@ class MediaDetailPage(QWidget):
         self._intent = None
         self.current_episode = None
         self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
+        self.streams_table.setRowCount(0)  # plus de lignes fantômes de la fiche précédente
+        # reset synchrone : la fiche courante s'affiche TOUT DE SUITE avec son propre
+        # header, même si la précédente était encore en chargement (avant :
+        # _list_state=="loading" -> _render() retournait tôt -> header fantôme)
+        self._list_state = "ready"
         self._set_view("media")
         self._update_library_buttons(result)
         self._update_watched_button()
@@ -337,8 +345,10 @@ class MediaDetailPage(QWidget):
         tmdb_id = int(result.extra.get("tmdb_id") or 0)
         poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
-        self.loader.request(f"poster:{tmdb_id}", poster, result.title)
-        self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
+        self._poster_key = f"poster:{tmdb_id}"
+        self._banner_key = f"banner:{tmdb_id}"
+        self.loader.request(self._poster_key, poster, result.title)
+        self.loader.request(self._banner_key, backdrop, result.title)
         # hero en fallback (placeholder dégradé + initiales, comme les cartes) tant que le backdrop n'est pas arrivé
         self.hero.set_backdrop(None)
         self.hero.set_poster(placeholder_for(result.title, self.poster_label.size(), theme=self._theme))
@@ -366,6 +376,8 @@ class MediaDetailPage(QWidget):
         Le résultat est empilé comme vue "person" ; back() revient à la fiche média."""
         self._stop_worker()
         self._intent = None
+        self._poster_key = f"person:{int(tmdb_id)}"
+        self._banner_key = ""  # plus de backdrop sur la page personne
         self._start_fetch("person", lambda: {
             "person": self.client.person(int(tmdb_id)),
             "credits": self.client.person_credits(int(tmdb_id)),
@@ -553,6 +565,7 @@ class MediaDetailPage(QWidget):
             self._set_view(self._stack[-1][0] if self._stack else "empty")
             return
         if len(self._stack) <= 1 or (len(self._stack) == 2 and self._stack[0][0] == "media"):
+            self._stop_worker()  # ne laisse pas tourner une recherche de streams en arrière-plan
             self.back_requested.emit()
             return
         self._stop_worker()
@@ -596,6 +609,7 @@ class MediaDetailPage(QWidget):
         from .workers import cancel_worker
 
         cancel_worker(self._detail_worker, self._graveyard)
+        self._detail_media = self._media_result()  # identité pour la garde anti-fantôme
         worker = _FetchWorker(fn)
         worker.done.connect(self._on_media_detail_done)
         worker.failed.connect(lambda _msg: None)  # détail optionnel : pas d'erreur UI
@@ -613,6 +627,8 @@ class MediaDetailPage(QWidget):
         media = next((p for n, p in self._stack if n == "media"), None)
         if not isinstance(media, TorrentResult):
             return
+        if media is not self._detail_media:
+            return  # la fiche a changé depuis le lancement du fetch : détail tardif ignoré
         extra = dict(media.extra) if isinstance(media.extra, dict) else {}
         for k in ("tagline", "runtime", "release_date", "cast", "crew", "videos", "images",
                   "external_ids", "genres", "status", "number_of_seasons", "episode_runtime",
@@ -682,12 +698,18 @@ class MediaDetailPage(QWidget):
         from .thumbnails import rounded_pixmap
 
         if key.startswith("poster:"):
+            if key != self._poster_key:
+                return  # vignette tardive d'une fiche précédente : ignorée
             from .hero_banner import POSTER_W, POSTER_H
             self.hero.set_poster(rounded_pixmap(pix, POSTER_W, POSTER_H, 10))
         elif key.startswith("person:"):
+            if key != self._poster_key:
+                return
             from .hero_banner import POSTER_W, POSTER_H
             self.hero.set_poster(rounded_pixmap(pix, POSTER_W, POSTER_H, 10))
         elif key.startswith("banner:"):
+            if key != self._banner_key:
+                return
             self.hero.set_backdrop(pix)
         else:
             # vignette de la grille filmographie (page personne)
