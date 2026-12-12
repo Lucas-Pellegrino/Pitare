@@ -400,6 +400,31 @@ def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeyp
     page.deleteLater()
 
 
+def test_secondary_checked_state_visible_in_qss_and_size_stable(app, tmp_path, monkeypatch):
+    """Boutons #secondary cochables (fav/track/watched/lib_daemon) : l'etat :checked est
+    defini dans le QSS (dark + light) et ne change pas la taille fixe du bouton (36 px)."""
+    from pitare.ui.theme import stylesheet
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page.resize(1280, 900)
+    page.show()
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    fav = page.fav_btn
+    assert fav.isCheckable()
+    fav.setChecked(True)
+    fav.style().unpolish(fav)
+    fav.style().polish(fav)
+    QTest.qWait(30)
+    assert fav.isChecked()
+    assert fav.width() == 36 and fav.height() == 36  # taille fixe inchangee a l'etat coche
+    for theme in ("dark", "light"):
+        qss = stylesheet(theme)
+        assert "QPushButton#secondary:checked" in qss, theme
+    page.close()
+    page.deleteLater()
+
 def test_streams_table_header_alignment_matches_cells(app, tmp_path, monkeypatch):
     """F7 : chaque header de la table streams est aligne comme ses cellules :
     texte (titre/episode/qualite/provider) a gauche, chiffres (taille/seeds) a droite."""

@@ -158,3 +158,26 @@ def test_qss_chipsoft_selector_and_states():
         assert "#chipSoft:hover" in qss, theme
         assert "#chipSoft:checked" in qss, theme
         assert "#chipSoft:disabled" in qss, theme
+def test_secondary_checked_accent_text_on_accent_soft_aa_both_themes():
+    """Boutons #secondary :checked (fond accent_soft, texte/bordure accent_text) :
+    accent_text sur accent_soft >= 4.5:1 en dark ET light, aplati sur surface ou bg (WCAG AA)."""
+    for theme in ("dark", "light"):
+        t = tokens(theme)
+        for base_key in ("surface", "bg"):
+            eff = _composite_over(t["accent_soft"], t[base_key])
+            ratio = contrast(t["accent_text"], eff)
+            assert ratio >= 4.5, f"{theme}/{base_key}: {ratio:.2f}:1 < 4.5:1"
+
+
+def test_qss_secondary_checked_selector_and_colors_both_themes():
+    """Le QSS definit QPushButton#secondary:checked (etat coche visible) en dark ET light,
+    avec le fond accent_soft et la bordure/le texte accent_text."""
+    from pitare.ui.theme import stylesheet
+
+    for theme in ("dark", "light"):
+        qss = stylesheet(theme)
+        assert "QPushButton#secondary:checked" in qss, theme
+        block = qss.split("QPushButton#secondary:checked {")[1].split("}")[0]
+        t = tokens(theme)
+        assert t["accent_soft"] in block, f"fond accent_soft absent {theme}"
+        assert t["accent_text"] in block, f"accent_text absent {theme}"
