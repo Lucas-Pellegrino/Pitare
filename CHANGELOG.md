@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Ajouté
+- **`scripts/rebuild_all.py`** : rebuild complet en une commande — `py -3.12 scripts/rebuild_all.py [--shots] [--skip-tests] [--force-daemon] [--sync]` — kill des process, vérification/pull du daemon CI patché, build PyInstaller + zip, smoke (l'exe tourne encore à 12 s) + check live du daemon embarqué (`GET /api/movies/discover` → 200), suite pytest en 6 groupes parallèles, captures offscreen en option. Chaque étape est PASS/FAIL, exit 1 si échec.
+
 ### Supprimé
 - **Toast « Reprendre » au lancement** : supprimé — la section **Reprendre** de l'accueil (affichée au démarrage) suffit pour relancer une lecture en cours.
 
