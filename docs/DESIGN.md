@@ -48,5 +48,11 @@ Règle : aucun hex en dur dans les vues — tout passe par `tokens(theme)` / `GR
 - **Mini-lecteur** : 3 zones — média (vignette+titre), contrôles+progression avec temps, volume
 - **États** : vide = icône 48px + titre + indice + CTA ; chargement = skeletons gris pulsés ; erreur = bandeau + bouton Réessayer
 
+## Modernisation 2026 (v4)
+- **Tokens v4** : OKLCH pour les dérivés d'accent custom, `MOTION` (durées d'anim), `surface_highlight` (bord haut des panneaux surélevés), police « Segoe UI Variable » en tête de pile. Voir `pitare/ui/tokens.py`.
+- **Fenêtre** : frameless + titlebar custom sur win32 (`pitare/ui/titlebar.py`, hit-test `WM_NCHITTEST` pur + testé) ; coins arrondis DWM ; **Mica** (`win11_mica`) = fond translucide + surfaces rgba, `DWMWA_USE_IMMERSIVE_DARK_MODE` en dark. Jamais actif offscreen/hors win32.
+- **Motion** : `pitare/ui/motion.py` — animations coupées si `reduce_motion` ou offscreen ; slides en `geometry` uniquement (pas de `QGraphicsEffect` sur enfant positionné hors layout) ; toasts = fade + barre de progression.
+- **Composants 2026** : recherche dans les paramètres (max-width 1080), actions récentes de la palette, hover carte = bordure + surface, icônes stroke 1.8 uniforme.
+
 ## Vues couvertes
-Recherche, résultats, catalogue, détails, téléchargements, historique, mini-lecteur, paramètres, providers, sélecteur d'épisodes, thème clair, mode TV.
+Recherche, résultats, catalogue, détails, téléchargements, historique, mini-lecteur, paramètres, providers, sélecteur d'épisodes, thème clair, mode TV, titlebar custom Win11.
