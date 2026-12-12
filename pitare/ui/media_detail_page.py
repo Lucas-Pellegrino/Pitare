@@ -707,7 +707,7 @@ class MediaDetailPage(QWidget):
             self.track_btn.setEnabled(False)
             self.fav_btn.setChecked(False)
             self.track_btn.setChecked(False)
-            self.hero.lib_badge.setVisible(False)
+            self.hero.set_lib_badge("")
             return
         self.fav_btn.setEnabled(True)
         self.track_btn.setEnabled(True)
@@ -726,8 +726,7 @@ class MediaDetailPage(QWidget):
         prog = lib.data["works"].get(key, {}).get("last_progress")
         if prog is not None and 0.02 <= float(prog) < 0.98:
             parts.append(tr("detail.lib_badge.ongoing").format(pct=int(round(float(prog) * 100))))
-        self.hero.lib_badge.setText(" · ".join(parts))
-        self.hero.lib_badge.setVisible(bool(parts))
+        self.hero.set_lib_badge(" · ".join(parts))  # badge caché si vide (N2)
 
     def _tmdb_id(self) -> int:
         for name, payload in self._stack:

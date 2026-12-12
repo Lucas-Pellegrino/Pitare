@@ -3,8 +3,9 @@
 Hauteur fixe 340 px. paintEvent peint le backdrop (KeepAspectRatioByExpanding) puis un
 scrim linéaire (transparent en haut -> couleur de fond opaque en bas) pour la lisibilité
 du texte. Les widgets (poster, titre, meta, chips, synopsis, actions) sont des enfants
-positionnés par-dessus. Sans backdrop ni poster : placeholder dégradé + initiales
-(placeholder_pixmap, comme les cartes) + même scrim.
+positionnés par-dessus. Sans backdrop ni poster : placeholder dégradé + même scrim —
+SANS initiales pour le backdrop (N1 : un vrai backdrop n'en a pas), AVEC initiales
+pour le poster (placeholder_pixmap, comme les cartes).
 """
 
 from __future__ import annotations
@@ -54,6 +55,7 @@ class HeroBanner(QWidget):
         self.lib_badge = QLabel("")  # « Dans ma bibliothèque » : favori / suivi / en cours
         self.lib_badge.setObjectName("heroLibBadge")
         top_row.addWidget(self.lib_badge)
+        self.lib_badge.setVisible(False)  # texte vide par défaut -> badge caché (N2)
         right.addLayout(top_row)
         self.title_label = QLabel("")
         self.title_label.setObjectName("heroTitle")
@@ -137,9 +139,16 @@ class HeroBanner(QWidget):
         else:
             self._apply_placeholder()
 
+    def set_lib_badge(self, text: str) -> None:
+        """Badge « dans ma bibliothèque » (favori / suivi / en cours) en haut à droite :
+        caché quand le texte est vide (N2 : plus de carré arrondi vide), visible sinon."""
+        self.lib_badge.setText(text)
+        self.lib_badge.setVisible(bool(text))
+
     def _apply_placeholder(self) -> None:
-        """Sans backdrop/poster (et un titre connu) : placeholder dégradé + initiales,
-        identique aux cartes (placeholder_pixmap)."""
+        """Sans backdrop/poster (et un titre connu) : placeholder dégradé.
+        Le backdrop n'a PAS d'initiales (N1 : initials=False, un vrai backdrop n'en
+        a pas) ; le poster garde les initiales, comme les cartes (placeholder_pixmap)."""
         title = self.title_label.text().strip()
         if not title:
             return
@@ -149,7 +158,8 @@ class HeroBanner(QWidget):
                 w, h = 1200, h or HERO_HEIGHT
             key = (title, w, h)
             if self._fallback_key != key:
-                self._fallback = placeholder_pixmap(title, QSize(w, h), theme=self._theme)
+                # backdrop = dégradé seul, SANS initiales (N1)
+                self._fallback = placeholder_pixmap(title, QSize(w, h), theme=self._theme, initials=False)
                 self._fallback_key = key
         current = self.poster.pixmap()
         if current is None or current.isNull() or self._poster_is_placeholder:

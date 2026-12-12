@@ -309,3 +309,47 @@ def test_card_title_contrast_on_placeholder_light_theme(app):
         h = pimg.height()
         avg_c, _ = _band_contrast_blanc(pimg, h // 2 - 30, h // 2 + 30)
         assert avg_c >= 4.5, f"light/{title}: initiales {avg_c:.2f}:1 < 4.5:1"
+
+
+def test_placeholder_pixmap_initials_false_has_no_text_pixels(app):
+    """N1 : placeholder_pixmap(initials=False) = dégradé seul — aucun pixel
+    quasi-blanc (luminance > 200) dans la zone centrale, alors que
+    initials=True y peint les initiales."""
+    from PySide6.QtCore import QSize
+
+    size = QSize(200, 267)
+    with_initials = placeholder_pixmap("Big Buck", size, initials=True)
+    without = placeholder_pixmap("Big Buck", size, initials=False)
+
+    def bright_center(img):
+        cx, cy = img.width() // 2, img.height() // 2
+        n = 0
+        for x in range(cx - 50, cx + 50):
+            for y in range(cy - 40, cy + 40):
+                c = img.pixelColor(x, y)
+                lum = 0.299 * c.red() + 0.587 * c.green() + 0.114 * c.blue()
+                if c.alpha() > 200 and lum > 200:
+                    n += 1
+        return n
+
+    img_t = with_initials.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    img_f = without.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    n_true = bright_center(img_t)
+    n_false = bright_center(img_f)
+    assert n_true > 20, "initials=True doit peindre des pixels clairs au centre"
+    assert n_false < n_true / 10, f"initials=False ne doit rien peindre au centre ({n_false} >= {n_true}/10)"
+
+
+def test_placeholder_for_propagates_initials(app):
+    """N1 : placeholder_for propage initials=False (dégradé seul, comme le backdrop du hero)."""
+    from PySide6.QtCore import QSize
+
+    from pitare.ui.thumbnails import placeholder_for
+
+    size = QSize(120, 180)
+    a = placeholder_for("Big Buck", size, initials=False)
+    b = placeholder_pixmap("Big Buck", size, initials=False)
+    assert a.toImage() == b.toImage()
+    c = placeholder_for("Big Buck", size)
+    d = placeholder_pixmap("Big Buck", size)
+    assert c.toImage() == d.toImage()  # défaut : initiales présentes

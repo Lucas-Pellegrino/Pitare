@@ -133,9 +133,9 @@ def test_hero_poster_placeholder_rendered_once_per_key(app, monkeypatch):
     calls = []
     real = hb.placeholder_pixmap
 
-    def counting(title, size, theme="dark"):
+    def counting(title, size, theme="dark", initials=True):
         calls.append((title, size.width(), size.height()))
-        return real(title, size, theme=theme)
+        return real(title, size, theme=theme)  # le cache ne dépend pas de `initials`
 
     monkeypatch.setattr(hb, "placeholder_pixmap", counting)
     hero = HeroBanner()
@@ -152,5 +152,50 @@ def test_hero_poster_placeholder_rendered_once_per_key(app, monkeypatch):
     QTest.qWait(30)
     hero.grab()
     assert len(calls) == n, f"placeholder régénéré au repaint: {len(calls)} > {n}"
+    hero.close()
+    hero.deleteLater()
+
+
+def test_hero_backdrop_placeholder_without_initials_poster_with(app, monkeypatch):
+    """N1 : sans backdrop, le placeholder de FOND du hero est demandé avec
+    initials=False (dégradé seul, un vrai backdrop n'a pas d'initiales) et celui
+    du POSTER avec initials=True (comme les cartes)."""
+    import pitare.ui.hero_banner as hb
+    from pitare.ui.hero_banner import POSTER_H, POSTER_W
+
+    calls = []
+
+    def spy(title, size, theme="dark", initials=True):
+        calls.append(((size.width(), size.height()), initials))
+        pix = QPixmap(size)
+        pix.fill(QColor(40, 44, 54))
+        return pix
+
+    monkeypatch.setattr(hb, "placeholder_pixmap", spy)
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    hero.title_label.setText("Big Buck")
+    hero.set_backdrop(None)
+    backdrop_calls = [init for (w, h), init in calls if (w, h) == (800, 340)]
+    poster_calls = [init for (w, h), init in calls if (w, h) == (POSTER_W, POSTER_H)]
+    assert backdrop_calls, "placeholder de backdrop non demandé"
+    assert all(init is False for init in backdrop_calls), f"backdrop demandé AVEC initiales: {backdrop_calls}"
+    assert poster_calls, "placeholder de poster non demandé"
+    assert all(init is True for init in poster_calls), f"poster demandé SANS initiales: {poster_calls}"
+    hero.close()
+    hero.deleteLater()
+
+
+def test_hero_lib_badge_hidden_when_text_empty(app):
+    """N2 : set_lib_badge('') cache le badge heroLibBadge (plus de carré arrondi
+    vide en haut à droite du hero) ; un texte le rend visible."""
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    assert not hero.lib_badge.isVisibleTo(hero)  # vide par défaut -> caché
+    hero.set_lib_badge("Dans ma bibliothèque")
+    assert hero.lib_badge.isVisibleTo(hero)
+    assert hero.lib_badge.text() == "Dans ma bibliothèque"
+    hero.set_lib_badge("")
+    assert not hero.lib_badge.isVisibleTo(hero)
     hero.close()
     hero.deleteLater()

@@ -29,7 +29,10 @@ def allowed_thumb_url(url: str) -> bool:
     return host in _THUMB_HOSTS or any(host == s[1:] or host.endswith(s) for s in _THUMB_HOST_SUFFIXES)
 
 
-def placeholder_pixmap(title: str, size: QSize = CARD_SIZE, theme: str = "dark") -> QPixmap:
+def placeholder_pixmap(title: str, size: QSize = CARD_SIZE, theme: str = "dark", initials: bool = True) -> QPixmap:
+    """Dégradé 2 couleurs dérivé du titre. `initials=True` (défaut) peint les
+    initiales centrées (cartes, poster) ; `initials=False` = dégradé seul,
+    pour les surfaces type backdrop qui n'ont pas d'initiales (N1)."""
     digest = hashlib.sha256(title.encode("utf-8")).digest()
     c1 = QColor(digest[0], digest[1], digest[2])
     c2 = QColor(digest[3], digest[4], digest[5])
@@ -58,19 +61,22 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE, theme: str = "dark")
     gradient.setColorAt(0.0, c1)
     gradient.setColorAt(1.0, c2)
     painter.fillRect(pix.rect(), gradient)
-    initials = "".join(w[0] for w in title.split()[:2]).upper() or "?"
-    font = QFont("DejaVu Sans", 28, QFont.Weight.Bold)
-    painter.setFont(font)
-    painter.setPen(QColor(255, 255, 255, 220))
-    painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, initials)
+    if initials:
+        # initiales centrées (cartes, poster) ; un backdrop n'en a pas (N1 : initials=False)
+        text = "".join(w[0] for w in title.split()[:2]).upper() or "?"
+        font = QFont("DejaVu Sans", 28, QFont.Weight.Bold)
+        painter.setFont(font)
+        painter.setPen(QColor(255, 255, 255, 220))
+        painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, text)
     painter.end()
     return pix
 
 
-def placeholder_for(title: str, size: QSize = CARD_SIZE, theme: str = "dark") -> QPixmap:
+def placeholder_for(title: str, size: QSize = CARD_SIZE, theme: str = "dark", initials: bool = True) -> QPixmap:
     """Placeholder unifié (dégradé 2 couleurs + initiales) pour TOUTES les surfaces :
-    cartes, poster de la fiche détail, hero. Alias sémantique de placeholder_pixmap."""
-    return placeholder_pixmap(title, size, theme=theme)
+    cartes, poster de la fiche détail, hero. Alias sémantique de placeholder_pixmap.
+    `initials=False` = dégradé seul (backdrop du hero, N1)."""
+    return placeholder_pixmap(title, size, theme=theme, initials=initials)
 
 
 class _FetchSignals(QObject):
