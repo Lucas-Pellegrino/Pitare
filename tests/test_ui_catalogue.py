@@ -616,3 +616,30 @@ def test_retry_btn_visible_on_list_failure(app, tmp_path, monkeypatch):
     _wait_loaded(w)
     assert w.retry_btn.isVisibleTo(w)
     w.stop(); w.close(); w.deleteLater()
+
+
+def _badge_blancs(img, w):
+    """Pixels blanc pur (texte de badge) dans le coin haut-droite d'une carte."""
+    n = 0
+    for x in range(w - 70, w - 6):
+        for y in range(8, 32):
+            c = img.pixelColor(x, y)
+            if c.alpha() == 255 and c.red() > 240 and c.green() > 240 and c.blue() > 240:
+                n += 1
+    return n
+
+
+def test_catalogue_card_has_year_badge(app, catalogue):
+    """F5 : les cartes du catalogue portent un badge annee en haut a droite (comme la recherche)."""
+    from PySide6.QtGui import QImage
+
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    catalogue._render_page()
+    item = catalogue.grid.item(0)  # Alpha, extra={"year": 2020, ...}
+    assert item is not None
+    img = item.icon().pixmap(CARD_SIZE).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert _badge_blancs(img, CARD_SIZE.width()) > 5  # badge 2020
+    item2 = catalogue.grid.item(2)  # Gamma, extra={"first_air_date": "2010-05-01"}
+    img2 = item2.icon().pixmap(CARD_SIZE).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert _badge_blancs(img2, CARD_SIZE.width()) > 5  # badge 2010 depuis first_air_date

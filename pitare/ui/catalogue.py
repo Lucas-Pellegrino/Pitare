@@ -23,7 +23,7 @@ from ..i18n import tr
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
-from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap, year_of
 
 # Listes TMDB par onglet : "movies" (Films) et "shows" (Séries / TV) — le daemon
 # ne connaît que ces deux kinds (api/movies/lists, api/shows/lists).
@@ -58,12 +58,8 @@ SERVER_PAGE_LIMIT = 100  # param `limit` envoyé au daemon (ListParam/LimitParam
 
 
 def _year_of(r) -> str:
-    extra = r.extra if isinstance(r.extra, dict) else {}
-    year = extra.get("year")
-    if year:
-        return str(year)
-    date = extra.get("release_date") or extra.get("first_air_date") or ""
-    return str(date)[:4]
+    """Année affichable d'un item (déléguée au helper partagé thumbnails.year_of)."""
+    return year_of(r)
 
 
 def _rating_of(r) -> float:
@@ -724,7 +720,7 @@ class CatalogueWidget(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality, **card_flags(r)))
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, r.quality, year=_year_of(r) or None, **card_flags(r)))
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -773,4 +769,4 @@ class CatalogueWidget(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
-            item.setIcon(compose_card(pix, result.title, result.quality, **card_flags(result)))
+            item.setIcon(compose_card(pix, result.title, result.quality, year=_year_of(result) or None, **card_flags(result)))

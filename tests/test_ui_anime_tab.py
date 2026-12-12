@@ -511,3 +511,28 @@ def test_filter_chips_appear_when_filter_active_and_reset(app, browse_calls, tmp
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_anime_card_has_year_badge(app, browse_calls, tmp_path):
+    """F5 : les cartes de l'onglet anime portent le badge annee (entry.year) en haut a droite."""
+    import pitare.ui.anime_tab as at
+    from PySide6.QtGui import QImage
+
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w._on_loaded(_entries(5))  # rendu synchrone ; Anime 1 -> year 2021
+    item = w.grid.item(0)
+    assert item is not None
+    img = item.icon().pixmap(CARD_SIZE).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    n = 0
+    for x in range(CARD_SIZE.width() - 70, CARD_SIZE.width() - 6):
+        for y in range(8, 32):
+            c = img.pixelColor(x, y)
+            if c.alpha() == 255 and c.red() > 240 and c.green() > 240 and c.blue() > 240:
+                n += 1
+    assert n > 5  # texte blanc du badge 2021 dans le coin haut-droite
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

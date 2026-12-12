@@ -180,12 +180,39 @@ def card_flags(r) -> dict:
     return {"progress": progress, "watched": bool(extra.get("watched")), "in_library": bool(extra.get("in_library"))}
 
 
+def year_of(r) -> str:
+    """Annee affichable d'un resultat media (extra.year, sinon release_date/first_air_date) - '' si inconnue."""
+    extra = r.extra if isinstance(getattr(r, "extra", None), dict) else {}
+    y = extra.get("year")
+    if y:
+        return str(y)[:4]
+    for k in ("release_date", "first_air_date"):
+        d = extra.get(k)
+        if d:
+            return str(d)[:4]
+    return ""
+
+
+def _draw_chip(p: QPainter, text: str, right: int, top: int) -> None:
+    """Pilule sombre translucide + texte blanc centre, ancree a droite (`right`) et en haut (`top`)."""
+    p.setFont(QFont("DejaVu Sans", 10, QFont.Weight.Bold))
+    tw = p.fontMetrics().horizontalAdvance(text)
+    chip_w, chip_h = tw + 16, 20
+    cx = right - chip_w - 10
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(10, 12, 16, 165))  # pilule sombre translucide
+    p.drawRoundedRect(cx, top, chip_w, chip_h, chip_h // 2, chip_h // 2)
+    p.setPen(QColor(255, 255, 255))
+    p.drawText(cx, top, chip_w, chip_h, Qt.AlignmentFlag.AlignCenter, text)
+
+
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0,
-                 watched: bool = False, in_library: bool = False) -> QPixmap:
+                 watched: bool = False, in_library: bool = False, year: str | None = None) -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
     chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte.
     `watched` dessine un badge coche en haut à gauche ; `in_library` un bookmark en bas à droite ;
-    `progress` (0..1) une barre en bas."""
+    `progress` (0..1) une barre en bas ; `year` un badge année en haut à droite (même style que le
+    chip qualité, qui passe alors juste en dessous)."""
     card = QPixmap(CARD_SIZE)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)
@@ -205,16 +232,12 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
     overlay.setColorAt(0.0, QColor(0, 0, 0, 0))
     overlay.setColorAt(1.0, QColor(0, 0, 0, 190))
     p.fillRect(card.rect(), overlay)
+    chip_top = 10
+    if year:
+        _draw_chip(p, str(year), card.width(), chip_top)  # badge année en haut à droite
+        chip_top += 20 + 6  # le chip qualité passe juste en dessous
     if quality:
-        p.setFont(QFont("DejaVu Sans", 10, QFont.Weight.Bold))
-        tw = p.fontMetrics().horizontalAdvance(quality)
-        chip_w, chip_h = tw + 16, 20
-        cx, cy = card.width() - chip_w - 10, 10
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(10, 12, 16, 165))  # pilule sombre translucide
-        p.drawRoundedRect(cx, cy, chip_w, chip_h, chip_h // 2, chip_h // 2)
-        p.setPen(QColor(255, 255, 255))
-        p.drawText(cx, cy, chip_w, chip_h, Qt.AlignmentFlag.AlignCenter, quality)
+        _draw_chip(p, quality, card.width(), chip_top)
     if watched:
         # badge « vu » : disque accent en haut à gauche + coche blanche
         r = 11

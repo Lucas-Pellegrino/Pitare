@@ -459,3 +459,23 @@ def test_stale_tmdb_more_worker_does_not_contaminate_new_search(app):
     assert tab._tmdb_page == 1  # meta de la page 1 de "other" (total_pages=2)
     assert tab._tmdb_has_more is True
     tab.close()
+
+
+def test_search_media_card_has_year_badge(app):
+    """F5 : la recherche affiche le badge annee en haut a droite via compose_card(year=)."""
+    from PySide6.QtGui import QImage
+
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    tab = make_tab()
+    item = tab.grid.item(0)  # The Matrix, extra year=1999
+    assert item is not None
+    img = item.icon().pixmap(CARD_SIZE).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    n = 0
+    for x in range(CARD_SIZE.width() - 70, CARD_SIZE.width() - 6):
+        for y in range(8, 32):
+            c = img.pixelColor(x, y)
+            if c.alpha() == 255 and c.red() > 240 and c.green() > 240 and c.blue() > 240:
+                n += 1
+    assert n > 5  # badge 1999
+    tab.close()

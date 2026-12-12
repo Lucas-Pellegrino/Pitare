@@ -40,7 +40,7 @@ from ..i18n import tr
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap, year_of
 
 log = logging.getLogger(__name__)
 
@@ -552,7 +552,7 @@ class AnimeTab(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, ""))
+            item.setIcon(compose_card(placeholder_pixmap(r.title), r.title, "", year=year_of(r) or None))
             if e.cover:
                 self.loader.request(r.title, e.cover, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -599,4 +599,4 @@ class AnimeTab(QWidget):
         if item is None:
             return
         result = item.data(Qt.ItemDataRole.UserRole)
-        item.setIcon(compose_card(pix, result.title, result.quality))
+        item.setIcon(compose_card(pix, result.title, result.quality, year=year_of(result) or None))

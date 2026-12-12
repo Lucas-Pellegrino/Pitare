@@ -203,3 +203,40 @@ def test_placeholder_for_is_the_unified_placeholder(app):
     a = placeholder_for("Dune", QSize(120, 180))
     b = placeholder_pixmap("Dune", QSize(120, 180))
     assert a.toImage() == b.toImage()
+
+
+def test_compose_card_year_badge_top_right(app):
+    """F5 : badge annee en haut a droite, meme style pilule que le chip qualite."""
+    pix = compose_card(placeholder_pixmap("X"), "X", "", year="2008")
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    # texte du badge peint en blanc pur dans le coin haut-droite
+    assert _zone_blanc(img, CARD_SIZE.width() - 70, 8, CARD_SIZE.width() - 6, 32) > 5
+
+
+def test_compose_card_no_year_no_badge_top_right(app):
+    """F5 : sans year, aucun badge en haut a droite (year=None == comportement par defaut)."""
+    pix = compose_card(placeholder_pixmap("X"), "X", "", year=None)
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert _zone_blanc(img, CARD_SIZE.width() - 70, 8, CARD_SIZE.width() - 6, 32) == 0
+    plain = compose_card(placeholder_pixmap("X"), "X", "")
+    assert pix.toImage() == plain.toImage()
+
+
+def test_compose_card_year_and_quality_stacked(app):
+    """F5 : annee en haut a droite, chip qualite juste en dessous quand les deux sont presents."""
+    pix = compose_card(placeholder_pixmap("X"), "X", "1080p", year="2008")
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert _zone_blanc(img, CARD_SIZE.width() - 70, 8, CARD_SIZE.width() - 6, 32) > 5  # badge annee
+    assert _zone_blanc(img, CARD_SIZE.width() - 70, 34, CARD_SIZE.width() - 6, 60) > 5  # chip qualite dessous
+
+
+def test_year_of_reads_extra():
+    """F5 : year_of(r) = extra.year, sinon release_date/first_air_date (4 premiers caracteres)."""
+    from pitare.daemon.client import TorrentResult
+    from pitare.ui.thumbnails import year_of
+
+    assert year_of(TorrentResult(title="A", uri="", extra={"year": 2008})) == "2008"
+    assert year_of(TorrentResult(title="B", uri="", extra={"first_air_date": "2010-05-01"})) == "2010"
+    assert year_of(TorrentResult(title="C", uri="", extra={"release_date": "1999-03-31"})) == "1999"
+    assert year_of(TorrentResult(title="D", uri="", extra={})) == ""
+    assert year_of(TorrentResult(title="E", uri="", extra=None)) == ""
