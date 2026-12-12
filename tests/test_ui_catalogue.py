@@ -585,9 +585,13 @@ def test_advanced_year_range_maps_to_date_params(app, tmp_path, monkeypatch):
         w.adv_year_to.setValue(2024)
         w._apply_advanced()
         _wait_loaded(w)
-        last = w.client.log[-1]
-        assert last[0] == "discover"
-        assert last[2]["date.gte"] == "2020" and last[2]["date.lte"] == "2024"
+        for wk in list(w._graveyard):  # workers annulés : leur fn append encore au log en arrière-plan
+            wk.wait(2000)
+        disc = [c for c in w.client.log if c[0] == "discover"]
+        assert disc, "aucun appel discover"
+        # un appel discover porte bien la plage complète (robuste à l'ordre des append :
+        # les workers annulés logguent aussi, mais avec des params partiels)
+        assert any(c[2].get("date.gte") == "2020" and c[2].get("date.lte") == "2024" for c in disc)
     finally:
         w.stop(); w.close(); w.deleteLater()
 
