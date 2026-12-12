@@ -678,7 +678,7 @@ def test_thumb_keys_include_title_when_tmdb_id_zero(app, tmp_path, monkeypatch):
 
 
 def test_back_button_in_top_row_and_action_icons_grouped(app, tmp_path, monkeypatch):
-    """Le bouton retour est en haut du hero à côté du fil d'Ariane (pas dans la rangée du bas),
+    """Le bouton retour est une icône seule à l'extrême gauche du haut du hero (avant le fil d'Ariane),
     et les boutons d'action (fav/track/BA/vu/biblio) sont groupés à droite avec l'espacement
     fixe de la rangée, pas répartis sur toute la largeur du hero."""
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
@@ -689,8 +689,11 @@ def test_back_button_in_top_row_and_action_icons_grouped(app, tmp_path, monkeypa
     _wait_workers(page)
     QTest.qWait(120)  # laisse le layout se recalculer après le resize
     hero = page.hero
-    assert hero.top_row.indexOf(page.back_btn) == 1  # juste après le breadcrumb
+    assert hero.top_row.indexOf(page.back_btn) == 0  # icône seule à l'extrême gauche, avant le breadcrumb
     assert hero.actions_row.indexOf(page.back_btn) == -1
+    assert page.back_btn.property("iconOnly") is True
+    assert page.back_btn.toolTip() != ""  # « Retour aux résultats » en tooltip
+    assert page.back_btn.width() == 36 and page.back_btn.height() == 36
     first = hero.actions_row.itemAt(0)
     assert first is not None and first.spacerItem() is not None  # stretch en tête de rangée
     icons = [page.fav_btn, page.track_btn, page.trailer_btn, page.watched_btn, page.lib_daemon_btn]

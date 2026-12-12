@@ -120,9 +120,11 @@ class MediaDetailPage(QWidget):
         self._theme = "dark"
 
         # boutons d'action : ils vivent dans le hero (créé plus bas)
-        self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens(self._theme)["text"]), " " + tr("detail.back"))
+        self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens(self._theme)["text"]), "")
         self.back_btn.setObjectName("secondary")
-        self.back_btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)  # F7 : largeur auto
+        self.back_btn.setToolTip(tr("detail.back"))
+        self.back_btn.setProperty("iconOnly", True)  # QSS : padding 0 pour les icones
+        self.back_btn.setFixedSize(36, 36)  # icône carrée, en haut à gauche du hero
         self.back_btn.clicked.connect(self.back)
         self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens(self._theme)["text"]), "")
         self.fav_btn.setObjectName("secondary")
@@ -177,8 +179,9 @@ class MediaDetailPage(QWidget):
         self.content_layout.addWidget(self.hero)
         self.hero.breadcrumb.setText("")
         self.breadcrumb = self.hero.breadcrumb  # alias utilisé par _render
-        # bouton retour en HAUT du hero, à côté du fil d'Ariane (pas dans la rangée du bas)
-        self.hero.top_row.insertWidget(1, self.back_btn)
+        # bouton retour : icône seule à l'EXTRÊME GAUCHE du haut du hero, avant le fil
+        # d'Ariane (pas dans la rangée d'actions du bas)
+        self.hero.top_row.insertWidget(0, self.back_btn)
         # rangée d'actions du bas : stretch en tête pour grouper les icônes à droite avec
         # l'espacement fixe (sans stretch, l'espace restant se répartit entre les boutons)
         self.hero.actions_row.addStretch(1)

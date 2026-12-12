@@ -210,11 +210,14 @@ class HeroBanner(QWidget):
             g.setColorAt(0.0, QColor(26, 30, 40))
             g.setColorAt(1.0, QColor(15, 17, 21))
             p.fillRect(self.rect(), g)
-        # scrim TOUJOURS sombre (même en thème clair, pattern Netflix) : le texte du hero reste blanc
+        # scrim TOUJOURS sombre (même en thème clair, pattern Netflix) : le texte du hero reste blanc.
+        # Dégradé sur TOUTE la hauteur avec des paliers renforcés : le bloc texte (meta -> cast)
+        # garde un contraste >= 4.5:1 (WCAG AA) même sur un backdrop clair/lumineux.
         bg = QColor(15, 17, 21)  # fond sombre fixe
-        scrim = QLinearGradient(0, self.height() * 0.20, 0, self.height())
-        scrim.setColorAt(0.0, QColor(bg.red(), bg.green(), bg.blue(), 0))
-        scrim.setColorAt(0.55, QColor(bg.red(), bg.green(), bg.blue(), 120))
-        scrim.setColorAt(1.0, QColor(bg.red(), bg.green(), bg.blue(), 248))
+        scrim = QLinearGradient(0, 0, 0, self.height())
+        scrim.setColorAt(0.0, QColor(bg.red(), bg.green(), bg.blue(), 110))
+        scrim.setColorAt(0.35, QColor(bg.red(), bg.green(), bg.blue(), 200))
+        scrim.setColorAt(0.70, QColor(bg.red(), bg.green(), bg.blue(), 240))
+        scrim.setColorAt(1.0, QColor(bg.red(), bg.green(), bg.blue(), 253))
         p.fillRect(self.rect(), scrim)
         p.end()

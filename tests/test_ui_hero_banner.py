@@ -220,3 +220,44 @@ def test_backdrop_scaling_is_cached_per_size(app):
     assert hero._scaled_backdrop_for(hero.size()) is None
     hero.close()
     hero.deleteLater()
+
+
+def _lin(v):
+    """Luminance relative d'un canal 0..255 (sRGB -> linéaire, WCAG)."""
+    s = v / 255.0
+    return s / 12.92 if s <= 0.04045 else ((s + 0.055) / 1.055) ** 2.4
+
+
+def test_hero_white_text_contrast_on_bright_backdrop(app):
+    """WCAG AA : sur un backdrop blanc pur (pire cas), le bloc texte du hero
+    (meta -> cast) garde un contraste >= 4.5:1 avec le texte blanc.
+    La médiane de luminance ignore les pixels du texte blanc lui-même."""
+    import statistics
+
+    from PySide6.QtTest import QTest
+
+    hero = HeroBanner()
+    hero.resize(1000, 340)
+    hero.title_label.setText("Kimetsu no Yaiba")
+    hero.meta_label.setText("Série · ★ 8.6")
+    hero.overview_label.setText("Un synopsis raisonnablement long pour occuper deux lignes dans le hero.")
+    hero.cast_label.setText("Avec : Natsuki Hanae, Akari Kito, Hiro Shimono")
+    white = QPixmap(1000, 340)
+    white.fill(QColor(255, 255, 255))
+    hero.set_backdrop(white)
+    hero.show()
+    QTest.qWait(100)  # laisse paintEvent passer
+    img = hero.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    top = hero.meta_label.y()
+    bottom = hero.cast_label.y() + hero.cast_label.height()
+    assert bottom > top
+    lums = []
+    for y in range(top, bottom, 2):
+        for x in range(0, img.width(), 4):
+            c = img.pixelColor(x, y)
+            lums.append(0.2126 * _lin(c.red()) + 0.7152 * _lin(c.green()) + 0.0722 * _lin(c.blue()))
+    L = statistics.median(lums)
+    contrast = 1.05 / (L + 0.05)  # texte blanc (L=1) sur fond de luminance L
+    assert contrast >= 4.5, f"contraste {contrast:.2f}:1 < 4.5:1 sur backdrop blanc"
+    hero.close()
+    hero.deleteLater()
