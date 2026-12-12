@@ -518,6 +518,13 @@ class MainWindow(QMainWindow):
         self.series.stop()
         self.detail_page._stop_worker()
         self._stop_play_workers()
+        from .workers import drain_graveyards
+
+        drain_graveyards(
+            (self, self.detail_page, self.search_tab, self.anime_tab,
+             self.films, self.series, self.library_view, self.downloads),
+            timeout_ms=2000,
+        )
         try:
             self._on_stop()  # arrête le lecteur mpv/VLC + stop_playback côté daemon
         except Exception:
