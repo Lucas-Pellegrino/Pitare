@@ -566,3 +566,53 @@ def test_advanced_year_range_maps_to_date_params(app, tmp_path, monkeypatch):
         assert last[2]["date.gte"] == "2020" and last[2]["date.lte"] == "2024"
     finally:
         w.stop(); w.close(); w.deleteLater()
+
+
+# --- Task 12 : chips des filtres actifs + reset, retry visible on erreur ---
+
+
+def test_filter_chips_reflect_active_filters_and_reset(app, catalogue):
+    """2 filtres actifs -> 2 chips visibles ; clic chip genre -> genre remis à « Tous » ;
+    « Tout effacer » -> tous les filtres par défaut et chips cachés."""
+    from PySide6.QtWidgets import QPushButton
+
+    from pitare.ui.filter_chips import FilterChips
+
+    assert isinstance(catalogue.chips, FilterChips)
+    assert catalogue.chips.isHidden()  # aucun filtre actif au départ
+    gidx = next(i for i in range(catalogue.genre_filter.count())
+                if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(gidx)
+    catalogue.rating_filter.setCurrentIndex(_combo_index(catalogue.rating_filter, 8.0))
+    chips = catalogue.chips.findChildren(QPushButton, "filterChip")
+    assert len(chips) == 2
+    assert not catalogue.chips.isHidden()
+    # clic sur le chip « genre » -> genre_filter retour à l'index 0 (« Tous »), 1 chip restant
+    genre_chip = next(b for b in chips if b.property("chipKey") == "genre")
+    genre_chip.click()
+    assert catalogue.genre_filter.currentIndex() == 0
+    assert len(catalogue.chips.findChildren(QPushButton, "filterChip")) == 1
+    # « Tout effacer » -> tous les filtres par défaut, widget caché
+    clear = catalogue.chips.findChild(QPushButton, "secondary")
+    assert clear is not None
+    clear.click()
+    assert catalogue.genre_filter.currentIndex() == 0
+    assert catalogue.rating_filter.currentIndex() == 0
+    assert catalogue.chips.isHidden()
+    assert catalogue.chips.findChildren(QPushButton, "filterChip") == []
+
+
+def test_retry_btn_visible_on_list_failure(app, tmp_path, monkeypatch):
+    """Après un échec de chargement de la liste, le bouton « Réessayer » est visible."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+
+    class FailingClient(FakeClient):
+        def list_page(self, *a, **k):
+            raise DaemonError("boom", status=500)
+
+    w = CatalogueWidget(FailingClient())
+    w.show()
+    w.ensure_loaded()
+    _wait_loaded(w)
+    assert w.retry_btn.isVisibleTo(w)
+    w.stop(); w.close(); w.deleteLater()

@@ -168,9 +168,9 @@ def test_raw_filters_source_size_exclusions(app, tmp_path, monkeypatch):
     tab = SearchTab(FakeClient())
     tab.show()
     tab.results = [
-        TorrentResult(title="Movie.2020.1080p.WEB-DL.x264", uri="m1", quality="1080p", size=2_000_000_000, seeders=50, source="YTS"),
-        TorrentResult(title="Movie.2020.1080p.CAM.x264", uri="m2", quality="1080p", size=700_000_000, seeders=12, source="1337x"),
-        TorrentResult(title="Movie.2020.720p.WEB-DL", uri="m3", quality="720p", size=900_000_000, seeders=30, source="YTS"),
+        TorrentResult(title="Movie.2020.1080p.WEB-DL.x264", uri="m1", quality="1080p", size=2 * 1024 ** 3, seeders=50, source="YTS"),
+        TorrentResult(title="Movie.2020.1080p.CAM.x264", uri="m2", quality="1080p", size=700 * 1024 ** 2, seeders=12, source="1337x"),
+        TorrentResult(title="Movie.2020.720p.WEB-DL", uri="m3", quality="720p", size=900 * 1024 ** 2, seeders=30, source="YTS"),
     ]
     tab._render()  # peuple la combo source depuis les résultats
     assert len(tab._sorted()) == 3
@@ -237,4 +237,54 @@ def test_search_tab_has_no_duplicate_input(app, tmp_path, monkeypatch):
     tab = SearchTab(FakeClient())
     assert not hasattr(tab, "search_input")
     assert hasattr(tab, "current_query")
+    tab.deleteLater()
+
+
+def test_size_filter_uses_gib_like_displayed_unit(app, tmp_path, monkeypatch):
+    """Task 12 : le filtre « taille min (Go) » compare en 1024**3 comme l'affichage
+    format_size (GiB libellé « Go ») : 2 GiB passe un filtre « 2 Go », 1,5 GiB non."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    tab.results = [
+        _make_raw("Big", size=2 * 1024 ** 3),            # 2,0 GiB -> affiché « 2.0 Go »
+        _make_raw("Edge", size=2_050_000_000),            # 2,05 Go décimaux = 1,91 GiB -> PAS ≥ 2 Go
+        _make_raw("Mid", size=int(1.5 * 1024 ** 3)),      # 1,5 GiB -> « 1.5 Go »
+        _make_raw("Small", size=500 * 1024 ** 2),        # 500 Mo
+    ]
+    tab.size_min_filter.setValue(2)  # 2 Go = 2 * 1024**3 octets
+    assert [r.title for r in tab._sorted()] == ["Big"]  # Edge (2,05e9 < 2 GiB) exclu
+    tab.size_min_filter.setValue(1)  # 1 Go = 1 GiB : Edge (1,91 GiB) passe aussi
+    assert sorted(r.title for r in tab._sorted()) == ["Big", "Edge", "Mid"]
+    tab.close()
+    tab.deleteLater()
+
+
+def test_raw_chips_appear_for_active_filters_and_reset(app, tmp_path, monkeypatch):
+    """Task 12 : filtres torrents actifs (qualité + taille) -> 2 chips ; clic chip
+    qualité -> remise à « Toutes » ; « Tout effacer » -> tout par défaut, chips cachés."""
+    from PySide6.QtWidgets import QPushButton
+
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    tab.results = [_make_raw("A", quality="1080p", size=2 * 1024 ** 3, seeders=10, source="YTS")]
+    tab._render()
+    assert tab.raw_chips.isHidden()  # aucun filtre actif
+    tab.quality_box.setCurrentText("1080p")
+    tab.size_min_filter.setValue(1)
+    btns = tab.raw_chips.findChildren(QPushButton, "filterChip")
+    assert len(btns) == 2
+    qchip = next(b for b in btns if b.property("chipKey") == "quality")
+    qchip.click()
+    assert tab.quality_box.currentIndex() == 0
+    assert len(tab.raw_chips.findChildren(QPushButton, "filterChip")) == 1
+    clear = tab.raw_chips.findChild(QPushButton, "secondary")
+    assert clear is not None
+    clear.click()
+    assert tab.size_min_filter.value() == 0
+    assert tab.quality_box.currentIndex() == 0
+    assert tab.raw_chips.isHidden()
+    assert tab.raw_chips.findChildren(QPushButton, "filterChip") == []
+    tab.close()
     tab.deleteLater()

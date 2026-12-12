@@ -11,6 +11,14 @@
 - **Badges « vu » et progression** sur les cartes (état daemon `watched`/`progress`) + marquage vu/non vu daemon (`/api/watched/{movie,show,season,episode}`) : bouton « vu » sur la fiche, menus contextuels saison/épisode
 - **Bibliothèque daemon** (`/api/library`) : ajouter/retirer depuis la fiche + badge bookmark sur les cartes (`in_library`)
 
+### Filtres — catalogue, recherche, anime
+- **Catalogue** : source stable (la liste choisie ne bascule plus silencieusement), filtres **genre/année/note/vu/bibliothèque côté client**, **pagination exacte** (`total_pages`) + auto-chargement des pages suivantes, panneau **« Découverte avancée »** via TMDB `discover` (patch daemon `0003`) avec **fallback sur `by_genre`** en cas de 404 (daemon non patché), genres et années chargés depuis l'API
+- **Recherche** : filtres média **type/note/année/genre** (client-side) + bouton **« Voir plus »** (page TMDB suivante) ; filtres torrents **source / seeders min / taille min (Go) / exclusions de mots**
+- **Anime** : **pagination AniList réelle** (`hasNextPage`), **multi-genres** inclure/exclure, **plage d'années** en combo (année exacte, décennies, avant 1990), **tri synchronisé** avec la liste choisie
+- **Chips des filtres actifs** sous chaque barre de filtres : un chip par filtre actif (clic = reset de ce filtre) + **« Tout effacer »**
+- **Patch daemon `0003`** : `GET /api/{movies|shows}/discover` (TMDB discover paramétrable)
+- **Correctifs** : filtre qualité du catalogue supprimé (cassant sur des médias TMDB), rechargement perdu lors d'un changement de filtre pendant un chargement (dernier état gagne), `hasNextPage` AniList mal lu, filtre taille recherche en GiB (1024^3) comme l'affichage, bouton « Réessayer » du catalogue à nouveau visible après un échec
+
 ## v0.4.0 — 2026-12-11
 
 222 commits depuis v0.3.0 : refonte visuelle « step up », sous-titres automatiques

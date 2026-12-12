@@ -462,3 +462,28 @@ def test_sort_combo_syncs_with_list_preset(app, browse_calls, tmp_path):
     tab.stop()
     tab.loader.stop()
     tab.deleteLater()
+
+
+def test_filter_chips_appear_when_filter_active_and_reset(app, browse_calls, tmp_path):
+    """Task 12 : filtre format TV -> 1 chip ; clic sur le chip -> format remis à
+    « Tous » (index 0) et le chip disparaît (rechargement serveur inclus)."""
+    from PySide6.QtWidgets import QPushButton
+
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    assert _wait_worker(w)
+    assert w.chips.isHidden() or w.chips.count() == 0  # aucun filtre actif
+    w.format_filter.setCurrentIndex(w.format_filter.findData("TV"))
+    assert _wait_worker(w)
+    btns = w.chips.findChildren(QPushButton, "filterChip")
+    assert len(btns) == 1
+    assert btns[0].property("chipKey") == "format"
+    btns[0].click()  # reset -> format_filter index 0 -> reload() (filtre serveur)
+    assert w.format_filter.currentIndex() == 0
+    assert _wait_worker(w)
+    assert w.chips.count() == 0
+    assert w.chips.isHidden()
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

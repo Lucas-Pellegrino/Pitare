@@ -380,3 +380,21 @@ def test_media_voir_plus_hidden_when_exhausted(app):
     assert tab._tmdb_page == 1 and tab._tmdb_has_more is False
     assert tab.media_more_btn.isVisibleTo(tab) is False
     tab.close()
+
+
+def test_media_chips_appear_when_type_filter_set_and_reset(app):
+    """Task 12 : filtre Type = Films -> 1 chip dans la barre média ; clic -> retour
+    à « Tous » et chips cachés (reset client-side, via _render)."""
+    from PySide6.QtWidgets import QPushButton
+
+    tab = make_tab()
+    assert tab.media_chips.isHidden()  # aucun filtre actif
+    tab.media_type_filter.setCurrentIndex(tab.media_type_filter.findData("movie"))
+    btns = tab.media_chips.findChildren(QPushButton, "filterChip")
+    assert len(btns) == 1
+    assert btns[0].property("chipKey") == "type"
+    btns[0].click()
+    assert tab.media_type_filter.currentIndex() == 0
+    assert tab.media_chips.findChildren(QPushButton, "filterChip") == []
+    assert tab.media_chips.isHidden()
+    tab.close()

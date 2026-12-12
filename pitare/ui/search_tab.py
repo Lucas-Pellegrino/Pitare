@@ -42,6 +42,7 @@ from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_s
 from ..i18n import tr
 from ..media import format_size
 from .carousel import CarouselList
+from .filter_chips import FilterChips
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
 
@@ -251,6 +252,9 @@ class SearchTab(QWidget):
         self.media_year_filter.valueChanged.connect(self._on_media_filter_changed)
         self.media_genre_filter.currentIndexChanged.connect(self._on_media_filter_changed)
         media_v.insertLayout(0, media_filters)  # au-dessus de la grille
+        # chips des filtres actifs de la section média (recalculés à chaque _render)
+        self.media_chips = FilterChips()
+        media_v.insertWidget(1, self.media_chips)
 
         self.grid = _make_grid()
         self.grid.clicked.connect(self._on_open_media)  # simple clic = ouvrir la fiche
@@ -319,6 +323,9 @@ class SearchTab(QWidget):
         raw_filters2.addWidget(self.excl_edit)
         raw_filters2.addStretch(1)
         raw_v.addLayout(raw_filters2)
+        # chips des filtres actifs de la section torrents (recalculés à chaque _render)
+        self.raw_chips = FilterChips()
+        raw_v.addWidget(self.raw_chips)
 
         self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
         self.table.setObjectName("rawTable")
@@ -596,6 +603,57 @@ class SearchTab(QWidget):
     def _on_media_filter_changed(self, *args) -> None:
         """Un filtre change -> re-rendu uniquement (filtrage client-side, JAMAIS de nouvelle recherche)."""
         self._render()
+
+    def _update_media_chips(self) -> None:
+        """Chips des filtres actifs de la section média (type/note/année/genre) :
+        purs filtres client-side, le reset remet le widget à défaut et le signal
+        connecté appelle _render() directement (pas de nouvelle recherche)."""
+        chips = []
+        if self.media_type_filter.currentData() is not None:
+            chips.append(("type", f"{tr('filter.type')} : {self.media_type_filter.currentText()}",
+                          lambda: self.media_type_filter.setCurrentIndex(0)))
+        if self.media_rating_filter.currentData() is not None:
+            chips.append(("rating", f"{tr('filter.rating')} : {self.media_rating_filter.currentText()}",
+                          lambda: self.media_rating_filter.setCurrentIndex(0)))
+        year = self.media_year_filter.value()
+        if year != self.media_year_filter.minimum():
+            chips.append(("year", f"{tr('filter.year')} : {year}",
+                          lambda: self.media_year_filter.setValue(self.media_year_filter.minimum())))
+        if self.media_genre_filter.currentData() is not None:
+            chips.append(("genre", f"{tr('filter.genre')} : {self.media_genre_filter.currentText()}",
+                          lambda: self.media_genre_filter.setCurrentIndex(0)))
+        self.media_chips.set_chips(chips)
+
+    def _reset_excl(self) -> None:
+        """Vide le champ d'exclusions (sans attendre le debounce) puis re-rend."""
+        self._raw_filter_timer.stop()
+        self.excl_edit.setText("")
+        self._render()
+
+    def _update_raw_chips(self) -> None:
+        """Chips des filtres actifs de la section torrents (qualité/seeders/source/
+        taille/exclusions) : purs filtres client-side, reset -> _render() direct."""
+        chips = []
+        q = self.quality_box.currentText()
+        if q and q != tr("filter.quality.all"):
+            chips.append(("quality", f"{tr('filter.quality')} : {q}",
+                          lambda: self.quality_box.setCurrentIndex(0)))
+        seeds = self.seeders_box.value()
+        if seeds:
+            chips.append(("seeders", f"{tr('raw.filter.seeders')} : ≥ {seeds}",
+                          lambda: self.seeders_box.setValue(0)))
+        src = self.source_filter.currentData()
+        if src is not None:
+            chips.append(("source", f"{tr('raw.filter.source')} : {src}",
+                          lambda: self.source_filter.setCurrentIndex(0)))
+        size = self.size_min_filter.value()
+        if size:
+            chips.append(("size", f"{tr('raw.filter.size')} : ≥ {size}",
+                          lambda: self.size_min_filter.setValue(0)))
+        excl = self.excl_edit.text().strip()
+        if excl:
+            chips.append(("exclude", f"{tr('raw.filter.exclude')} : {excl}", self._reset_excl))
+        self.raw_chips.set_chips(chips)
 
     @staticmethod
     def _rating_of(r: TorrentResult) -> float:
@@ -1023,7 +1081,8 @@ class SearchTab(QWidget):
             items = [r for r in items if r.source == src]
         min_go = self.size_min_filter.value()
         if min_go:
-            items = [r for r in items if (r.size or 0) >= min_go * 1_000_000_000]
+            # 1024**3 (GiB) comme format_size() qui affiche « Go » : le filtre colle à l'unité affichée
+            items = [r for r in items if (r.size or 0) >= min_go * 1024 ** 3]
         words = self.excl_edit.text().lower().split()
         if words:
             items = [r for r in items if not any(w in (r.title or "").lower() for w in words)]
@@ -1077,6 +1136,8 @@ class SearchTab(QWidget):
             if self.results:
                 parts.append(tr("search.summary.torrents").format(n=len(self._sorted())))  # compte apres filtres
             self.count_label.setText(" · ".join(parts))
+        self._update_media_chips()  # chips des filtres actifs, au même endroit que count_label
+        self._update_raw_chips()
         self._adjust_heights()
 
     @staticmethod

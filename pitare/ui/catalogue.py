@@ -21,6 +21,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from .carousel import CarouselList
+from .filter_chips import FilterChips
 from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
 
@@ -215,6 +216,10 @@ class CatalogueWidget(QWidget):
         self.retry_btn.clicked.connect(self.reload)
         bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
+        # chips des filtres actifs (ligne sous la barre de filtres) : recalculés
+        # à chaque _render_page, au même endroit que count_label
+        self.chips = FilterChips()
+        layout.addWidget(self.chips)
 
         # --- panneau « Découverte avancée » (repliable) : filtrage SERVEUR via
         # GET /api/{kind}/discover (patch daemon 0003) ; sur 404 (daemon non patché),
@@ -397,6 +402,7 @@ class CatalogueWidget(QWidget):
         liste, ou de genre/année quand la liste courante est "by_genre")."""
         if self._worker is not None and self._worker.isRunning():
             self._release_worker()  # annulation coopérative (graveyard), puis on relance avec l'état courant
+        self.retry_btn.setVisible(False)  # un nouveau chargement part : plus d'erreur affichée
         self.page = 0
         self.server_page = 0
         self.server_exhausted = False
@@ -581,8 +587,7 @@ class CatalogueWidget(QWidget):
         self.list_filter.setEnabled(True)
         self.all_results = []
         self.count_label.setText(tr("catalog.error").format(exc=message))
-        self.retry_btn.setVisible(True)
-        self.retry_btn.setVisible(False)
+        self.retry_btn.setVisible(True)  # le bouton existe pour ça : proposer de réessayer
         self._render_page()
 
     def _genre_name(self, genre_id):
@@ -601,6 +606,52 @@ class CatalogueWidget(QWidget):
                 or self.watched_filter.currentData() is not None
                 or self.library_filter.currentData() is not None
                 or bool(self._advanced_params()))
+
+    def _reset_advanced(self) -> None:
+        """Remet le panneau « Découverte avancée » à ses valeurs par défaut puis
+        recharge la source (via _apply_advanced -> reload)."""
+        self.adv_genre_list.blockSignals(True)
+        for i in range(self.adv_genre_list.count()):
+            self.adv_genre_list.item(i).setCheckState(Qt.CheckState.Unchecked)
+        self.adv_genre_list.blockSignals(False)
+        for combo in (self.adv_genre_mode, self.adv_lang, self.adv_country, self.adv_sort):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(False)
+        for spin in (self.adv_year_from, self.adv_year_to, self.adv_rating):
+            spin.blockSignals(True)
+        self.adv_year_from.setValue(self.adv_year_from.minimum())
+        self.adv_year_to.setValue(self.adv_year_to.maximum())
+        self.adv_rating.setValue(0)
+        for spin in (self.adv_year_from, self.adv_year_to, self.adv_rating):
+            spin.blockSignals(False)
+        self._apply_advanced()
+
+    def _update_chips(self) -> None:
+        """Chips des filtres actifs : un chip par filtre non par défaut. Le reset
+        remet le widget à sa valeur par défaut — le signal connecté à chaque
+        contrôle décide alors du rechargement : _render_page() pour un pur filtre
+        client-side, reload() quand ça change la source (liste « by_genre »)."""
+        chips = []
+        if self.genre_filter.currentData() is not None:
+            chips.append(("genre", f"{tr('filter.genre')} : {self.genre_filter.currentText()}",
+                          lambda: self.genre_filter.setCurrentIndex(0)))
+        year = self._current_year()
+        if year is not None:
+            chips.append(("year", f"{tr('filter.year')} : {year}",
+                          lambda: self.year_filter.setValue(self.year_filter.minimum())))
+        if self.rating_filter.currentData() is not None:
+            chips.append(("rating", f"{tr('filter.rating')} : {self.rating_filter.currentText()}",
+                          lambda: self.rating_filter.setCurrentIndex(0)))
+        if self.watched_filter.currentData() is not None:
+            chips.append(("watched", f"{tr('filter.watched')} : {self.watched_filter.currentText()}",
+                          lambda: self.watched_filter.setCurrentIndex(0)))
+        if self.library_filter.currentData() is not None:
+            chips.append(("library", f"{tr('filter.library')} : {self.library_filter.currentText()}",
+                          lambda: self.library_filter.setCurrentIndex(0)))
+        if self._advanced_params():
+            chips.append(("advanced", tr("catalog.filter.advanced"), self._reset_advanced))
+        self.chips.set_chips(chips)
 
     def _filtered(self) -> list[TorrentResult]:
         """Filtres CLIENT-SIDE sur les items chargés (la source = la liste choisie) :
@@ -691,6 +742,7 @@ class CatalogueWidget(QWidget):
             self.count_label.setText(tr("catalog.count.filtered").format(shown=len(items), loaded=len(self.all_results)))
         else:
             self.count_label.setText(tr("catalog.count").format(n=len(items)))
+        self._update_chips()  # chips des filtres actifs, au même endroit que count_label
         self.list_filter.setEnabled(self._worker is None)
         # auto-load (C3) : page filtrée vide mais le serveur a encore des résultats ->
         # on charge la page serveur suivante (son handler _on_server_page re-rendra)

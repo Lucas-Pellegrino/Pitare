@@ -38,6 +38,7 @@ from ..config import default_config_dir
 from ..daemon.client import ElementumClient
 from ..i18n import tr
 from .carousel import CarouselList
+from .filter_chips import FilterChips
 from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
@@ -208,6 +209,10 @@ class AnimeTab(QWidget):
         fbar.addWidget(self.advanced_btn)
         fbar.addStretch(1)
         layout.addLayout(fbar)
+        # chips des filtres actifs (ligne sous la barre de filtres) : recalculés
+        # à chaque reload()/_render_page(), au même endroit que count_label
+        self.chips = FilterChips()
+        layout.addWidget(self.chips)
 
         # --- panneau avance (repliable) ---
         self.advanced_panel = QWidget()
@@ -386,6 +391,71 @@ class AnimeTab(QWidget):
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)
 
+    def _reset_genres(self) -> None:
+        """Décoche tous les genres du panneau avancé puis recharge (filtre serveur)."""
+        self.genre_list.blockSignals(True)
+        for i in range(self.genre_list.count()):
+            self.genre_list.item(i).setCheckState(Qt.CheckState.Unchecked)
+        self.genre_list.blockSignals(False)
+        self.reload()
+
+    def _reset_tag(self) -> None:
+        """Vide le champ tag (sans attendre le debounce) puis recharge."""
+        self._filter_timer.stop()
+        self.tag_filter.setText("")
+        self.reload()
+
+    def _update_chips(self) -> None:
+        """Chips des filtres actifs : un chip par filtre non par défaut. Tous les
+        filtres anime partent côté serveur : le reset remet le widget à défaut et
+        le signal connecté appelle reload()."""
+        chips = []
+        if self.format_filter.currentData() is not None:
+            chips.append(("format", f"{tr('anime.filter.format')} {self.format_filter.currentText()}",
+                          lambda: self.format_filter.setCurrentIndex(0)))
+        if self.status_filter.currentData() is not None:
+            chips.append(("status", f"{tr('anime.filter.status')} {self.status_filter.currentText()}",
+                          lambda: self.status_filter.setCurrentIndex(0)))
+        if self.year_filter.currentData() is not None:
+            chips.append(("year", f"{tr('anime.filter.year')} {self.year_filter.currentText()}",
+                          lambda: self.year_filter.setCurrentIndex(0)))
+        if self.rating_filter.currentData() is not None:
+            chips.append(("rating", f"{tr('anime.filter.rating')} {self.rating_filter.currentText()}",
+                          lambda: self.rating_filter.setCurrentIndex(0)))
+        # tri : chip seulement si la combo diffère du preset de la liste choisie
+        _, kwargs = LISTS[self.list_filter.currentIndex()]
+        preset_sort = kwargs.get("sort")
+        if preset_sort and self.sort_filter.currentData() != preset_sort:
+            idx = self.sort_filter.findData(preset_sort)
+            chips.append(("sort", f"{tr('anime.filter.sort')} {self.sort_filter.currentText()}",
+                          lambda: self.sort_filter.setCurrentIndex(idx if idx >= 0 else 0)))
+        checked = [self.genre_list.item(i).text() for i in range(self.genre_list.count())
+                   if self.genre_list.item(i).checkState() == Qt.CheckState.Checked]
+        if checked:
+            label = f"{tr('anime.filter.genre')} {', '.join(checked)}"
+            if self.genre_mode.currentData() == "not":
+                label += f" ({tr('anime.filter.genre.mode.exclude')})"
+            chips.append(("genres", label, self._reset_genres))
+        if self.source_filter.currentData() is not None:
+            chips.append(("source", f"{tr('anime.filter.source')} {self.source_filter.currentText()}",
+                          lambda: self.source_filter.setCurrentIndex(0)))
+        if self.country_filter.currentData() is not None:
+            chips.append(("country", f"{tr('anime.filter.country')} {self.country_filter.currentText()}",
+                          lambda: self.country_filter.setCurrentIndex(0)))
+        tag = self.tag_filter.text().strip()
+        if tag:
+            chips.append(("tag", f"{tr('anime.filter.tag')} {tag}", self._reset_tag))
+        if self.duration_filter.value():
+            chips.append(("duration", f"{tr('anime.filter.duration')} {self.duration_filter.value()}",
+                          lambda: self.duration_filter.setValue(0)))
+        if self.episodes_filter.value():
+            chips.append(("episodes", f"{tr('anime.filter.episodes')} {self.episodes_filter.value()}",
+                          lambda: self.episodes_filter.setValue(0)))
+        if self.adult_check.isChecked():
+            chips.append(("adult", tr("anime.filter.adult"),
+                          lambda: self.adult_check.setChecked(False)))
+        self.chips.set_chips(chips)
+
     def _on_list_changed(self, idx: int) -> None:
         """A5 : le preset de tri de la liste choisie synchronise la combo tri."""
         _, kwargs = LISTS[idx]
@@ -424,6 +494,7 @@ class AnimeTab(QWidget):
         self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
         self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
+        self._update_chips()  # les chips reflètent les filtres dès le changement (avant le retour serveur)
         self._start(lambda: (True,) + browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
                                                           sort=sort, filters=filters))
 
@@ -494,6 +565,7 @@ class AnimeTab(QWidget):
         if self._total > len(items):
             count = f"{count} / {self._total}"
         self.count_label.setText(count)
+        self._update_chips()  # chips des filtres actifs, au même endroit que count_label
 
     def _prev_page(self) -> None:
         if self.page > 0:
