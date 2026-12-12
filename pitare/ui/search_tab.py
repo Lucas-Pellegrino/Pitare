@@ -49,6 +49,7 @@ RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.
 RAW_PAGE_SIZE = 50
 RAW_MAX_ROWS = 14  # hauteur max de la table torrents dans la section scrollable
 ANIME_PAGE_SIZE = 8  # nb de résultats AniList demandés par recherche unifiée
+SEARCH_LIMIT = 20  # nb de résultats TMDB par type (movie/show) et par page dans la recherche unifiée
 # colonnes triables : index -> (champ, desc par defaut)
 RAW_SORT_KEYS = {0: ("title", False), 1: ("quality", False), 2: ("size", True), 3: ("seeders", True), 4: ("source", False)}
 
@@ -60,7 +61,7 @@ class _SearchWorker(QThread):
     (jamais de terminate() : unsafe sur un thread bloque dans un appel HTTP).
     """
 
-    done = Signal(list)
+    done = Signal(list)  # list[TorrentResult], ou [items, total_pages] pour la source tmdb
     failed = Signal(str)
     progress = Signal(int, int, list)  # done, total, waiting (recherche brute NDJSON)
     partial = Signal(list)  # resultats partiels NDJSON (un event "streams" par provider)
@@ -69,6 +70,14 @@ class _SearchWorker(QThread):
         super().__init__()
         self._fn = fn
         self.cancelled = False
+        # keepalive : garde la reference du wrapper jusqu'au 'finished' REEL du thread.
+        # Sans ca, un pop de _workers entre done.emit() (dans run) et la fin de run()
+        # detruit le QThread C++ encore running -> abort natif du process.
+        self._keepalive = self
+        self.finished.connect(self._drop_keepalive)
+
+    def _drop_keepalive(self) -> None:
+        self._keepalive = None
 
     def run(self) -> None:
         try:
@@ -98,6 +107,8 @@ class SearchTab(QWidget):
         self._home_loaded = False
         self.results: list[TorrentResult] = []  # torrents bruts (section Torrents)
         self.tmdb_results: list[TorrentResult] = []  # films & séries TMDB
+        self._tmdb_page = 1  # dernière page TMDB chargée (movie + show)
+        self._tmdb_has_more = False  # le daemon a encore des pages (total_pages > page)
         self.anime_results: list[TorrentResult] = []  # anime AniList
         self._local_results: list[TorrentResult] = []  # entrees bibliothèque (recherche globale)
         self._workers: dict[str, _SearchWorker] = {}  # source -> worker en cours
@@ -203,10 +214,55 @@ class SearchTab(QWidget):
         local_v.addWidget(self.local_grid)
 
         self.sec_media, self.sec_media_header, media_v = _make_section("search.section.media", "media", allow_grid=True)
+
+        # filtres client-side de la section Films & séries (aucune nouvelle recherche :
+        # un changement de filtre ne fait que re-rendre la grille, voir _on_media_filter_changed)
+        media_filters = QHBoxLayout()
+        media_filters.setSpacing(8)
+        media_filters.addWidget(QLabel(tr("filter.type") + " :"))
+        self.media_type_filter = QComboBox()
+        self.media_type_filter.addItem(tr("search.filter.type.all"), None)
+        self.media_type_filter.addItem(tr("search.filter.type.movies"), "movie")
+        self.media_type_filter.addItem(tr("search.filter.type.shows"), "show")
+        media_filters.addWidget(self.media_type_filter)
+
+        media_filters.addWidget(QLabel(tr("filter.rating") + " :"))
+        self.media_rating_filter = QComboBox()
+        self.media_rating_filter.addItem(tr("filter.rating.all"), None)
+        for note in (6.0, 7.0, 8.0, 9.0):
+            self.media_rating_filter.addItem(f"≥ {note:g}", note)
+        media_filters.addWidget(self.media_rating_filter)
+
+        media_filters.addWidget(QLabel(tr("filter.year") + " :"))
+        self.media_year_filter = QSpinBox()
+        self.media_year_filter.setRange(1870, 2100)  # bornes validées côté serveur (catalog.go)
+        self.media_year_filter.setSpecialValueText(tr("filter.year.all"))  # value == minimum -> « Toutes »
+        self.media_year_filter.setMaximumWidth(110)
+        media_filters.addWidget(self.media_year_filter)
+
+        media_filters.addWidget(QLabel(tr("filter.genre") + " :"))
+        self.media_genre_filter = QComboBox()
+        self.media_genre_filter.addItem(tr("filter.genre.all"), None)  # peuplée depuis /api/{kind}/genres
+        media_filters.addWidget(self.media_genre_filter)
+        media_filters.addStretch(1)
+        # connect après le peuplement initial : pas de signal parasite pendant le __init__
+        self.media_type_filter.currentIndexChanged.connect(self._on_media_filter_changed)
+        self.media_rating_filter.currentIndexChanged.connect(self._on_media_filter_changed)
+        self.media_year_filter.valueChanged.connect(self._on_media_filter_changed)
+        self.media_genre_filter.currentIndexChanged.connect(self._on_media_filter_changed)
+        media_v.insertLayout(0, media_filters)  # au-dessus de la grille
+
         self.grid = _make_grid()
         self.grid.clicked.connect(self._on_open_media)  # simple clic = ouvrir la fiche
         self.grid.itemActivated.connect(self._on_open_media)  # Entrée clavier
         media_v.addWidget(self.grid)
+
+        # « Voir plus » : charge la page TMDB suivante (movie + show) quand total_pages > page
+        self.media_more_btn = QPushButton(tr("search.media.more"))
+        self.media_more_btn.setObjectName("secondary")
+        self.media_more_btn.setVisible(False)
+        self.media_more_btn.clicked.connect(self._on_media_voir_plus)
+        media_v.addWidget(self.media_more_btn)
 
         self.sec_anime, self.sec_anime_header, anime_v = _make_section("search.section.anime", "anime", allow_grid=True)
         self.anime_grid = _make_grid()
@@ -300,6 +356,9 @@ class SearchTab(QWidget):
         for sec in (self.sec_local, self.sec_media, self.sec_anime, self.sec_raw):
             sec.setVisible(False)
 
+        # genres TMDB localisés (movies + shows fusionnés, dedup par id) pour le filtre Genre
+        self._load_media_genres()
+
     def run_search(self, query: str, local: list | None = None) -> None:
         """Lance une recherche depuis la barre globale de la fenetre principale.
 
@@ -329,12 +388,14 @@ class SearchTab(QWidget):
         self._sort_desc = False
         self.results = []
         self.tmdb_results = []
+        self._tmdb_page = 1
+        self._tmdb_has_more = False
         self.anime_results = []
         self.retry_btn.setVisible(False)
         self._search_active = True
         self._set_loading(True, tr("search.running"))
         self._render()
-        self._spawn("tmdb", _SearchWorker(lambda: self.client.search(query)), self._on_tmdb_done)
+        self._spawn("tmdb", _SearchWorker(lambda: self._fetch_tmdb(query, 1)), self._on_tmdb_done)
         self._spawn("anime", _SearchWorker(lambda: self._fetch_anime(query)), self._on_anime_done)
         self._spawn_raw(query)
 
@@ -399,22 +460,184 @@ class SearchTab(QWidget):
                 self.retry_btn.setVisible(False)
         self._render()
 
-    def _on_tmdb_done(self, results: list) -> None:
-        # client.search interroge movie ET show : dedup par (type, tmdb_id)
+    # --- source TMDB (films & séries) : search_page paginee + « Voir plus » -----
+
+    def _fetch_tmdb(self, query: str, page: int):
+        """Une page de la recherche TMDB : movie ET show via search_page (un appel par type,
+        le daemon ne prend qu'un type à la fois). Retourne (items, total_pages max)."""
+        search_page = getattr(self.client, "search_page", None)
+        if search_page is None:  # client minimal (tests) : repli sur search() sans meta
+            return [self.client.search(query), 1]
+        pages = [search_page(query, t, page=page, limit=SEARCH_LIMIT) for t in ("movie", "show")]
+        items = [r for p in pages for r in p.items]
+        total_pages = max((p.total_pages for p in pages), default=1)
+        return [items, total_pages]  # payload list (signal done = Signal(list))
+
+    @staticmethod
+    def _tmdb_key(r: TorrentResult):
+        tmdb_id = r.extra.get("tmdb_id") if isinstance(r.extra, dict) else None
+        return (r.media_type, tmdb_id if tmdb_id else r.title)  # repli sur le titre si pas de tmdb_id
+
+    def _dedup_tmdb(self, results: list, base: list | None = None) -> list:
+        """Dedup par (type, tmdb_id) au-dessus de `base` (résultats déjà chargés)."""
         local_uris = {r.uri for r in self._local_results}
-        seen: set = set()
-        unique: list[TorrentResult] = []
+        seen = {self._tmdb_key(r) for r in (base or [])}
+        out = list(base or [])
         for r in results:
             if r.uri in local_uris:
                 continue
-            tmdb_id = r.extra.get("tmdb_id") if isinstance(r.extra, dict) else None
-            key = (r.media_type, tmdb_id if tmdb_id else r.title)  # repli sur le titre si pas de tmdb_id
+            key = self._tmdb_key(r)
             if key in seen:
                 continue
             seen.add(key)
-            unique.append(r)
-        self.tmdb_results = unique
+            out.append(r)
+        return out
+
+    @staticmethod
+    def _tmdb_payload(payload):
+        """(items, total_pages) depuis le payload du worker : [items, total_pages] ou liste nue."""
+        if (isinstance(payload, list) and len(payload) == 2
+                and isinstance(payload[0], list) and isinstance(payload[1], int)):
+            return payload[0], payload[1]
+        return payload, 1
+
+    def _on_tmdb_done(self, payload) -> None:
+        # payload = [items, total_pages] ; search_page interroge movie ET show : dedup par (type, tmdb_id)
+        results, total_pages = self._tmdb_payload(payload)
+        self.tmdb_results = self._dedup_tmdb(results)
+        self._tmdb_page = 1
+        self._tmdb_has_more = total_pages > 1
         self._render()
+
+    def _on_media_voir_plus(self) -> None:
+        """« Voir plus » : charge la page TMDB suivante (movie + show) et l'ajoute aux résultats."""
+        w = self._workers.get("tmdb_more")
+        if w is not None and w.isRunning():
+            return  # chargement déjà en cours
+        if self._loading or not self._tmdb_has_more:
+            return
+        query = self.current_query.strip()
+        if not query:
+            return
+        next_page = self._tmdb_page + 1
+        self._spawn("tmdb_more", _SearchWorker(lambda: self._fetch_tmdb(query, next_page)), self._on_tmdb_more_done)
+
+    def _on_tmdb_more_done(self, payload) -> None:
+        results, total_pages = self._tmdb_payload(payload)
+        if total_pages <= self._tmdb_page:  # repli : liste nue (pas de meta)
+            total_pages = self._tmdb_page + 1
+        self.tmdb_results = self._dedup_tmdb(results, base=self.tmdb_results)
+        self._tmdb_page += 1
+        self._tmdb_has_more = total_pages > self._tmdb_page
+        self._render()
+
+    # --- filtres client-side de la section Films & séries ----------------------
+
+    def _load_media_genres(self) -> None:
+        """Genres TMDB localisés (movies + shows fusionnés, dedup par id) pour le filtre Genre."""
+        genres_fn = getattr(self.client, "genres", None)
+        if genres_fn is None:
+            return
+
+        def fn() -> list:
+            merged: dict[int, dict] = {}
+            for kind in ("movies", "shows"):
+                try:
+                    for g in genres_fn(kind) or []:
+                        if isinstance(g, dict) and g.get("id") is not None:
+                            merged.setdefault(int(g["id"]), g)
+                except Exception:
+                    pass  # un kind indisponible ne bloque pas l'autre
+            return [merged[k] for k in sorted(merged)]
+
+        self._spawn("genres", _SearchWorker(fn), self._on_genres_done)
+
+    def _on_genres_done(self, genres: list) -> None:
+        if not genres:
+            return
+        current = self.media_genre_filter.currentData()
+        self.media_genre_filter.blockSignals(True)
+        self.media_genre_filter.clear()
+        self.media_genre_filter.addItem(tr("filter.genre.all"), None)
+        for g in genres:
+            self.media_genre_filter.addItem(str(g.get("name") or g.get("id")), int(g.get("id")))
+        idx = self.media_genre_filter.findData(current)
+        self.media_genre_filter.setCurrentIndex(idx if idx >= 0 else 0)  # restaure la sélection
+        self.media_genre_filter.blockSignals(False)
+
+    def _on_media_filter_changed(self, *args) -> None:
+        """Un filtre change -> re-rendu uniquement (filtrage client-side, JAMAIS de nouvelle recherche)."""
+        self._render()
+
+    @staticmethod
+    def _rating_of(r: TorrentResult) -> float:
+        extra = r.extra if isinstance(r.extra, dict) else {}
+        for k in ("rating", "vote_average"):
+            v = extra.get(k)
+            if v is None:
+                continue
+            try:
+                return float(v)
+            except (TypeError, ValueError):
+                continue
+        return 0.0
+
+    @staticmethod
+    def _year_of(r: TorrentResult) -> str:
+        extra = r.extra if isinstance(r.extra, dict) else {}
+        y = extra.get("year")
+        if y:
+            return str(y)[:4]
+        for k in ("release_date", "first_air_date"):
+            d = extra.get(k)
+            if d:
+                return str(d)[:4]
+        return ""
+
+    def _filtered_tmdb(self) -> list[TorrentResult]:
+        """Filtres client-side (type/note/année/genre) appliqués à self.tmdb_results."""
+        items = list(self.tmdb_results)
+
+        type_data = self.media_type_filter.currentData()
+        if type_data:
+            items = [r for r in items if (r.media_type or "") == type_data]
+
+        rating_min = self.media_rating_filter.currentData()
+        if rating_min is not None:
+            items = [r for r in items if self._rating_of(r) >= float(rating_min)]
+
+        year_val = self.media_year_filter.value()
+        if year_val != self.media_year_filter.minimum():  # minimum = « Toutes » (specialValueText)
+            items = [r for r in items if self._year_of(r) == str(year_val)]
+
+        genre_id = self.media_genre_filter.currentData()
+        if genre_id is not None:
+            gid = int(genre_id)
+            gname = self.media_genre_filter.currentText()
+
+            def _gmatch(r) -> bool:
+                extra = r.extra if isinstance(r.extra, dict) else {}
+                try:
+                    if gid in [int(x) for x in (extra.get("genre_ids") or [])]:
+                        return True
+                except (TypeError, ValueError):
+                    pass
+                for g in extra.get("genres") or []:
+                    if isinstance(g, dict):
+                        try:
+                            if int(g.get("id") or -1) == gid:
+                                return True
+                        except (TypeError, ValueError):
+                            pass
+                        if str(g.get("name") or "") == gname:
+                            return True
+                    elif str(g) == gname:
+                        return True
+                return False
+
+            items = [r for r in items if _gmatch(r)]
+
+        return items
 
     def _on_anime_done(self, results: list) -> None:
         self.anime_results = list(results)
@@ -796,9 +1019,11 @@ class SearchTab(QWidget):
             self._local_thumb_items, "search.section.local", lambda r: tr("search.local.chip"),
         )
         self._render_grid_section(
-            "media", self.sec_media, self.grid, self.tmdb_results,
+            "media", self.sec_media, self.grid, self._filtered_tmdb(),
             self._thumb_items, "search.section.media", self._media_chip,
         )
+        # « Voir plus » visible s'il reste des pages TMDB (et hors chargement)
+        self.media_more_btn.setVisible(self._searched and self._tmdb_has_more and not self._loading)
         self._render_grid_section(
             "anime", self.sec_anime, self.anime_grid, self.anime_results,
             self._anime_thumb_items, "search.section.anime", self._anime_chip,
@@ -944,7 +1169,7 @@ class SearchTab(QWidget):
         cols = max(1, (self.scroll.viewport().width() - 8) // (CARD_SIZE.width() + 16))
         for key, grid, items in (
             ("local", self.local_grid, self._local_results),
-            ("media", self.grid, self.tmdb_results),
+            ("media", self.grid, self._filtered_tmdb()),
             ("anime", self.anime_grid, self.anime_results),
         ):
             n = len(items)

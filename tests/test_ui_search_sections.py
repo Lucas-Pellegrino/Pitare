@@ -36,12 +36,14 @@ def _no_anime_network(monkeypatch):
 class FakeSession:
     def __init__(self, routes):
         self.routes = routes
+        self.requests = []  # historique {"method", "url", "params"} pour verifier les appels
 
     def request(self, method, url, params=None, json=None, timeout=None, stream=False):
+        self.requests.append({"method": method, "url": url, "params": dict(params or {})})
         for route in self.routes:
             if not url.endswith(route[0]):
                 continue
-            payload = route[1]
+            payload = route[1](params) if callable(route[1]) else route[1]
 
             class Resp:
                 status_code = 200
@@ -65,14 +67,32 @@ def wait_search(tab, timeout=5.0):
     return not tab._workers and not tab._loading
 
 
-def make_tab():
+def _default_search_payload(params=None):
+    """Reponse /api/search paginee (MediaItemPage) : page 1 = 2 films, page 2 = 1 film + 1 serie."""
+    params = params or {}
+    page = int(params.get("page", 1) or 1)
+    if page <= 1:
+        items = [
+            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7, "genre_ids": [28]},
+            {"type": "movie", "tmdb_id": 604, "title": "The Matrix Reloaded", "year": 2003, "rating": 7.2, "genre_ids": [28]},
+        ]
+    else:
+        items = [
+            {"type": "movie", "tmdb_id": 605, "title": "The Matrix Revolutions", "year": 2003, "rating": 6.6, "genre_ids": [28]},
+            {"type": "show", "tmdb_id": 606, "title": "The Matrix Series", "year": 2024, "rating": 7.5, "genre_ids": [18]},
+        ]
+    return {"items": items, "page": page, "limit": 20, "total_pages": 2, "total_results": 35}
+
+
+def make_tab(search_payload=None):
     from pitare.ui.search_tab import SearchTab
 
+    payload = _default_search_payload if search_payload is None else search_payload
     routes = [
-        ("/api/search", {"items": [
-            {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
-            {"type": "movie", "tmdb_id": 604, "title": "The Matrix Reloaded", "year": 2003, "rating": 7.2},
-        ]}),
+        ("/api/search", payload),
+        ("/api/movies/genres", [{"id": 28, "name": "Action"}, {"id": 18, "name": "Drame"},
+                                {"id": 35, "name": "Comédie"}]),
+        ("/api/shows/genres", [{"id": 10759, "name": "Action & Aventure"}, {"id": 18, "name": "Drame"}]),
         ("/api/search/torrents", [
             {"uri": "magnet:?xt=urn:btih:" + "a" * 40, "name": "Zeta.1080p", "resolution": "1080p",
              "size_bytes": 100, "seeds": 5, "info_hash": "a" * 40},
@@ -83,6 +103,23 @@ def make_tab():
     tab._on_search()
     assert wait_search(tab)
     return tab
+
+
+def make_media(title, media_type, rating=None, year=None, genres=None, tmdb_id=None):
+    extra = {}
+    if rating is not None:
+        extra["rating"] = rating
+    if year is not None:
+        extra["year"] = year
+    if genres is not None:
+        extra["genres"] = genres
+    if tmdb_id is not None:
+        extra["tmdb_id"] = tmdb_id
+    return TorrentResult(title=title, uri="", media_type=media_type, extra=extra)
+
+
+def _search_calls(tab):
+    return [r for r in tab.client._session.requests if r["url"].endswith("/api/search")]
 
 
 # --- anti double lancement ---------------------------------------------------
@@ -259,4 +296,87 @@ def test_hover_preview_poster_to_backdrop(app):
     assert not item.icon().isNull() and item.icon().cacheKey() != original_icon.cacheKey()
     tab._hover_preview(None, None)  # leave -> restaure le poster
     assert item.icon().cacheKey() == original_icon.cacheKey()
+    tab.close()
+
+
+# --- filtres de la section Films & séries + bouton « Voir plus » (R2/R3) -----
+
+
+def test_media_filters_type_rating_year_genre_client_side(app):
+    """Les filtres Type/Note/Année/Genre de la section média s'appliquent client-side."""
+    tab = make_tab()
+    tab.tmdb_results = [
+        make_media("Film A", "movie", rating=8.0, year=2020, genres=[{"id": 28, "name": "Action"}], tmdb_id=1),
+        make_media("Serie B", "show", rating=6.0, year=2024, genres=[{"id": 18, "name": "Drame"}], tmdb_id=2),
+    ]
+    assert sorted(r.title for r in tab._filtered_tmdb()) == ["Film A", "Serie B"]
+
+    tab.media_type_filter.setCurrentIndex(tab.media_type_filter.findData("movie"))  # Films
+    assert [r.title for r in tab._filtered_tmdb()] == ["Film A"]
+    tab.media_type_filter.setCurrentIndex(0)  # Tous
+
+    tab.media_rating_filter.setCurrentIndex(tab.media_rating_filter.findData(7.0))  # >= 7
+    assert [r.title for r in tab._filtered_tmdb()] == ["Film A"]
+    tab.media_rating_filter.setCurrentIndex(0)
+
+    tab.media_year_filter.setValue(2024)
+    assert [r.title for r in tab._filtered_tmdb()] == ["Serie B"]
+    tab.media_year_filter.setValue(tab.media_year_filter.minimum())  # "Toutes"
+
+    idx = tab.media_genre_filter.findData(28)
+    assert idx >= 0  # genres charges depuis /api/{movies|shows}/genres
+    tab.media_genre_filter.setCurrentIndex(idx)
+    assert [r.title for r in tab._filtered_tmdb()] == ["Film A"]
+    tab.close()
+
+
+def test_media_filter_change_does_not_retrigger_search(app):
+    """Changer un filtre ne relance aucune recherche : juste un re-rendu."""
+    tab = make_tab()
+    tab.run_search("matrix", local=[])
+    assert wait_search(tab)
+    n = len(_search_calls(tab))
+    tab.media_rating_filter.setCurrentIndex(2)
+    tab.media_type_filter.setCurrentIndex(1)
+    tab.media_year_filter.setValue(2000)
+    QTest.qWait(50)
+    assert len(_search_calls(tab)) == n
+    tab.close()
+
+
+def test_media_voir_plus_fetches_page_2_and_appends(app):
+    """« Voir plus » charge la page 2 (movie + show) et l'ajoute (dedup par (type, tmdb_id))."""
+    tab = make_tab()
+    tab.run_search("matrix", local=[])
+    assert wait_search(tab)
+    assert tab._tmdb_page == 1 and tab._tmdb_has_more is True
+    assert tab.media_more_btn.isVisibleTo(tab)
+    before = len(tab.tmdb_results)
+
+    tab._on_media_voir_plus()
+    assert wait_search(tab)
+
+    assert tab._tmdb_page == 2
+    assert tab._tmdb_has_more is False  # total_pages == 2 -> epuise
+    calls = _search_calls(tab)[-2:]
+    assert {c["params"].get("type") for c in calls} == {"movie", "show"}
+    assert all(int(c["params"].get("page")) == 2 for c in calls)
+    assert all(int(c["params"].get("limit")) == 20 for c in calls)
+    assert len(tab.tmdb_results) > before
+    keys = [(r.media_type, r.extra.get("tmdb_id")) for r in tab.tmdb_results]
+    assert len(keys) == len(set(keys))  # pas de doublon
+    assert not tab.media_more_btn.isVisibleTo(tab)  # epuise -> bouton masque
+    tab.close()
+
+
+def test_media_voir_plus_hidden_when_exhausted(app):
+    """total_pages == 1 : le bouton « Voir plus » reste masque."""
+    payload = {"items": [
+        {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
+    ], "page": 1, "limit": 20, "total_pages": 1, "total_results": 1}
+    tab = make_tab(search_payload=payload)
+    tab.run_search("matrix", local=[])
+    assert wait_search(tab)
+    assert tab._tmdb_page == 1 and tab._tmdb_has_more is False
+    assert tab.media_more_btn.isVisibleTo(tab) is False
     tab.close()

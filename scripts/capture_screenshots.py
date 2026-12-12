@@ -90,7 +90,9 @@ class Stub(BaseHTTPRequestHandler):
         if path == "/api/system/info" or path == "/status":
             self._json({"version": "stub", "settings_source": "file"})
         elif path == "/api/search":
-            self._json(MEDIA)
+            # search_page (meta MediaItemPage) : total_pages=2 -> bouton « Voir plus » visible
+            self._json(dict(MEDIA, page=1, limit=20, total_pages=2,
+                            total_results=len(MEDIA["items"]) + 15))
         elif path == "/api/search/torrents":
             self._json(STREAMS)
         elif "/lists/" in path:
