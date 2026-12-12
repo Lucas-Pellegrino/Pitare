@@ -353,3 +353,28 @@ def test_placeholder_for_propagates_initials(app):
     c = placeholder_for("Big Buck", size)
     d = placeholder_pixmap("Big Buck", size)
     assert c.toImage() == d.toImage()  # défaut : initiales présentes
+
+
+def test_elide_title_lines_tronque_proprement_avec_ellipsis(app):
+    """N4 : titre long -> <= max_lines lignes, chaque ligne tient dans max_width,
+    et la derniere ligne se termine par « … » (tronqué proprement, plus coupé en plein mot)."""
+    from PySide6.QtGui import QFont, QFontMetrics
+
+    from pitare.ui.thumbnails import elide_title_lines
+
+    font = QFont()
+    lines = elide_title_lines("Debian 13.2.0 amd64 netinst ISO 12.5", font, 120, 2)
+    assert 1 <= len(lines) <= 2
+    fm = QFontMetrics(font)
+    for ln in lines:
+        assert fm.horizontalAdvance(ln) <= 120
+    assert lines[-1].endswith("…")  # tronqué proprement
+
+
+def test_elide_title_lines_titre_court_inchange(app):
+    """N4 : un titre qui tient sur une ligne est renvoye tel quel, sans « … »."""
+    from PySide6.QtGui import QFont
+
+    from pitare.ui.thumbnails import elide_title_lines
+
+    assert elide_title_lines("Sintel", QFont(), 120, 2) == ["Sintel"]

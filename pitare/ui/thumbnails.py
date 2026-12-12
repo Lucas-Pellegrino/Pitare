@@ -8,7 +8,7 @@ from pathlib import Path
 
 import requests
 from PySide6.QtCore import QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
-from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
 
 CARD_SIZE = QSize(200, 267)
 
@@ -222,6 +222,44 @@ def _draw_chip(p: QPainter, text: str, right: int, top: int) -> None:
     p.drawText(cx, top, chip_w, chip_h, Qt.AlignmentFlag.AlignCenter, text)
 
 
+
+def elide_title_lines(title: str, font: QFont, max_width: int, max_lines: int = 2) -> list[str]:
+    """Découpe `title` en au plus `max_lines` lignes, chaque ligne tenant dans
+    `max_width` : wrap glouton mot par mot, puis si tout ne tient pas la dernière
+    ligne est elidée avec « … » (QFontMetrics.elidedText, ElideRight).
+    N4 : plus de titre coupé en plein mot sans ellipse."""
+    fm = QFontMetrics(font)
+    if max_lines < 1:
+        return []
+    text = " ".join(title.split())
+    if not text:
+        return []
+    if fm.horizontalAdvance(text) <= max_width:
+        return [text]
+    # wrap glouton mot par mot
+    lines: list[str] = []
+    cur = ""
+    for word in text.split(" "):
+        cand = f"{cur} {word}" if cur else word
+        if fm.horizontalAdvance(cand) <= max_width:
+            cur = cand
+        else:
+            if cur:
+                lines.append(cur)
+            cur = word
+    if cur:
+        lines.append(cur)
+    # un mot isolé plus large que max_width est elidé sur sa propre ligne
+    lines = [fm.elidedText(ln, Qt.TextElideMode.ElideRight, max_width) for ln in lines]
+    if len(lines) <= max_lines:
+        return lines
+    # trop de lignes : on garde max_lines-1 lignes pleines, le reste est elidé sur la dernière
+    kept = lines[: max_lines - 1]
+    rest = " ".join(lines[max_lines - 1 :])
+    kept.append(fm.elidedText(rest, Qt.TextElideMode.ElideRight, max_width))
+    return kept
+
+
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0,
                  watched: bool = False, in_library: bool = False, year: str | None = None,
                  theme: str = "dark") -> QPixmap:
@@ -278,20 +316,17 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
         check.lineTo(cx - 1.5, cy + 4.5)
         check.lineTo(cx + 6.0, cy - 4.5)
         p.drawPath(check)
-    # titre avec ombre portée, wrap sur 2 lignes max avec « … » (lisible sur n'importe quel poster)
-    p.setFont(QFont("DejaVu Sans", 12, QFont.Weight.Bold))
+    # titre avec ombre portée, 2 lignes max elidées « … » via elide_title_lines (N4 : plus de coupure en plein mot)
+    title_font = QFont("DejaVu Sans", 12, QFont.Weight.Bold)
+    p.setFont(title_font)
     metrics = p.fontMetrics()
     max_w = CARD_SIZE.width() - 20
     line_h = metrics.height() + 2
-    flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom | Qt.TextFlag.TextWordWrap
-    text = title
-    truncated = False
-    while text and metrics.boundingRect(QRect(0, 0, max_w, 6 * line_h), int(flags), text).height() > 2 * line_h:
-        text = text[:-1]
-        truncated = True
-    if truncated:
-        text = text.rstrip() + "…"
-    rect = QRect(10, CARD_SIZE.height() - 22 - 2 * line_h, max_w, 2 * line_h)  # marge sous le titre (bord arrondi + barre de progression)
+    title_lines = elide_title_lines(title, title_font, max_w, 2)
+    flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom
+    text = "\n".join(title_lines)
+    n_lines = max(1, len(title_lines))
+    rect = QRect(10, CARD_SIZE.height() - 22 - n_lines * line_h, max_w, n_lines * line_h)  # marge sous le titre (bord arrondi + barre de progression)
     p.setPen(QColor(0, 0, 0, 130))
     p.drawText(rect.adjusted(0, 1, 0, 1), int(flags), text)
     p.setPen(QColor(255, 255, 255))
