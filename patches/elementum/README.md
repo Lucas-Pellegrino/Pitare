@@ -41,6 +41,42 @@ inchangé). Utilisé par le handler `SearchTorrents` du patch 0001.
 - `providers/burst/search.go` : signature + appel `onResults` dans la goroutine provider
 - `providers/builtin.go` : appel existant complété avec `nil`
 
+## 0003-api-discover.patch
+
+**Quoi :** expose `GET /api/movies/discover` et `GET /api/shows/discover` — le TMDB discover en
+filtrage serveur : multi-genres `with_genres` (virgule = AND, pipe = OR), plage d'années
+`date.gte`/`date.lte` (une année, étendue en `<champ date>.gte/.lte`), langue d'origine
+`with_original_language`, pays `with_origin_country`, casting `with_cast` (films uniquement),
+note min `vote_average.gte`, votes min `vote_count.gte`, tri `sort_by` whitelisté
+(`popularity`/`vote_average`/`vote_count`/`release_date`/`title` en asc/desc, repli
+`popularity.desc` si inconnu), plus `page`/`limit`/`lang`. Réponse : `MediaItemPage` annotée
+(watched/library/progress), comme les listes du catalogue.
+
+**Fichiers touchés :**
+
+- `api/json/discover.go` (nouveau) : `discoverParams` (mapping query → `napping.Params`, cf.
+  `api/advanced_search.go advancedSearchParams`) et les handlers `DiscoverMovies`/`DiscoverShows`
+  qui appellent `tmdb.DiscoverMovies`/`tmdb.DiscoverShows(..., tmdb.Lite)` puis répondent
+  `mediaPage(annotate(...))`. Validation avant tout appel upstream : `page`/`limit`/`lang` via
+  `args` (400), année `date.gte/lte` bornée 1870-2100 (400), page au-delà des 500 pages servies
+  par TMDB → page vide sans appel. TMDB en échec → 502 `internal_error`.
+- `api/json/server.go` : `group.GET("/movies/discover", Server{}.DiscoverMovies)` et
+  `group.GET("/shows/discover", Server{}.DiscoverShows)` dans `Register()`, juste après la route
+  `/search/torrents` du patch 0001. Hors spec OpenAPI générée, comme 0001 ; pas de conflit de
+  route (`/movies/genres` coexiste déjà avec `/movies/:tmdb_id`).
+- `api/json/discover_test.go` (nouveau) : tests unitaires de `discoverParams` (genres, années,
+  whitelist des tris, `with_cast` films-only) et tests de handlers avec TMDB stubbé (200 +
+  params transmis upstream, 400 avant tout appel upstream, 502 si TMDB down).
+
+**Pourquoi :** les filtres riches du catalogue (multi-genres, plage d'années, tri serveur, note
+min) n'existent côté serveur que via discover ; `by_genre` ne accepte qu'un seul genre et une
+seule année. Le filtrage serveur évite aussi de charger des pages entières pour les filtrer côté
+client.
+
+**Fallback client :** le patch n'est présent que dans les daemons buildés après ce commit. Le
+client Python appelle `/api/{movies|shows}/discover` et retombe sur `list_page("by_genre")` +
+filtres client-side quand le daemon répond 404 (`DaemonError.status == 404`).
+
 ## Suivre les mises à jour upstream (procédure)
 
 ```bash

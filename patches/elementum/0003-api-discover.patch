@@ -1,0 +1,449 @@
+diff --git a/api/json/discover.go b/api/json/discover.go
+new file mode 100644
+index 0000000..792d3df
+--- /dev/null
++++ b/api/json/discover.go
+@@ -0,0 +1,132 @@
++package jsonapi
++
++import (
++	"net/http"
++	"regexp"
++	"strconv"
++
++	"github.com/gin-gonic/gin"
++	"github.com/jmcvetta/napping"
++
++	"github.com/elgatito/elementum/tmdb"
++)
++
++// Pitare patch: TMDB discover exposed as JSON API, for server-side filtering (multi-genres,
++// year range, original language, sort, min votes/score). The param mapping mirrors
++// api/advanced_search.go advancedSearchParams; the answers reuse the catalog helpers.
++
++var discoverYearRe = regexp.MustCompile(`^\d{4}$`)
++
++// discoverSorts whitelists sort_by and maps the generic names to the media type's fields:
++// release_date.* -> primary_release_date.* (movies) / first_air_date.* (shows), title.* -> title.* / name.*.
++func discoverSorts(dateField, titleField string) map[string]string {
++	return map[string]string{
++		"popularity.desc": "popularity.desc", "popularity.asc": "popularity.asc",
++		"vote_average.desc": "vote_average.desc", "vote_average.asc": "vote_average.asc",
++		"vote_count.desc": "vote_count.desc", "vote_count.asc": "vote_count.asc",
++		"release_date.desc": dateField + ".desc", "release_date.asc": dateField + ".asc",
++		"title.asc": titleField + ".asc", "title.desc": titleField + ".desc",
++	}
++}
++
++// discoverParams maps the query params of /api/{movies|shows}/discover to TMDB discover params:
++// with_genres (comma = AND, pipe = OR), with_original_language, with_origin_country, with_cast
++// (movies only, TMDB discover/tv has no cast filter), vote_average.gte, vote_count.gte,
++// date.gte/date.lte (a year, expanded to <date field>.gte/.lte), sort_by (whitelisted, an unknown
++// value falls back to popularity.desc and is never forwarded). A bad year fails 400 before any
++// upstream call.
++func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure) {
++	dateField, titleField := "primary_release_date", "title"
++	if mediaType == "shows" {
++		dateField, titleField = "first_air_date", "name"
++	}
++	p := napping.Params{}
++	keys := []string{"with_genres", "with_original_language", "with_origin_country", "vote_average.gte", "vote_count.gte"}
++	if mediaType == "movies" {
++		keys = append(keys, "with_cast")
++	}
++	for _, k := range keys {
++		if v := c.Query(k); v != "" {
++			p[k] = v
++		}
++	}
++	for _, k := range []string{"date.gte", "date.lte"} {
++		v := c.Query(k)
++		if v == "" {
++			continue
++		}
++		if !discoverYearRe.MatchString(v) || v < "1870" || v > "2100" {
++			return nil, bad(k + " must be a year between 1870 and 2100")
++		}
++		if k == "date.gte" {
++			p[dateField+".gte"] = v + "-01-01"
++		} else {
++			p[dateField+".lte"] = v + "-12-31"
++		}
++	}
++	sorts := discoverSorts(dateField, titleField)
++	if s, ok := sorts[c.DefaultQuery("sort_by", "popularity.desc")]; ok {
++		p["sort_by"] = s
++	} else {
++		p["sort_by"] = "popularity.desc"
++	}
++	return p, nil
++}
++
++// queryInt reads an optional integer query param; a present but unparsable one becomes 0, which
++// checkParams rejects with a 400, like the generated bindings do.
++func queryInt(c *gin.Context, key string) *int {
++	v := c.Query(key)
++	if v == "" {
++		return nil
++	}
++	n, err := strconv.Atoi(v)
++	if err != nil {
++		n = 0
++	}
++	return &n
++}
++
++// discover answers one page of TMDB discover as an annotated MediaItemPage. fetch returns the
++// page's items and the total, negative when TMDB failed.
++func discover(c *gin.Context, mediaType string, fetch func(p napping.Params, lang string, page, limit int) ([]MediaItem, int)) {
++	page, limit := queryInt(c, "page"), queryInt(c, "limit")
++	var lang *string
++	if v := c.Query("lang"); v != "" {
++		lang = &v
++	}
++	pg, lim, lng, f := args(page, limit, lang)
++	if f == nil {
++		var p napping.Params
++		if p, f = discoverParams(c, mediaType); f == nil {
++			if pastLastPage(pg, lim) {
++				c.JSON(http.StatusOK, emptyPage(pg, lim))
++				return
++			}
++			items, total := fetch(p, lng, pg, lim)
++			if total < 0 {
++				f = tmdbFailed
++			} else {
++				c.JSON(http.StatusOK, mediaPage(annotate(items), total, pg, lim))
++				return
++			}
++		}
++	}
++	fail(c, f)
++}
++
++// DiscoverMovies : GET /api/movies/discover (Pitare patch, outside the generated OpenAPI spec).
++func (Server) DiscoverMovies(c *gin.Context) {
++	discover(c, "movies", func(p napping.Params, lang string, page, limit int) ([]MediaItem, int) {
++		movies, total := tmdb.DiscoverMovies(p, lang, page, limit, tmdb.Lite)
++		return movieItems(movies), total
++	})
++}
++
++// DiscoverShows : GET /api/shows/discover (Pitare patch, outside the generated OpenAPI spec).
++func (Server) DiscoverShows(c *gin.Context) {
++	discover(c, "shows", func(p napping.Params, lang string, page, limit int) ([]MediaItem, int) {
++		shows, total := tmdb.DiscoverShows(p, lang, page, limit, tmdb.Lite)
++		return showItems(shows), total
++	})
++}
+diff --git a/api/json/discover_test.go b/api/json/discover_test.go
+new file mode 100644
+index 0000000..00d1d05
+--- /dev/null
++++ b/api/json/discover_test.go
+@@ -0,0 +1,291 @@
++package jsonapi
++
++import (
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"sync"
++	"testing"
++
++	"github.com/gin-gonic/gin"
++
++	"github.com/elgatito/elementum/util/reqapi"
++)
++
++// discoverContext builds a gin context carrying the given query string, like a request to
++// /api/{movies|shows}/discover would arrive.
++func discoverContext(query string) *gin.Context {
++	w := httptest.NewRecorder()
++	c, _ := gin.CreateTestContext(w)
++	c.Request = httptest.NewRequest(http.MethodGet, "/api/movies/discover?"+query, nil)
++	return c
++}
++
++func TestDiscoverParamsGenresYearsAndScores(t *testing.T) {
++	p, f := discoverParams(discoverContext("with_genres=28|12&date.gte=2020&date.lte=2022&vote_average.gte=7&vote_count.gte=50&with_original_language=fr&with_origin_country=FR"), "movies")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	want := map[string]string{
++		"with_genres":              "28|12",
++		"primary_release_date.gte": "2020-01-01",
++		"primary_release_date.lte": "2022-12-31",
++		"vote_average.gte":         "7",
++		"vote_count.gte":           "50",
++		"with_original_language":   "fr",
++		"with_origin_country":      "FR",
++		"sort_by":                  "popularity.desc", // default
++	}
++	for k, v := range want {
++		if p[k] != v {
++			t.Errorf("params[%q] = %q, want %q (all: %v)", k, p[k], v, p)
++		}
++	}
++	if _, ok := p["first_air_date.gte"]; ok {
++		t.Errorf("movies must not set first_air_date.*: %v", p)
++	}
++}
++
++func TestDiscoverParamsShowsUseFirstAirDateAndSkipCast(t *testing.T) {
++	p, f := discoverParams(discoverContext("date.gte=2019&with_cast=287"), "shows")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	if p["first_air_date.gte"] != "2019-01-01" {
++		t.Errorf("first_air_date.gte = %q, want 2019-01-01 (all: %v)", p["first_air_date.gte"], p)
++	}
++	if _, ok := p["primary_release_date.gte"]; ok {
++		t.Errorf("shows must not set primary_release_date.*: %v", p)
++	}
++	if _, ok := p["with_cast"]; ok {
++		t.Errorf("with_cast is movies-only (TMDB discover/tv has no cast filter): %v", p)
++	}
++}
++
++func TestDiscoverParamsWithCastMoviesOnly(t *testing.T) {
++	p, f := discoverParams(discoverContext("with_cast=287,733"), "movies")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	if p["with_cast"] != "287,733" {
++		t.Errorf("with_cast = %q, want 287,733", p["with_cast"])
++	}
++}
++
++func TestDiscoverParamsSortWhitelist(t *testing.T) {
++	cases := []struct {
++		query, mediaType, want string
++	}{
++		{"", "movies", "popularity.desc"},
++		{"sort_by=vote_average.desc", "movies", "vote_average.desc"},
++		{"sort_by=bogus;DROP", "movies", "popularity.desc"}, // invalid falls back, never forwarded
++		{"sort_by=title.asc", "movies", "title.asc"},
++		{"sort_by=title.asc", "shows", "name.asc"},
++		{"sort_by=release_date.desc", "movies", "primary_release_date.desc"},
++		{"sort_by=release_date.asc", "shows", "first_air_date.asc"},
++		{"sort_by=vote_count.asc", "shows", "vote_count.asc"},
++	}
++	for _, tc := range cases {
++		p, f := discoverParams(discoverContext(tc.query), tc.mediaType)
++		if f != nil {
++			t.Fatalf("%s %q: unexpected failure: %+v", tc.mediaType, tc.query, f)
++		}
++		if p["sort_by"] != tc.want {
++			t.Errorf("%s %q: sort_by = %q, want %q", tc.mediaType, tc.query, p["sort_by"], tc.want)
++		}
++	}
++}
++
++func TestDiscoverParamsBadYearRejected(t *testing.T) {
++	for _, q := range []string{"date.gte=abc", "date.gte=20", "date.gte=1500", "date.lte=2101", "date.lte=20x0"} {
++		if _, f := discoverParams(discoverContext(q), "movies"); f == nil {
++			t.Errorf("%q: expected a bad_request failure", q)
++		}
++	}
++	if _, f := discoverParams(discoverContext("date.gte=1870&date.lte=2100"), "movies"); f != nil {
++		t.Errorf("bounds 1870/2100 must be accepted: %+v", f)
++	}
++}
++
++// stubDiscover points the TMDB API at a test server and records every query it receives.
++func stubDiscover(t *testing.T, handler func(w http.ResponseWriter, r *http.Request)) func() []url.Values {
++	gin.SetMode(gin.TestMode)
++	var mu sync.Mutex
++	var queries []url.Values
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		mu.Lock()
++		queries = append(queries, r.URL.Query())
++		mu.Unlock()
++		handler(w, r)
++	}))
++	old := reqapi.TMDBAPI.Endpoint
++	reqapi.TMDBAPI.Endpoint = srv.URL
++	t.Cleanup(func() { reqapi.TMDBAPI.Endpoint = old; srv.Close() })
++	return func() []url.Values {
++		mu.Lock()
++		defer mu.Unlock()
++		return append([]url.Values(nil), queries...)
++	}
++}
++
++func discoverEngine() *gin.Engine {
++	gin.SetMode(gin.TestMode)
++	r := gin.New()
++	Register(r, nil)
++	return r
++}
++
++func getDiscover(t *testing.T, r *gin.Engine, path string) *httptest.ResponseRecorder {
++	t.Helper()
++	w := httptest.NewRecorder()
++	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
++	return w
++}
++
++func TestDiscoverMoviesHandler(t *testing.T) {
++	seen := stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/discover/movie":
++			fmt.Fprint(w, `{"page":1,"results":[{"id":11,"title":"Film A","overview":"o","release_date":"2021-05-01","vote_average":8.1,"vote_count":100,"genre_ids":[28],"poster_path":"/p.jpg"}],"total_pages":3,"total_results":42}`)
++		case "/genre/movie/list":
++			fmt.Fprint(w, `{"genres":[{"id":28,"name":"Action"}]}`)
++		default:
++			http.NotFound(w, r)
++		}
++	})
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/movies/discover?with_genres=28|12&date.gte=2020&sort_by=vote_average.desc&limit=20")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	var page MediaItemPage
++	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
++		t.Fatalf("decode: %v: %s", err, w.Body)
++	}
++	if len(page.Items) != 1 || page.Items[0].Title != "Film A" {
++		t.Fatalf("items = %+v", page.Items)
++	}
++	if len(page.Items[0].Genres) != 1 || page.Items[0].Genres[0] != "Action" {
++		t.Errorf("genres = %v, want [Action]", page.Items[0].Genres)
++	}
++	if page.Page != 1 || page.Limit != 20 || page.TotalPages != 3 || page.TotalResults == nil || *page.TotalResults != 42 {
++		t.Errorf("page meta = %+v", page)
++	}
++	// the TMDB discover request carried the mapped params
++	all := seen()
++	var disco *url.Values
++	for i, q := range all {
++		if q.Get("with_genres") != "" {
++			disco = &all[i]
++		}
++	}
++	if disco == nil {
++		t.Fatalf("no /discover/movie request seen: %v", all)
++	}
++	if disco.Get("with_genres") != "28|12" || disco.Get("primary_release_date.gte") != "2020-01-01" || disco.Get("sort_by") != "vote_average.desc" || disco.Get("page") != "1" {
++		t.Errorf("upstream discover params = %v", *disco)
++	}
++}
++
++func TestDiscoverShowsHandler(t *testing.T) {
++	seen := stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/discover/tv":
++			fmt.Fprint(w, `{"page":1,"results":[{"id":21,"name":"Serie B","overview":"o","first_air_date":"2019-03-01","vote_average":7.5,"genre_ids":[18]}],"total_pages":2,"total_results":33}`)
++		case "/genre/tv/list":
++			fmt.Fprint(w, `{"genres":[{"id":18,"name":"Drame"}]}`)
++		default:
++			http.NotFound(w, r)
++		}
++	})
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/shows/discover?date.gte=2019&date.lte=2021&limit=20")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	var page MediaItemPage
++	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
++		t.Fatalf("decode: %v: %s", err, w.Body)
++	}
++	if len(page.Items) != 1 || page.Items[0].Title != "Serie B" || page.Items[0].Type != MediaTypeShow {
++		t.Fatalf("items = %+v", page.Items)
++	}
++	if page.TotalPages != 2 || page.TotalResults == nil || *page.TotalResults != 33 {
++		t.Errorf("page meta = %+v", page)
++	}
++	all := seen()
++	var disco *url.Values
++	for i, q := range all {
++		if q.Get("first_air_date.gte") != "" {
++			disco = &all[i]
++		}
++	}
++	if disco == nil {
++		t.Fatalf("no /discover/tv request seen: %v", all)
++	}
++	if disco.Get("first_air_date.gte") != "2019-01-01" || disco.Get("first_air_date.lte") != "2021-12-31" {
++		t.Errorf("upstream discover params = %v", *disco)
++	}
++}
++
++func TestDiscoverRejectsBadParamsBeforeUpstream(t *testing.T) {
++	seen := stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		http.NotFound(w, r)
++	})
++	r := discoverEngine()
++	for _, path := range []string{
++		"/api/movies/discover?limit=500",
++		"/api/movies/discover?limit=0",
++		"/api/movies/discover?page=0",
++		"/api/movies/discover?page=x",
++		"/api/movies/discover?lang=deutsch",
++		"/api/movies/discover?date.gte=abc",
++		"/api/shows/discover?limit=-3",
++	} {
++		w := getDiscover(t, r, path)
++		if w.Code != http.StatusBadRequest {
++			t.Errorf("%s: status %d, want 400: %s", path, w.Code, w.Body)
++			continue
++		}
++		var e Error
++		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Error.Code != ErrorCodeBadRequest {
++			t.Errorf("%s: body is not a bad_request error: %s", path, w.Body)
++		}
++	}
++	if n := len(seen()); n != 0 {
++		t.Errorf("invalid requests called TMDB %d times: %v", n, seen())
++	}
++}
++
++func TestDiscoverTMDBFailureIs502(t *testing.T) {
++	stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		http.NotFound(w, r)
++	})
++	r := discoverEngine()
++	for _, path := range []string{"/api/movies/discover", "/api/shows/discover?with_genres=28"} {
++		w := getDiscover(t, r, path)
++		if w.Code != http.StatusBadGateway {
++			t.Errorf("%s: status %d, want 502: %s", path, w.Code, w.Body)
++			continue
++		}
++		var e Error
++		if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Error.Code != ErrorCodeInternalError {
++			t.Errorf("%s: body is not an internal_error: %s", path, w.Body)
++		}
++	}
++}
++
++func TestDiscoverRoutesRegistered(t *testing.T) {
++	stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		fmt.Fprint(w, `{"page":1,"results":[],"total_pages":0,"total_results":0}`)
++	})
++	r := discoverEngine()
++	for _, path := range []string{"/api/movies/discover", "/api/shows/discover"} {
++		w := getDiscover(t, r, path)
++		if w.Code == http.StatusNotFound {
++			t.Errorf("%s: 404, route not registered", path)
++		}
++	}
++}
+diff --git a/api/json/server.go b/api/json/server.go
+index 43d0cbd..06394a1 100644
+--- a/api/json/server.go
++++ b/api/json/server.go
+@@ -55,6 +55,9 @@ func Register(r *gin.Engine, s *bittorrent.Service) {
+ 	RegisterHandlersWithOptions(group, Server{}, GinServerOptions{ErrorHandler: paramError})
+ 	// Pitare patch: recherche brute (texte libre) sur les providers, hors spec OpenAPI generee.
+ 	group.GET("/search/torrents", Server{}.SearchTorrents)
++	// Pitare patch: TMDB discover (filtrage serveur avance) hors spec OpenAPI generee.
++	group.GET("/movies/discover", Server{}.DiscoverMovies)
++	group.GET("/shows/discover", Server{}.DiscoverShows)
+ 	// OpenAPI 3.0 can't declare HEAD; the stream handler serves it like GET (players probe with it).
+ 	group.HEAD("/stream/:id/:file_index", (&ServerInterfaceWrapper{Handler: Server{}, ErrorHandler: paramError}).GetStream)
+ 
