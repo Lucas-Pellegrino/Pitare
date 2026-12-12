@@ -138,9 +138,6 @@ class MainWindow(QMainWindow):
         self.search_btn.clicked.connect(self._open_palette)
         top.addWidget(self.search_btn)
         top.addStretch(1)
-        self.page_title = QLabel(tr("nav.search"))
-        self.page_title.setObjectName("pageTitle")
-        top.addWidget(self.page_title)
         self.daemon_label = QPushButton("")
         self.daemon_label.setObjectName("daemonPill")
         self.daemon_label.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -159,9 +156,20 @@ class MainWindow(QMainWindow):
         )
         body.addWidget(self.sidebar)
 
+        # cote contenu : header de page (QLabel#pageTitle, 24px) au-dessus des vues
+        # empilees ; la topbar ne garde que recherche centree + pill daemon (F8)
+        self.content_side = QWidget()
+        self.content_side.setObjectName("contentSide")
+        self.content_layout = QVBoxLayout(self.content_side)
+        self.content_layout.setContentsMargins(16, 12, 16, 0)
+        self.content_layout.setSpacing(0)
+        self.page_title = QLabel(tr("nav.search"))
+        self.page_title.setObjectName("pageTitle")
+        self.content_layout.addWidget(self.page_title)
         self.stack = QStackedWidget()
         self._stack_anims: list = []  # refs vivantes des animations de fondu
-        body.addWidget(self.stack)
+        self.content_layout.addWidget(self.stack, 1)
+        body.addWidget(self.content_side)
 
         self.search_tab = SearchTab(client, self.library)
         self.search_tab.play_requested.connect(self._play)
@@ -455,10 +463,12 @@ class MainWindow(QMainWindow):
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
             duration = 0
         if index == self.stack.currentIndex():
+            self._sync_page_header(index)
             return
         w = self.stack.widget(index)
         if w is None or duration <= 0:
             self.stack.setCurrentIndex(index)
+            self._sync_page_header(index)
             return
         eff = QGraphicsOpacityEffect(w)
         w.setGraphicsEffect(eff)
@@ -469,6 +479,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         anim.start()
         self._stack_anims.append(anim)  # refs vivantes jusqu'à la fin
+        self._sync_page_header(index)
 
     def _stop_play_workers(self) -> None:
         """Annule coopérativement les workers de lecture en vol (jamais terminate())."""
@@ -498,13 +509,28 @@ class MainWindow(QMainWindow):
             pass
         super().closeEvent(event)
 
+    def _section_titles(self) -> list[str]:
+        """Titres des sections de la sidebar (indexés par row)."""
+        return [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library"), tr("nav.settings")]
+
+    def _sync_page_header(self, stack_index: int) -> None:
+        """Header de contenu : masqué sur la page détail plein écran (index 6),
+        sinon visible avec le titre de la section (row 6 -> index 7 du stack)."""
+        if stack_index == 6:
+            self.page_title.setVisible(False)
+            self.content_layout.setContentsMargins(0, 0, 0, 0)  # détail vraiment plein écran
+            return
+        row = 6 if stack_index == 7 else stack_index
+        titles = self._section_titles()
+        self.page_title.setVisible(True)
+        self.content_layout.setContentsMargins(16, 12, 16, 0)
+        if 0 <= row < len(titles):
+            self.page_title.setText(titles[row])
+
     def _on_section(self, row: int) -> None:
         # row 6 de la sidebar = onglet Paramètres, stocké à l'index 7 du stack
         # (l'index 6 reste la page détail plein écran, hors navigation)
-        self._switch_stack(7 if row == 6 else row)
-        titles = [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library"), tr("nav.settings")]
-        if 0 <= row < len(titles):
-            self.page_title.setText(titles[row])
+        self._switch_stack(7 if row == 6 else row)  # met aussi à jour le header de contenu
         if row == 1:
             self.films.ensure_loaded()  # chargement lazy à l'ouverture de l'onglet
         elif row == 2:

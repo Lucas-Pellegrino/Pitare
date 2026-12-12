@@ -1048,3 +1048,81 @@ def test_resume_percent_ignored_when_watched(tmp_path):
     lib.record_play(uri, "Ep", 0.0)
     assert resume_percent(lib, uri) is None  # jamais vu
 
+def _make_main_window():
+    """MainWindow offscreen avec daemon stubbe (routes minimales)."""
+    from pitare.config import load_settings
+    from pitare.player import Player
+    from pitare.ui.main_window import MainWindow
+
+    client = ElementumClient(session=FakeSession([
+        ("/api/system/info", {"version": "stub"}),
+        ("/api/providers", []),
+        ("/api/torrents", {"torrents": []}),
+        ("/api/search", {"items": []}),
+        ("/api/movies/lists/popular", {"items": []}),
+        ("/api/shows/lists/popular", {"items": []}),
+        matrix_streams_route(),
+    ]))
+    window = MainWindow(load_settings(), client, Player("mpv"))
+    window.settings.ask_subtitle_language = False  # pas de dialogue modal en test
+    return window
+
+
+def _close_window(window):
+    window._stop_play_workers()
+    window.close()
+    window.deleteLater()
+    QTest.qWait(50)
+
+
+def test_page_title_header_in_content_not_topbar(app):
+    """F8 : le titre de page (QLabel#pageTitle) est dans le header de contenu,
+    la topbar ne contient plus que la recherche centree + le pill daemon."""
+    from PySide6.QtWidgets import QLabel, QWidget
+
+    window = _make_main_window()
+    topbar = window.findChild(QWidget, "topBar")
+    assert topbar is not None
+    assert topbar.findChild(QLabel, "pageTitle") is None  # plus de titre dans la topbar
+    title = window.findChild(QLabel, "pageTitle")
+    assert title is not None
+    assert title.parent() is window.content_side  # header du widget droit du splitter
+    assert topbar.findChild(QWidget, "contentSide") is None
+    _close_window(window)
+
+
+def test_on_section_updates_content_header(app):
+    """Le header de contenu affiche le titre de la section courante (ex. Films)."""
+    from PySide6.QtWidgets import QWidget
+
+    from pitare.i18n import tr
+
+    window = _make_main_window()
+    topbar = window.findChild(QWidget, "topBar")
+    window._on_section(1)  # Films
+    assert window.stack.currentIndex() == 1
+    assert window.page_title.isVisibleTo(window)
+    assert window.page_title.text() == tr("nav.films")
+    assert window.page_title.parent() is not topbar  # header hors topbar
+    window._on_section(0)  # retour Recherche
+    assert window.page_title.isVisibleTo(window)
+    assert window.page_title.text() == tr("nav.search")
+    _close_window(window)
+
+
+def test_detail_page_hides_content_header(app):
+    """Page detail plein ecran (stack index 6) : header masque ; retour -> visible."""
+    from pitare.i18n import tr
+
+    window = _make_main_window()
+    window._on_section(1)
+    assert window.page_title.isVisibleTo(window)
+    window._switch_stack(6)  # page detail plein ecran
+    assert window.stack.currentIndex() == 6
+    assert window.page_title.isHidden()
+    assert not window.page_title.isVisibleTo(window)
+    window._switch_stack(0)  # retour a la vue d'origine
+    assert window.stack.currentIndex() == 0
+    assert window.page_title.isVisibleTo(window)
+    assert window.page_title.text() == tr("nav.search")
+    _close_window(window)
