@@ -886,7 +886,9 @@ class MediaDetailPage(QWidget):
         if extra.get("year"):
             chips.append(str(extra.get("year")))
         for g in (extra.get("genres") or []):
-            chips.append(str(g))
+            # AniList fournit des dicts {"id", "name"} (anime.py) ; TMDB des strings.
+            # Sans normalisation, str(dict) donnait des chips énormes -> overflow horizontal.
+            chips.append(str(g.get("name") or g) if isinstance(g, dict) else str(g))
         if extra.get("number_of_seasons"):
             chips.append(tr_plural("detail.seasons_count", int(extra.get("number_of_seasons") or 0)))
         if extra.get("episode_runtime"):

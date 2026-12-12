@@ -145,3 +145,49 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
     assert c["absolute"] == 2  # mono-saison synthétique : absolu = épisode
     assert c["last_season"] == 1 and c["season_episode_count"] == 12  # contexte saisons transmis
     page.deleteLater()
+
+
+def test_fiche_anime_anilist_pas_overflow_ni_chips_dict(app):
+    """Régression : overflow horizontal sur la fiche anime (fallback AniList, tmdb_id=0).
+
+    anime_to_result met extra["genres"] = [{"id": 0, "name": ...}] (dicts) ; _populate_header
+    faisait str(dict) -> chips immenses ("{'id': 0, 'name': 'Action'}") -> la rangée
+    QHBoxLayout du hero forçait une largeur > viewport -> scrollbar horizontale (hmax>0).
+    Fix : genres dict -> name dans _populate_header + chips du hero en FlowLayout (wrap).
+    """
+    from PySide6.QtWidgets import QScrollArea
+
+    from test_ui_tabs import _close_window, _make_main_window
+
+    window = _make_main_window()
+    window.resize(1280, 720)
+    window.show()
+    QTest.qWait(100)
+    media = TorrentResult(
+        title="Kimetsu no Yaiba", uri="", media_type="show",
+        extra={"tmdb_id": 0, "anime": True, "anilist_id": 38000, "episodes_count": 26,
+               "rating": 8.6, "year": 2019, "overview": "Tanjiro vend du charbon. " * 30,
+               "genres": [{"id": 0, "name": g} for g in
+                          ["Action", "Aventure", "Fantaisie", "Comédie", "Drame",
+                           "Surnaturel", "Shonen", "Tranche de vie"]]},
+    )
+    window._show_detail(media)
+    assert _wait_worker(window.detail_page)
+    QTest.qWait(150)
+    window.layout().activate()
+    QTest.qWait(60)
+    page = window.detail_page
+    # 1) les chips affichent les noms de genres, pas le repr du dict
+    texts = [page.chips_row.itemAt(i).widget().text()
+             for i in range(page.chips_row.count()) if page.chips_row.itemAt(i).widget()]
+    assert texts and all("'id'" not in t for t in texts), f"chips dict brut: {texts}"
+    assert "Action" in texts and "Tranche de vie" in texts
+    # 2) pas de scrollbar horizontale sur la fiche embarquée
+    assert page.hero.minimumSizeHint().width() <= page.hero.width(), (
+        f"hero minW={page.hero.minimumSizeHint().width()} > width={page.hero.width()}")
+    scrolls = [s for s in page.findChildren(QScrollArea) if s.widgetResizable()]
+    assert scrolls, "la fiche a une zone scrollable"
+    for s in scrolls:
+        assert s.horizontalScrollBar().maximum() == 0, (
+            f"overflow horizontal: hmax={s.horizontalScrollBar().maximum()} vp={s.viewport().width()}")
+    _close_window(window)

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
 
+from .flow_layout import FlowLayout
 from .thumbnails import placeholder_pixmap
 
 HERO_HEIGHT = 340
@@ -91,13 +92,20 @@ class HeroBanner(QWidget):
         self.tagline_label.setWordWrap(True)
         right.addWidget(self.tagline_label)
         self.chips_widget = QWidget()
-        self.chips_row = QHBoxLayout(self.chips_widget)
+        # FlowLayout : les chips passent à la ligne au lieu de forcer une largeur
+        # minimale = somme des chips (qui remonterait jusqu'à la fenêtre -> overflow H)
+        self.chips_row = FlowLayout(self.chips_widget)
         self.chips_row.setContentsMargins(0, 0, 0, 0)
         self.chips_row.setSpacing(8)
         right.addWidget(self.chips_widget)
         self.overview_label = QLabel("")
         self.overview_label.setObjectName("heroOverview")
         self.overview_label.setWordWrap(True)
+        # wordWrap + hauteur max contrainte : le minimumSizeHint du QLabel devient la
+        # largeur du texte complet -> overflow horizontal de toute la fiche. Ignored
+        # horizontal = le layout peut le rétrécir, il wrape à la largeur disponible.
+        self.overview_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.overview_label.setMinimumWidth(0)
         self.overview_label.setMaximumHeight(2 * self.overview_label.fontMetrics().lineSpacing() + 8)  # 2 lignes max
         right.addWidget(self.overview_label)
         self.cast_label = QLabel("")
