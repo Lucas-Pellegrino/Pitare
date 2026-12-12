@@ -108,7 +108,7 @@ class LibraryView(QWidget):
         self.tabs_bar.setObjectName("libraryTabs")
         self.tabs_layout = QHBoxLayout(self.tabs_bar)
         self.tabs_layout.setContentsMargins(0, 0, 0, 0)
-        self.tabs_layout.setSpacing(6)
+        self.tabs_layout.setSpacing(8)
         self._tab_buttons: dict[str, QPushButton] = {}  # clé de section -> chip
         self._tab_keys: list[str] = []  # sections ayant des entrées (ordre des onglets)
         self._active_section: str | None = None  # section filtrée (None = toutes affichées)
@@ -128,7 +128,7 @@ class LibraryView(QWidget):
         self.container = QWidget()
         self.body = QVBoxLayout(self.container)
         self.body.setContentsMargins(0, 0, 0, 0)
-        self.body.setSpacing(20)
+        self.body.setSpacing(24)
         self.scroll.setWidget(self.container)
 
         self.sections: dict[str, QListWidget] = {}

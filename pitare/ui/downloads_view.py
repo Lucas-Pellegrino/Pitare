@@ -139,7 +139,7 @@ class DownloadsView(QWidget):
                     cell.setObjectName("dlProgressCell")
                     h = QHBoxLayout(cell)
                     h.setContentsMargins(8, 0, 8, 0)
-                    h.setSpacing(6)
+                    h.setSpacing(8)
                     bar = QProgressBar()
                     bar.setObjectName("dlProgress")
                     bar.setRange(0, 100)

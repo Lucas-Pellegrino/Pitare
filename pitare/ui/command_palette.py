@@ -34,7 +34,7 @@ class CommandPalette(QDialog):
 
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 16, 16, 16)
-        v.setSpacing(10)
+        v.setSpacing(12)
 
         row = QHBoxLayout()
         row.setSpacing(8)

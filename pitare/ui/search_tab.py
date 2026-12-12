@@ -175,7 +175,7 @@ class SearchTab(QWidget):
         self.sections = QWidget()
         self.sections_layout = QVBoxLayout(self.sections)
         self.sections_layout.setContentsMargins(0, 0, 0, 0)
-        self.sections_layout.setSpacing(20)
+        self.sections_layout.setSpacing(24)
         self.scroll.setWidget(self.sections)
         layout.addWidget(self.scroll, 1)
 

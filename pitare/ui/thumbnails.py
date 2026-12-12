@@ -10,6 +10,8 @@ import requests
 from PySide6.QtCore import QObject, QRect, QRunnable, QSize, Qt, QThreadPool, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPen, QPixmap
 
+from .tokens import ACCENT
+
 CARD_SIZE = QSize(200, 267)
 
 # Vignettes : uniquement HTTPS sur les hotes connus des metadonnees (TMDB, AniList).
@@ -261,7 +263,7 @@ def elide_title_lines(title: str, font: QFont, max_width: int, max_lines: int = 
     return kept
 
 
-def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46E5", progress: float = -1.0,
+def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None = None, progress: float = -1.0,
                  watched: bool = False, in_library: bool = False, year: str | None = None,
                  theme: str = "dark") -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
@@ -271,6 +273,7 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str = "#4F46
     chip qualité, qui passe alors juste en dessous). `theme` ne joue que sur le
     repli placeholder et l'overlay du bas : en light, overlay renforcé pour garder
     le titre blanc >= 4.5:1 même sur un poster clair (WCAG AA, F12)."""
+    accent = accent or ACCENT[600]  # défaut = accent de la palette (plus de hex en dur)
     card = QPixmap(CARD_SIZE)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)

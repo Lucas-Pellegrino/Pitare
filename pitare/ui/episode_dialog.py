@@ -36,8 +36,8 @@ class EpisodeDialog(QDialog):
         self.selected_index: int | None = None
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 24, 24, 24)
+        layout.setSpacing(12)
         title = QLabel(tr("episode.dialog.title").format(title=title))
         title.setObjectName("title")
         layout.addWidget(title)

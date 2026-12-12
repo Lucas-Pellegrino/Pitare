@@ -6,9 +6,11 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+from .tokens import ACCENT
+
 
 class Spinner(QWidget):
-    def __init__(self, size: int = 36, color: str = "#818CF8", parent=None) -> None:
+    def __init__(self, size: int = 36, color: str = ACCENT[400], parent=None) -> None:
         super().__init__(parent)
         self._angle = 0
         self._color = color

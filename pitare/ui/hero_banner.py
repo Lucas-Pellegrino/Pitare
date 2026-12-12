@@ -37,8 +37,8 @@ class HeroBanner(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(24, 20, 24, 18)
-        row.setSpacing(18)
+        row.setContentsMargins(24, 24, 24, 16)
+        row.setSpacing(16)
 
         self.poster = QLabel()
         self.poster.setFixedSize(POSTER_W, POSTER_H)
@@ -47,7 +47,7 @@ class HeroBanner(QWidget):
         row.addWidget(self.poster)
 
         right = QVBoxLayout()
-        right.setSpacing(6)
+        right.setSpacing(8)
         top_row = QHBoxLayout()
         top_row.setSpacing(8)
         self.top_row = top_row  # rangée du haut (breadcrumb + bouton retour) : remplie par la page détail
@@ -93,12 +93,12 @@ class HeroBanner(QWidget):
         self.chips_widget = QWidget()
         self.chips_row = QHBoxLayout(self.chips_widget)
         self.chips_row.setContentsMargins(0, 0, 0, 0)
-        self.chips_row.setSpacing(6)
+        self.chips_row.setSpacing(8)
         right.addWidget(self.chips_widget)
         self.overview_label = QLabel("")
         self.overview_label.setObjectName("heroOverview")
         self.overview_label.setWordWrap(True)
-        self.overview_label.setMaximumHeight(2 * self.overview_label.fontMetrics().lineSpacing() + 6)  # 2 lignes max
+        self.overview_label.setMaximumHeight(2 * self.overview_label.fontMetrics().lineSpacing() + 8)  # 2 lignes max
         right.addWidget(self.overview_label)
         self.cast_label = QLabel("")
         self.cast_label.setObjectName("heroCast")

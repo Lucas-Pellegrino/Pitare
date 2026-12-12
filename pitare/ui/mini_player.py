@@ -41,8 +41,8 @@ class MiniPlayer(QWidget):
         self.setVisible(False)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 10, 16, 10)
-        layout.setSpacing(10)
+        layout.setContentsMargins(16, 8, 16, 8)
+        layout.setSpacing(12)
 
         # zone media : vignette 56x32 (coins arrondis 6) + titre
         self.thumb = QLabel()

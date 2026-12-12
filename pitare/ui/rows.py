@@ -48,22 +48,20 @@ class RowWidget(QWidget):
             layout.addWidget(self.icon_label)
 
         text_col = QVBoxLayout()
-        text_col.setSpacing(2)
+        text_col.setSpacing(4)
         text_col.setContentsMargins(0, 0, 0, 0)
+        # typo fournie par le QSS (#rowTitle/#rowSubtitle/#rowMeta dans theme.py)
         self.title_label = QLabel(title)
         self.title_label.setObjectName("rowTitle")
-        self.title_label.setStyleSheet("font-weight: 600; font-size: 14px;")
         text_col.addWidget(self.title_label)
         if subtitle:
             self.subtitle_label = QLabel(subtitle)
             self.subtitle_label.setObjectName("rowSubtitle")
-            self.subtitle_label.setStyleSheet("font-size: 12px;")
             text_col.addWidget(self.subtitle_label)
         layout.addLayout(text_col, 1)
 
         if meta:
             self.meta_label = QLabel(meta)
             self.meta_label.setObjectName("rowMeta")
-            self.meta_label.setStyleSheet("font-size: 12px;")
             self.meta_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             layout.addWidget(self.meta_label)

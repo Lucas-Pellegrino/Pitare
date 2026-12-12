@@ -275,7 +275,7 @@ class CatalogueWidget(QWidget):
         years_box = QWidget()
         ybox = QHBoxLayout(years_box)
         ybox.setContentsMargins(0, 0, 0, 0)
-        ybox.setSpacing(6)
+        ybox.setSpacing(8)
         self.adv_year_from = QSpinBox()
         self.adv_year_from.setRange(1870, 2100)
         self.adv_year_from.setSpecialValueText(tr("catalog.adv.years.from"))  # value == min -> « Depuis »

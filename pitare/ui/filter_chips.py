@@ -30,7 +30,7 @@ def filter_pair(label_text: str, widget: QWidget, tooltip: str = "") -> QWidget:
     box.setObjectName("filterPair")
     h = QHBoxLayout(box)
     h.setContentsMargins(0, 0, 0, 0)
-    h.setSpacing(6)
+    h.setSpacing(8)
     lab = QLabel(label_text)
     lab.setObjectName("filterLabel")
     h.addWidget(lab)
@@ -56,7 +56,7 @@ class FilterChips(QWidget):
         self._chips: list[tuple[str, str, callable]] = []
         self._layout = FlowLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(6)
+        self._layout.setSpacing(8)
         self._clear_btn = QPushButton(tr("filters.chips.clear"), self)
         self._clear_btn.setObjectName("secondary")
         self._clear_btn.clicked.connect(self._on_clear)

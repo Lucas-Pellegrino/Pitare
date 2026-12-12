@@ -61,7 +61,7 @@ class NavSidebar(QWidget):
 
         brand.setContentsMargins(16, 0, 16, 0)
 
-        brand.setSpacing(10)
+        brand.setSpacing(12)
 
         logo = QLabel("P")
 
@@ -99,7 +99,7 @@ class NavSidebar(QWidget):
 
         self.list.setIconSize(QSize(18, 18))
 
-        self.list.setSpacing(2)
+        self.list.setSpacing(4)
 
         self.list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 

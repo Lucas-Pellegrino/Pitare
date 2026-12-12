@@ -36,7 +36,7 @@ class QueuePanel(QFrame):
         self.setMaximumHeight(320)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(8)
 
         title = QLabel(tr("mini.queue"))

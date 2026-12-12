@@ -1,33 +1,39 @@
 # Pitare — Design System
 
 ## Principes
-1. **Contraste d'abord** (WCAG AA) : texte principal ≥ 4.5:1 sur fond, muted ≥ 3:1
-2. **Grille 8px** : tous les espacements sont des multiples de 8
-3. **Hiérarchie stricte** : 1 titre de page / labels de section en capitales 11px / corps 13px
+1. **Contraste d'abord** (WCAG AA) : texte principal ≥ 4.5:1 sur fond, muted ≥ 4.5:1, non-texte ≥ 3:1
+2. **Grille 4px** : tous les espacements/paddings/marges sont des multiples de 4
+   (échelle `SPACING_SCALE` / constantes `SPACE` dans `pitare/ui/tokens.py`) — plus de valeur magique hors grille
+3. **Hiérarchie stricte** : 1 titre de page (24px/700) / labels de section en capitales 12px / corps 13px
 4. **Surfaces en couches** : fond < sidebar < surface < surface surélevée, séparées par la lumière (pas seulement des bordures)
 5. **Un accent, utilisé avec parcimonie** : CTA primaire, sélection, focus — jamais ailleurs
-6. **États explicites** : chaque vue a un état vide, chargement et erreur conçus, pas un écran blanc
+6. **États explicites** : chaque vue a un état vide, chargement et erreur conçus, pas un écran blanc ; chaque contrôle interactif a hover + focus + checked/disabled visibles (WCAG 2.4.7)
 
-## Palette (dark, défaut)
+## Palette (dark, défaut — `tokens.py` DARK_TOKENS, thème clair = LIGHT_TOKENS)
 | Token | Valeur | Usage |
 |---|---|---|
-| bg | #0f1115 | fond fenêtre |
-| bg_rail | #0b0c10 | sidebar / mini-lecteur |
-| surface | #171a21 | panneaux, tableaux |
-| surface_2 | #1e222c | survol, cartes au repos |
-| input | #20242e | champs |
-| border | rgba(255,255,255,0.08) | séparateurs |
-| text | #f2f4f8 | texte principal (15.9:1) |
-| muted | #9aa3b2 | texte secondaire (7:1) |
-| faint | #6b7280 | placeholders (4.6:1) |
-| accent | #6c8cff (configurable) | CTA, sélection, focus |
-| danger | #e5484d | stop, supprimer |
-| ok | #30a46c | daemon en ligne |
+| bg | #0A0C10 (gray-950) | fond fenêtre |
+| bg_rail | #0E1117 (gray-900) | sidebar / mini-lecteur |
+| surface | #1A2030 (gray-800) | panneaux, tableaux |
+| surface_2 | #232B3D (gray-700) | survol, cartes au repos |
+| input | #232B3D (gray-700) | champs |
+| border | rgba(255,255,255,0.07) | séparateurs |
+| text | #F7F9FC (gray-50) | texte principal |
+| muted | #98A3B8 (gray-300) | texte secondaire |
+| faint | #7C88A1 (gray-400) | placeholders |
+| accent | #4F46E5 (indigo-600, configurable) | CTA, sélection, focus |
+| accent_text | #818CF8 (indigo-400) | texte accent sur fond sombre |
+| danger | #DC2626 | stop, supprimer |
+| ok | #34D399 | daemon en ligne |
+| warn | #FBBF24 | avertissements |
+
+Règle : aucun hex en dur dans les vues — tout passe par `tokens(theme)` / `GRAY_*` / `ACCENT`.
 
 ## Typographie
 - Famille : police système (Segoe UI / DejaVu Sans)
-- Échelle : 11 (caption/capital), 13 (corps), 15 (sous-titre), 18 (section), 24 (titre page)
-- Poids : 400 corps, 600 navigation/boutons, 700 titres
+- Échelle (`TYPE` dans tokens.py) : 12 caption/capitales, 13 corps, 14 sous-titre, 16 méta, 18 section, 24 titre page, 30 hero
+- Poids : 400 corps, 600 navigation/boutons/chips, 700 titres, 800 logo
+- Les tailles de police des widgets viennent du QSS (objectNames), jamais d'un `setStyleSheet` inline dans les vues
 
 ## Rayons
 - sm 6 (inputs, chips), md 10 (listes, panneaux), lg 14 (cartes), xl 18 (dialogues)

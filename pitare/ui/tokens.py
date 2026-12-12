@@ -7,6 +7,10 @@ Voir docs/DESIGN.md et docs/superpowers/plans/2026-12-09-visual-redesign.md.
 
 SPACING_SCALE = [4, 8, 12, 16, 24, 32, 48, 64]
 
+# Espacements nommés (grille 4px) : les vues utilisent UNIQUEMENT ces constantes
+# (setSpacing / setContentsMargins) — plus de valeur magique hors grille.
+SPACE = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "xxl": 32, "xxxl": 48}
+
 TYPE_SCALE = [12, 13, 14, 16, 18, 20, 24, 30]
 TYPE = {"caption": 12, "body": 13, "subtitle": 14, "meta": 16, "section": 18, "title": 24, "hero": 30}
 

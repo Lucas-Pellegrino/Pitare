@@ -274,8 +274,8 @@ class MainWindow(QMainWindow):
         self.busy_card.setObjectName("busyCard")
         shadow(self.busy_card, level=4)
         card_layout = QVBoxLayout(self.busy_card)
-        card_layout.setContentsMargins(32, 28, 32, 28)
-        card_layout.setSpacing(14)
+        card_layout.setContentsMargins(32, 24, 32, 24)
+        card_layout.setSpacing(16)
         card_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
         from .spinner import Spinner
 

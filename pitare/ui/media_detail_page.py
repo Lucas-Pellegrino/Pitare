@@ -112,8 +112,8 @@ class MediaDetailPage(QWidget):
         self.setObjectName("detailPage")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 14, 20, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(24, 16, 24, 16)
+        layout.setSpacing(12)
 
         from . import icons as ui_icons
         from .tokens import tokens as _tokens

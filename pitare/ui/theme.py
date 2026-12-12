@@ -38,7 +38,7 @@ QLabel#logo {{
     background: {t['accent']};
     color: #ffffff;
     border-radius: 10px;
-    padding: 5px 11px;
+    padding: 4px 12px;
     font-weight: 800;
     font-size: 17px;
 }}
@@ -52,7 +52,7 @@ QLabel#chip {{
     background: {t['surface_2']};
     border: 1px solid {t['border']};
     border-radius: 999px;
-    padding: 3px 10px;
+    padding: 4px 12px;
     font-size: {ty['caption']}px;
     font-weight: 600;
     color: {t['muted']};
@@ -61,7 +61,7 @@ QLabel#chip {{
 /* --- pilules --- */
 QLabel#daemonPill, QPushButton#daemonPill {{
     border-radius: 999px;
-    padding: 5px 12px;
+    padding: 4px 12px;
     font-size: {ty['caption']}px;
     font-weight: 600;
     color: #ffffff;
@@ -79,12 +79,25 @@ QLineEdit, QComboBox, QSpinBox {{
     selection-background-color: {t['accent']};
 }}
 QLineEdit#globalSearch, QLineEdit#searchInput {{ padding-left: 34px; }}  /* icône loupe à gauche */
-/* flèche des combos : chevron SVG embarqué (gris passe-partout) */
+/* flèche des combos : chevron SVG embarqué, couleur = token faint du thème */
 QComboBox::drop-down {{ width: 26px; border: none; background: transparent; }}
+QComboBox::drop-down:hover {{ background: {t['surface_2']}; }}
 QComboBox::down-arrow {{
-    image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='%236B7280' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+    image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='12' height='12' fill='none' stroke='{t['faint'].replace('#', '%23')}' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
     width: 12px; height: 12px;
 }}
+/* flèches des spinbox : mêmes chevrons (sinon rendu natif moche, ex. filtre Année) */
+QSpinBox::up-button, QSpinBox::down-button {{ width: 22px; border: none; background: transparent; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {t['surface_2']}; }}
+QSpinBox::up-arrow {{
+    image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='10' height='10' fill='none' stroke='{t['faint'].replace('#', '%23')}' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m18 15-6-6-6 6'/></svg>");
+    width: 10px; height: 10px;
+}}
+QSpinBox::down-arrow {{
+    image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' width='10' height='10' fill='none' stroke='{t['faint'].replace('#', '%23')}' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+    width: 10px; height: 10px;
+}}
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover {{ border: 1px solid {t['border_strong']}; }}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus {{ border: 1px solid {t['accent']}; outline: none; }}
 QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {{ color: {t['faint']}; background: {t['surface_2']}; }}
 QLineEdit::placeholder {{ color: {t['faint']}; }}
@@ -104,12 +117,13 @@ QPushButton {{
     color: #ffffff;
     border: none;
     border-radius: {r['sm']}px;
-    padding: 9px 18px;
+    padding: 8px 16px;
     font-weight: 600;
     font-size: {ty['body']}px;
 }}
 QPushButton:hover {{ background: {t['accent_hover']}; }}
 QPushButton:pressed {{ background: {t['accent']}; }}
+QPushButton:checked {{ background: {t['accent_hover']}; }}
 QPushButton:disabled {{ background: {t['surface_2']}; color: {t['faint']}; }}
 QPushButton:focus {{ border: 2px solid {t['accent_text']}; }}
 QPushButton#secondary {{
@@ -130,7 +144,7 @@ QPushButton#chipSoft {{
     color: {t['accent_text']};
     border: 1px solid transparent;
     border-radius: {r['sm']}px;
-    padding: 6px 12px;
+    padding: 4px 12px;
     font-weight: 600;
 }}
 QPushButton#chipSoft:hover {{ background: {t['accent_soft']}; border-color: {t['border_strong']}; }}
@@ -156,7 +170,7 @@ QTableWidget {{
     outline: none;
 }}
 QTableWidget:focus {{ border: 1px solid {t['accent']}; }}
-QTableWidget::item {{ padding: 8px 10px; border: none; color: {t['text']}; }}
+QTableWidget::item {{ padding: 8px 12px; border: none; color: {t['text']}; }}
 QTableWidget::item:hover {{ background: {t['surface_2']}; }}
 QTableWidget::item:selected {{
     background: {t['accent_soft']};
@@ -169,7 +183,7 @@ QHeaderView::section {{
     color: {t['faint']};
     border: none;
     border-bottom: 1px solid {t['border']};
-    padding: 10px;
+    padding: 8px 12px;
     font-weight: 700;
     text-transform: uppercase;
     font-size: {ty['caption']}px;
@@ -220,8 +234,8 @@ QListWidget::item:selected {{
     font-weight: 600;
 }}
 
-QLabel#rowTitle {{ color: {t['text']}; }}
-QLabel#rowSubtitle, QLabel#rowMeta {{ color: {t['muted']}; }}
+QLabel#rowTitle {{ color: {t['text']}; font-weight: 600; font-size: {ty['subtitle']}px; }}
+QLabel#rowSubtitle, QLabel#rowMeta {{ color: {t['muted']}; font-size: {ty['caption']}px; }}
 
 QSplitter::handle {{ background: {t['border']}; }}
 QSplitter::handle:horizontal {{ width: 1px; }}
@@ -232,7 +246,7 @@ QToolTip {{
     color: {t['text']};
     border: 1px solid {t['border_strong']};
     border-radius: {r['sm']}px;
-    padding: 6px 10px;
+    padding: 8px 12px;
 }}
 
 QMenu {{
@@ -240,8 +254,9 @@ QMenu {{
     border: 1px solid {t['border_strong']};
     border-radius: {r['md']}px;
 }}
-QMenu::item {{ padding: 8px 14px; border-radius: {r['sm']}px; }}
+QMenu::item {{ padding: 8px 16px; border-radius: {r['sm']}px; }}
 QMenu::item:selected {{ background: {t['accent_soft']}; }}
+QMenu::item:disabled {{ color: {t['faint']}; }}
 
 QScrollArea {{ background: transparent; border: none; }}
 
@@ -312,12 +327,25 @@ QListWidget#cardGrid::item:selected {{
 
 /* --- header de section repliable --- */
 QWidget#sectionHeader {{ border-radius: {r['sm']}px; }}
+/* QToolButton générique : hover/checked/focus visibles partout (WCAG 2.4.7) */
+QToolButton {{
+    transition: 150ms;
+    border: none;
+    background: transparent;
+    border-radius: {r['sm']}px;
+    padding: 4px;
+    color: {t['muted']};
+}}
+QToolButton:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
+QToolButton:checked {{ background: {t['accent_soft']}; color: {t['accent_text']}; }}
+QToolButton:disabled {{ color: {t['faint']}; }}
+QToolButton:focus {{ border: 2px solid {t['accent']}; }}
 QToolButton#sectionChevron, QToolButton#sectionGridBtn {{
     transition: 150ms;
     border: none;
     background: transparent;
     border-radius: {r['sm']}px;
-    padding: 2px;
+    padding: 4px;
     color: {t['muted']};
 }}
 QToolButton#sectionChevron:hover, QToolButton#sectionGridBtn:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
@@ -417,7 +445,7 @@ QListWidget#paletteList::item {{ padding: 8px 10px; border-radius: 8px; color: {
 QListWidget#paletteList::item:hover {{ background: {t['surface_2']}; }}
 QListWidget#paletteList::item:selected {{ background: {t['accent_soft']}; color: {t['text']}; }}
 QLabel#paletteHeader {{ color: {t['faint']}; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 4px 10px; }}
-QPushButton#topSearch {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 8px; color: {t['muted']}; padding: 6px 14px; text-align: left; }}
+QPushButton#topSearch {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 8px; color: {t['muted']}; padding: 8px 16px; text-align: left; }}
 QPushButton#topSearch:hover {{ background: {t['surface_2']}; color: {t['text']}; border-color: {t['border_strong']}; }}
 QPushButton#topSearch:focus {{ border: 2px solid {t['accent']}; }}
 
@@ -430,7 +458,7 @@ QWidget#toast {{
 QPushButton#toastClose {{
     transition: 150ms;
     background: transparent; color: {t['muted']}; border: none;
-    border-radius: 4px; padding: 2px 6px; font-size: 14px;
+    border-radius: 4px; padding: 4px 8px; font-size: 14px;
 }}
 QPushButton#toastClose:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#toastAction {{
@@ -466,7 +494,8 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
             f"font-size: {TYPE['title']}px", f"font-size: {TYPE['title'] + 6}px"
         )
     if density == "compact":
-        return qss.replace("padding: 8px 12px", "padding: 5px 9px").replace("padding: 9px 18px", "padding: 6px 13px")
+        # un cran plus bas sur la grille 4px : inputs 8x12 -> 4x8, boutons 8x16 -> 4x12
+        return qss.replace("padding: 8px 16px", "padding: 4px 12px").replace("padding: 8px 12px", "padding: 4px 8px")
     return qss
 
 

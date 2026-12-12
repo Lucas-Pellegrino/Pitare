@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QSplashScreen
 
 from ..i18n import tr
-from .tokens import tokens
+from .tokens import ACCENT, tokens
 
 SPLASH_SIZE = (520, 320)
 
@@ -53,12 +53,12 @@ def _splash_pixmap(accent: str) -> QPixmap:
 class Splash(QSplashScreen):
     """QSplashScreen avec message de phase (en bas, sobre)."""
 
-    def __init__(self, app: QApplication, accent: str = "#6c8cff") -> None:
+    def __init__(self, app: QApplication, accent: str = ACCENT[600]) -> None:
         super().__init__(_splash_pixmap(accent))
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.show()
         app.processEvents()
 
     def show_message(self, text: str) -> None:
-        self.showMessage(text, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter, QColor("#9aa3b2"))
+        self.showMessage(text, Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter, QColor(tokens("dark")["muted"]))
         QApplication.instance().processEvents()

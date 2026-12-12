@@ -72,11 +72,11 @@ class ToastStack(QWidget):
         toast.setObjectName("toast")
         toast.setGeometry(0, 0, 360, 10)
         outer_layout = QVBoxLayout(outer)
-        outer_layout.setContentsMargins(6, 0, 6, 6)  # marge pour l'ombre
+        outer_layout.setContentsMargins(8, 0, 8, 8)  # marge pour l'ombre
         outer_layout.addWidget(toast)
 
         row = QHBoxLayout(toast)
-        row.setContentsMargins(10, 8, 10, 8)
+        row.setContentsMargins(12, 8, 12, 8)
         row.setSpacing(8)
         ic = QLabel()
         ic.setPixmap(ui_icons.pixmap(icon_name, 18, t[color_key]))

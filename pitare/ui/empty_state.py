@@ -9,8 +9,9 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from . import icons
+from .tokens import GRAY_LIGHT
 
-ICON_COLOR = "#6B7280"  # g500 light : 5.5:1 sur fond dark, 4.5:1 sur fond light
+ICON_COLOR = GRAY_LIGHT[500]  # g500 : 5.5:1 sur fond dark, 4.5:1 sur fond light
 
 
 def make_empty_box(icon_name: str, title: str, hint: str = "") -> tuple[QWidget, QLabel, QLabel]:
