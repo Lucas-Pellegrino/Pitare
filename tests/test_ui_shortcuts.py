@@ -379,3 +379,41 @@ def test_dwm_noop_safe_offscreen(app):
     w.show()
     apply_win11_chrome(int(w.winId()))
     w.close()
+
+
+def test_next_episode_fallback_sends_alt_titles(app, window, monkeypatch):
+    """Le fallback multi-query envoie aussi les titres alternatifs de la fiche
+    (original_title + titre EN via lang=en), comme la fiche détail : sans eux, la
+    recherche ne part qu'en titre localise -> 0 torrent pour les series TMDB."""
+    calls = []
+
+    class SpyClient(window.client.__class__):
+        def show(self, tmdb_id, lang=None):
+            if lang == "en":
+                return {"title": "Naruto EN", "original_title": "ナルト"}
+            return {"title": "Naruto", "original_title": "ナルト",
+                    "seasons": [{"season_number": 1, "episode_count": 12}]}
+
+        def streams(self, *a, **k):
+            return []  # rien en structuré -> fallback attendu
+
+        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None,
+                                    progress_cb=None, streams_cb=None, **kw):
+            calls.append({"alt_titles": alt_titles, "absolute": absolute,
+                          "season": season, "episode": episode})
+            return [TorrentResult(title="Fallback", uri="magnet:?fb")]
+
+    window.client = SpyClient()
+    window.library.set_tracking("tmdb:tv:9", True, title="Naruto", kind="tv", tmdb_id=9)
+    window.library.mark_episode_watched("tmdb:tv:9", 1, 1)  # prochain = S01E02
+    work = window.library.work("tmdb:tv:9")
+    window._play_next_episode(work)
+    import time
+    deadline = time.monotonic() + 5
+    while not calls and time.monotonic() < deadline:
+        QTest.qWait(30)
+    assert calls, "le fallback multi-query doit etre déclenché"
+    alts = calls[0]["alt_titles"] or []
+    assert "Naruto EN" in alts, alts      # titre EN (lang=en) de la fiche
+    assert "ナルト" in alts, alts            # titre original
+    assert calls[0]["season"] == 1 and calls[0]["episode"] == 2

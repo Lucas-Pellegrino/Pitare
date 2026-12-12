@@ -434,9 +434,8 @@ class MediaDetailPage(QWidget):
 
     def _episode_search_params(self, season: int, episode: int) -> tuple[list[str], int | None]:
         """(titres alternatifs, numéro absolu) pour la recherche multi-queries d'un épisode."""
-        from ..episode_queries import absolute_episode_number
+        from ..episode_queries import absolute_episode_number, alt_titles_for
 
-        alt: list[str] = []
         seasons = None
         root = None
         show_detail = None
@@ -449,15 +448,9 @@ class MediaDetailPage(QWidget):
         primary = (root.title or "") if root is not None else ""
         # Titres alternatifs : AniList (title_english/title_native dans l'extra du média)
         # ET fiche TMDB (original_title natif, title_english via lang=en) : les items
-        # de recherche TMDB n'ont que le titre localise, que les trackers n'indexent pas.
-        candidates: list = []
-        if root is not None and isinstance(root.extra, dict):
-            candidates += [root.extra.get(k) for k in ("title_english", "title_native", "original_title", "original_name")]
-        if show_detail is not None:
-            candidates += [show_detail.get(k) for k in ("title_english", "original_title", "original_name")]
-        for v in candidates:
-            if v and str(v) not in alt and str(v) != primary:
-                alt.append(str(v))
+        # de recherche TMDB n'ont que le titre localisé, que les trackers n'indexent pas.
+        alt = alt_titles_for(primary, root.extra if root is not None else None, show_detail)
+
         if seasons:
             absolute = absolute_episode_number(seasons, season, episode)
         else:

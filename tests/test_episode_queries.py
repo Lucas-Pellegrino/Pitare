@@ -45,3 +45,14 @@ def test_absolute_episode_number_from_seasons():
     assert absolute_episode_number(seasons, 1, 5) == 5
     assert absolute_episode_number([], 1, 5) == 5  # repli : l'épisode lui-même
     assert absolute_episode_number([{"season_number": 0, "episode_count": 3}], 1, 2) == 2  # specials S00 ignorés
+
+
+def test_alt_titles_for_dedupes_skips_primary_and_missing():
+    from pitare.episode_queries import alt_titles_for
+
+    # sources dans l'ordre, clés d'une source dans l'ordre fixe, primary exclu
+    assert alt_titles_for("Naruto", {"title_english": "Naruto EN", "original_title": "Naruto"},
+                         {"original_title": "ナルト", "title_english": "Naruto EN"}) == ["Naruto EN", "ナルト"]
+    assert alt_titles_for("", None, {"original_name": "X"}) == ["X"]
+    assert alt_titles_for("Naruto", {"title_english": "Naruto"}) == []  # == primary -> exclu
+    assert alt_titles_for("Naruto", {}) == []

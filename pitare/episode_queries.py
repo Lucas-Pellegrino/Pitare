@@ -25,6 +25,26 @@ def absolute_episode_number(seasons: list[dict], season: int, episode: int) -> i
     return total + episode
 
 
+_ALT_TITLE_KEYS = ("title_english", "title_native", "original_title", "original_name")
+
+
+def alt_titles_for(title: str, *sources) -> list[str]:
+    """Titres alternatifs dédoubliqués depuis des dicts (extra du média AniList/TMDB,
+    fiche show TMDB...) : clés title_english / title_native / original_title /
+    original_name, dans cet ordre, en excluant le titre principal. Les trackers
+    indexent le titre original/anglais, pas le titre localisé."""
+    alt: list[str] = []
+    primary = title or ""
+    for src in sources:
+        if not isinstance(src, dict):
+            continue
+        for k in _ALT_TITLE_KEYS:
+            v = src.get(k)
+            if v and str(v) not in alt and str(v) != primary:
+                alt.append(str(v))
+    return alt
+
+
 def build_episode_queries(title: str, season: int, episode: int,
                           alt_titles: list[str] | None = None,
                           absolute: int | None = None) -> list[str]:

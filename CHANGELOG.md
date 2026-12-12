@@ -5,6 +5,7 @@
 ### Correctifs
 - **Recherche de torrents des épisodes de séries** : les items TMDB (`/api/search`, listes, discover) n'ont que le titre localisé, donc la recherche d'épisode ne partait qu'avec ce titre — souvent non indexé par les trackers (mesure live : « L'Attaque des Titans S02E03 » -> 0 résultat). La fiche série fournit désormais aussi le **titre original** (`original_title`) et le **titre anglais** (`GET /api/shows/{id}?lang=en`), envoyés comme requêtes alternatives (`alt_titles`) : « Attack on Titan S02E03 » -> résultats. Animés (AniList) et films étaient déjà OK.
 - `ElementumClient.show(tmdb_id, lang=None)` : param `lang` optionnel pour surcharger la langue TMDB de la fiche.
+- **Épisode suivant automatique** (fallback multi-queries de `main_window._play_next_episode`) : mêmes titres alternatifs envoyés (`alt_titles_for`, helper partagé avec la fiche détail).
 
 ## 0.4.1 — 2026-12-12
 

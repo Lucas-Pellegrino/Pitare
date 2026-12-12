@@ -945,6 +945,7 @@ class MainWindow(QMainWindow):
             if not tmdb_id:
                 return {"error": "no_tmdb"}
             seasons = work.get("seasons")  # en cache si la vue les a déjà calculées
+            show = None
             if seasons is None:
                 show = self.client.show(tmdb_id)
                 seasons = show.get("seasons", []) if isinstance(show, dict) else []
@@ -954,11 +955,21 @@ class MainWindow(QMainWindow):
             season, episode = nxt
             streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
             if not streams:
-                # fallback : recherches multiples en parallèle (SxxEyy + numéro absolu)
-                from ..episode_queries import absolute_episode_number
+                # fallback : recherches multiples en parallèle (SxxEyy + numéro absolu
+                # + titres alternatifs original/EN de la fiche, comme la fiche détail)
+                from ..episode_queries import absolute_episode_number, alt_titles_for
 
                 absolute = absolute_episode_number(seasons, season, episode)
-                streams = self.client.streams_progressive_multi(title, season, episode, absolute=absolute)
+                en_alt = None
+                try:
+                    en = self.client.show(tmdb_id, lang="en")
+                    if isinstance(en, dict) and en.get("title"):
+                        en_alt = {"title_english": en["title"]}
+                except DaemonError:
+                    pass
+                alt = alt_titles_for(title, show, en_alt)
+                streams = self.client.streams_progressive_multi(title, season, episode,
+                                                                alt_titles=alt, absolute=absolute)
             return streams[0] if streams else None
 
         worker = _PlayWorker(fn)
