@@ -249,6 +249,30 @@ def test_ui_anime_tab_tag_filter_debounced(app, browse_calls, tmp_path):
     w.deleteLater()
 
 
+def test_ui_anime_tab_reset_tag_single_reload(app, browse_calls, tmp_path):
+    """Reset du chip tag : setText('') ne doit PAS re-armer le debounce -> 1 seul appel serveur."""
+    import pitare.ui.anime_tab as at
+    from PySide6.QtTest import QTest
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w.tag_filter.setText("isekai")
+    w._filter_timer.stop()  # desamorce le debounce reel
+    w._filter_timer.timeout.emit()  # simule le debounce ecoule -> 1 appel avec le tag
+    _wait_worker(w)
+    assert browse_calls and browse_calls[-1]["filters"].get("tag") == "isekai"
+    browse_calls.clear()
+    w._reset_tag()  # clic sur le chip : 1 seul reload attendu, pas un 2e via le timer
+    _wait_worker(w)
+    QTest.qWait(600)  # laisse un eventuel timer parasite se declencher (debounce = 400 ms)
+    _wait_worker(w)
+    assert len(browse_calls) == 1
+    assert browse_calls[0]["filters"].get("tag") is None
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
 def test_ui_anime_tab_clears_grid_while_loading(app, browse_calls, tmp_path):
     """m17 : pendant un rechargement AniList, l'ancienne grille est videe."""
     import pitare.ui.anime_tab as at

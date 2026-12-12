@@ -400,9 +400,13 @@ class AnimeTab(QWidget):
         self.reload()
 
     def _reset_tag(self) -> None:
-        """Vide le champ tag (sans attendre le debounce) puis recharge."""
-        self._filter_timer.stop()
+        """Vide le champ tag (sans attendre le debounce) puis recharge.
+
+        setText AVANT le stop() : textChanged re-arme le timer de debounce,
+        le stop() juste apres l'annule -> un seul reload, pas de 2e appel serveur.
+        """
         self.tag_filter.setText("")
+        self._filter_timer.stop()
         self.reload()
 
     def _update_chips(self) -> None:

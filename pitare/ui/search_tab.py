@@ -625,9 +625,13 @@ class SearchTab(QWidget):
         self.media_chips.set_chips(chips)
 
     def _reset_excl(self) -> None:
-        """Vide le champ d'exclusions (sans attendre le debounce) puis re-rend."""
-        self._raw_filter_timer.stop()
+        """Vide le champ d'exclusions (sans attendre le debounce) puis re-rend.
+
+        setText AVANT le stop() : textChanged re-arme le timer de debounce,
+        le stop() juste apres l'annule -> un seul _render(), pas de 2e render parasite.
+        """
         self.excl_edit.setText("")
+        self._raw_filter_timer.stop()
         self._render()
 
     def _update_raw_chips(self) -> None:
