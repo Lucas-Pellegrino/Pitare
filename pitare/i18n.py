@@ -173,7 +173,7 @@ STRINGS = {
         "panel.loading": "Chargement…",
         "panel.error": "Erreur",
         "panel.retry": "Réessayer",
-        "panel.streams": "Streams",
+        "panel.streams": "Flux",  # F7 : « Flux » en fr (en garde « Streams »)
         "detail.back": "Retour aux résultats",
         "detail.seasons": "Saisons",
         "episode.dialog.title": "Choisir un fichier — {title}",

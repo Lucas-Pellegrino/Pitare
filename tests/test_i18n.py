@@ -62,3 +62,12 @@ def test_tr_plural_singular_and_plural():
     assert tr_plural("detail.seasons_count", 1) == "1 season"
     assert tr_plural("detail.seasons_count", 5) == "5 seasons"
     set_language("fr")
+
+
+def test_panel_streams_is_flux_in_french_streams_in_english():
+    """F7 : « panel.streams » = « Flux » en fr (breadcrumb fiche detail), « Streams » en en."""
+    i18n.set_language("fr")
+    assert i18n.tr("panel.streams") == "Flux"
+    i18n.set_language("en")
+    assert i18n.tr("panel.streams") == "Streams"
+    i18n.set_language("fr")

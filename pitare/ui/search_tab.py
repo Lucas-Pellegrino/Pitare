@@ -326,6 +326,14 @@ class SearchTab(QWidget):
         self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
         self.table.setObjectName("rawTable")
         self.table.setHorizontalHeaderLabels([tr(k) for k in RAW_HEADER_KEYS])
+        # F7 : chaque header aligne comme ses cellules (texte a gauche, chiffres a droite)
+        for _col in range(len(RAW_HEADER_KEYS)):
+            _hitem = self.table.horizontalHeaderItem(_col)
+            if _hitem is not None:
+                _hitem.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter if _col in (2, 3)  # Taille, Seeds
+                    else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

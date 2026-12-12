@@ -119,19 +119,25 @@ class MediaDetailPage(QWidget):
         # boutons d'action : ils vivent dans le hero (créé plus bas)
         self.back_btn = QPushButton(ui_icons.icon("arrow-left", 16, _tokens(self._theme)["text"]), " " + tr("detail.back"))
         self.back_btn.setObjectName("secondary")
+        self.back_btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)  # F7 : largeur auto
         self.back_btn.clicked.connect(self.back)
         self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens(self._theme)["text"]), "")
         self.fav_btn.setObjectName("secondary")
         self.fav_btn.setCheckable(True)
         self.fav_btn.setToolTip(tr("detail.favorite"))
+        self.fav_btn.setProperty("iconOnly", True)  # QSS : padding 0 pour les icones
+        self.fav_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
         self.fav_btn.toggled.connect(lambda _on: self._emit_library_signal(self.favorite_toggled))
         self.track_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens(self._theme)["text"]), "")
         self.track_btn.setObjectName("secondary")
         self.track_btn.setCheckable(True)
         self.track_btn.setToolTip(tr("detail.tracking"))
+        self.track_btn.setProperty("iconOnly", True)
+        self.track_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
         self.track_btn.toggled.connect(lambda _on: self._emit_library_signal(self.tracking_toggled))
         self.trailer_btn = QPushButton(ui_icons.icon("play", 16, _tokens(self._theme)["text"]), " " + tr("detail.trailer"))
         self.trailer_btn.setObjectName("secondary")
+        self.trailer_btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)  # F7 : largeur auto
         self.trailer_btn.setVisible(False)
         self.trailer_btn.setToolTip(tr("detail.trailer.tip"))
         self.trailer_btn.clicked.connect(self._open_trailer)
@@ -139,11 +145,15 @@ class MediaDetailPage(QWidget):
         self.watched_btn.setObjectName("secondary")
         self.watched_btn.setCheckable(True)
         self.watched_btn.setToolTip(tr("episode.ctx.mark_watched"))
+        self.watched_btn.setProperty("iconOnly", True)
+        self.watched_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
         self.watched_btn.toggled.connect(self._toggle_daemon_watched)
         self.lib_daemon_btn = QPushButton(ui_icons.icon("list", 16, _tokens(self._theme)["text"]), "")
         self.lib_daemon_btn.setObjectName("secondary")
         self.lib_daemon_btn.setCheckable(True)
         self.lib_daemon_btn.setToolTip(tr("detail.add_to_library"))
+        self.lib_daemon_btn.setProperty("iconOnly", True)
+        self.lib_daemon_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
         self.lib_daemon_btn.toggled.connect(self._toggle_daemon_library)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
@@ -201,6 +211,14 @@ class MediaDetailPage(QWidget):
             [tr("raw.col.title"), tr("raw.col.episode"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), ""]
         )
         self.streams_table.setColumnHidden(6, True)
+        # F7 : chaque header aligne comme ses cellules (texte a gauche, chiffres a droite)
+        for _col in range(self.streams_table.columnCount()):
+            _hitem = self.streams_table.horizontalHeaderItem(_col)
+            if _hitem is not None:
+                _hitem.setTextAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter if _col in (3, 4)  # Taille, Seeds
+                    else Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+                )
         self.streams_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.streams_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.streams_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)

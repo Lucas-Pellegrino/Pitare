@@ -372,3 +372,51 @@ def test_detail_poster_placeholder_is_gradient_not_flat(app, tmp_path, monkeypat
     assert len({(c.red(), c.green(), c.blue(), c.alpha()) for c in corners}) >= 2
     page.close()
     page.deleteLater()
+
+
+def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeypatch):
+    """F7 : boutons icone du hero (fav/track/watched/lib_daemon) = taille fixe carree
+    (<= 44 px) avec toolTip explicite, et la ligne d'actions ne s'etire pas sur toute
+    la largeur du hero (chaque bouton garde sa largeur naturelle, colle a gauche)."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page.resize(1280, 900)
+    page.show()
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    QTest.qWait(120)  # laisse le layout se recalculer apres le resize
+    icon_buttons = [page.fav_btn, page.track_btn, page.watched_btn, page.lib_daemon_btn]
+    for b in icon_buttons:
+        assert b.toolTip() != ""
+        assert b.maximumWidth() <= 44
+        assert b.width() <= 48
+        assert b.width() == b.height()  # carre
+    # aucun bouton de la ligne ne s'etire au-dela de sa taille naturelle
+    for b in (page.back_btn, *icon_buttons, page.trailer_btn):
+        if b.isHidden():
+            continue
+        assert b.width() <= b.sizeHint().width() + 2
+    page.close()
+    page.deleteLater()
+
+
+def test_streams_table_header_alignment_matches_cells(app, tmp_path, monkeypatch):
+    """F7 : chaque header de la table streams est aligne comme ses cellules :
+    texte (titre/episode/qualite/provider) a gauche, chiffres (taille/seeds) a droite."""
+    from PySide6.QtCore import Qt
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    table = page.streams_table
+    for col in (0, 1, 2, 5, 6):  # colonnes texte
+        item = table.horizontalHeaderItem(col)
+        assert item is not None
+        assert item.textAlignment() & Qt.AlignmentFlag.AlignLeft
+        assert item.textAlignment() & Qt.AlignmentFlag.AlignVCenter
+    for col in (3, 4):  # Taille, Seeds : cellules alignees a droite
+        item = table.horizontalHeaderItem(col)
+        assert item is not None
+        assert item.textAlignment() & Qt.AlignmentFlag.AlignRight
+        assert item.textAlignment() & Qt.AlignmentFlag.AlignVCenter
+    page.close()
+    page.deleteLater()

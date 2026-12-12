@@ -288,3 +288,24 @@ def test_raw_chips_appear_for_active_filters_and_reset(app, tmp_path, monkeypatc
     assert tab.raw_chips.findChildren(QPushButton, "chipSoft") == []
     tab.close()
     tab.deleteLater()
+
+
+def test_raw_table_header_alignment_matches_cells(app, tmp_path, monkeypatch):
+    """F7 : table des torrents bruts — headers alignes comme les cellules
+    (titre/qualite/provider a gauche, taille/seeds a droite)."""
+    from PySide6.QtCore import Qt
+
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    table = tab.table
+    for col in (0, 1, 4):  # Titre, Qualite, Provider
+        item = table.horizontalHeaderItem(col)
+        assert item is not None
+        assert item.textAlignment() & Qt.AlignmentFlag.AlignLeft
+    for col in (2, 3):  # Taille, Seeds : cellules AlignRight
+        item = table.horizontalHeaderItem(col)
+        assert item is not None
+        assert item.textAlignment() & Qt.AlignmentFlag.AlignRight
+    tab.close()
+    tab.deleteLater()

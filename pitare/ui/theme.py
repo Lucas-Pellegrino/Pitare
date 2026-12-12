@@ -120,6 +120,7 @@ QPushButton#secondary {{
 }}
 QPushButton#secondary:hover {{ background: {t['surface_2']}; border-color: {t['border_strong']}; }}
 QPushButton#secondary:focus {{ border: 2px solid {t['accent']}; }}
+QPushButton#secondary[iconOnly="true"] {{ padding: 0px; }}  /* F7 : boutons icone carres 36 px */
 QPushButton#ghost {{ background: transparent; color: {t['muted']}; border: none; }}
 QPushButton#ghost:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#danger {{ background: {t['danger']}; color: #ffffff; }}
