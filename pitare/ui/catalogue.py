@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -178,10 +179,12 @@ class CatalogueWidget(QWidget):
         self.sort_order.currentIndexChanged.connect(self._render_page)
 
         # --- volet latéral repliable (bouton « Filtres ») : chips + filtres + panneau avancé ---
-        self.drawer = QWidget()
+        # volet en SURIMPRESSION : enfant du widget, positionné manuellement
+        # (resizeEvent) -> la grille ne bouge pas à l'ouverture
+        self.drawer = QWidget(self)
         self.drawer.setObjectName("filterDrawer")
-        self.drawer.setMinimumWidth(280)
-        self.drawer.setMaximumWidth(340)
+        self.drawer.setFixedWidth(320)
+        self.drawer.hide()
         dscroll = QScrollArea()
         dscroll.setObjectName("filterDrawerScroll")
         dscroll.setWidgetResizable(True)
@@ -194,8 +197,8 @@ class CatalogueWidget(QWidget):
         # chips des filtres actifs en tête du volet : recalculés à chaque _render_page
         self.chips = FilterChips()
         dlay.addWidget(self.chips)
-        # filtres dans un FlowLayout : les paires label+contrôle wrappent entières
-        bar = FlowLayout()
+        # filtres en colonne pleine largeur : labels alignés, contrôles qui s'étirent
+        bar = QVBoxLayout()
         bar.setSpacing(8)
         self.genre_filter = QComboBox()
         self.genre_filter.addItem(tr("filter.genre.all"), None)  # peuplee depuis l'API (_start_genres)
@@ -311,12 +314,34 @@ class CatalogueWidget(QWidget):
         self.adv_rating.valueChanged.connect(self._apply_advanced)
         self.advanced_panel.setVisible(False)
         dlay.addWidget(self.advanced_panel)
+        # alignement de la colonne filtres : tous les labels à la largeur du plus
+        # large, contrôles en stretch -> tous les contrôles démarrent au même x
+        # (les paires du panneau avancé, lui, restent en FlowLayout)
+        pairs = [pr for pr in din.findChildren(QWidget, "filterPair")
+                 if not self.advanced_panel.isAncestorOf(pr)]
+        labs = [pr.findChild(QLabel, "filterLabel") for pr in pairs]
+        labs = [l for l in labs if l is not None]
+        lab_w = max([l.sizeHint().width() for l in labs] + [110])
+        for pair in pairs:
+            lab = pair.findChild(QLabel, "filterLabel")
+            ctrls = [w for w in pair.findChildren(QWidget, "", Qt.FindDirectChildrenOnly) if w is not lab]
+            if lab is None or len(ctrls) != 1:
+                continue
+            lab.setMinimumWidth(lab_w)
+            # label en Fixed : un contrôle capé en largeur (ex. spinbox année) ne
+            # rejette pas l'espace restant sur le label
+            lab.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            ctrls[0].setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            pair.layout().setStretch(1, 1)
+            # aligne à gauche : un contrôle capé en largeur ne fait pas centrer la paire
+            pair.layout().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         dlay.addStretch(1)
         dscroll.setWidget(din)
         dl = QVBoxLayout(self.drawer)
         dl.setContentsMargins(0, 0, 0, 0)
         dl.addWidget(dscroll)
-        self.drawer.setVisible(False)  # volet fermé par défaut, ouvert via « Filtres »
+        from .theme import shadow
+        shadow(self.drawer, 4)  # ombre portée : le volet flotte au-dessus de la grille
 
         self.stack = QStackedWidget()
         body.addWidget(self.stack, 1)
@@ -362,7 +387,6 @@ class CatalogueWidget(QWidget):
         pager.addStretch(1)
         llayout.addLayout(pager)
         self.stack.addWidget(left)
-        body.addWidget(self.drawer)  # volet filtres à droite du contenu
         # pas de reload() ici : le chargement est lazy (ensure_loaded à l'ouverture de l'onglet)
         self._genre_worker: _ListWorker | None = None
         self._start_genres()  # genres /api/{kind}/genres en arriere-plan (cache par kind)
@@ -463,8 +487,27 @@ class CatalogueWidget(QWidget):
             self._render_page()
 
     def _toggle_drawer(self, checked: bool) -> None:
-        """Bouton « Filtres » : ouvre/ferme le volet latéral des filtres."""
+        """Bouton « Filtres » : ouvre/ferme le volet latéral (en surimpression)."""
         self.drawer.setVisible(checked)
+        if checked:
+            self._position_drawer()
+            self.drawer.raise_()  # au-dessus de la grille
+
+    def _position_drawer(self) -> None:
+        """Positionne le volet en overlay : à droite, sur la hauteur de la zone contenu
+        (la grille dessous ne bouge pas)."""
+        area = self.stack.geometry()  # coordonnées relatives au widget (layout racine)
+        self.drawer.setGeometry(
+            self.width() - self.drawer.width() - 12,
+            area.y(),
+            self.drawer.width(),
+            max(area.height(), self.drawer.sizeHint().height()),
+        )
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.drawer.isVisible():
+            self._position_drawer()
 
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)

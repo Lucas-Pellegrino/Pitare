@@ -730,11 +730,47 @@ def test_filter_drawer_toggle_and_layout(app, catalogue):
     assert catalogue.drawer.isAncestorOf(catalogue.sort_order)
     assert catalogue.drawer.isAncestorOf(catalogue.chips)
     assert catalogue.drawer.isAncestorOf(catalogue.advanced_panel)
-    # bascule via le bouton checkable
+    # volet en SURIMPRESSION : pas dans la layout racine, enfant direct du widget
+    body = catalogue.layout().itemAt(1).layout()
+    assert body.indexOf(catalogue.drawer) < 0
+    assert body.count() == 1  # seul le contenu (stack) reste dans le corps
+    assert catalogue.drawer.parentWidget() is catalogue
+    # la grille ne bouge pas à l'ouverture du volet
+    catalogue.resize(1000, 700)
+    QTest.qWait(50)
+    w_before = catalogue.stack.width()
     catalogue.filters_btn.setChecked(True)
+    QTest.qWait(50)
     assert catalogue.drawer.isVisible()
+    assert catalogue.stack.width() == w_before  # la grille garde toute la largeur
+    # volet ancré à droite de la zone contenu
+    assert catalogue.drawer.x() + catalogue.drawer.width() <= catalogue.width()
+    assert catalogue.drawer.x() >= catalogue.width() - catalogue.drawer.width() - 20
     catalogue.filters_btn.setChecked(False)
+    QTest.qWait(30)
     assert not catalogue.drawer.isVisible()
+
+
+def test_filter_drawer_controls_aligned(app, catalogue):
+    """Dans le volet ouvert, tous les labels ont la même largeur et tous les
+    contrôles démarrent au même x (formulaire aligné) — géométrie réelle du layout."""
+    from PySide6.QtWidgets import QLabel, QWidget
+    from PySide6.QtCore import Qt
+    catalogue.resize(1000, 700)
+    catalogue.filters_btn.setChecked(True)
+    QTest.qWait(150)
+    pairs = [pr for pr in catalogue.drawer.findChildren(QWidget, "filterPair")
+             if not catalogue.advanced_panel.isAncestorOf(pr)]  # colonne principale seule
+    assert len(pairs) >= 6
+    xs, widths = set(), set()
+    for pair in pairs:
+        lab = pair.findChild(QLabel, "filterLabel")
+        ctrls = [w for w in pair.findChildren(QWidget, "", Qt.FindDirectChildrenOnly) if w is not lab]
+        assert lab is not None and len(ctrls) == 1
+        widths.add(lab.width())
+        xs.add(ctrls[0].x())
+    assert len(widths) == 1, f"labels de largeurs différentes: {widths}"
+    assert len(xs) == 1, f"contrôles non alignés: x={xs}"
 
 
 def test_filters_btn_badge_counts_active_filters(app, catalogue):
