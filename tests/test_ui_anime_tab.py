@@ -332,9 +332,17 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     w.deleteLater()
 
 
-def test_next_page_fetches_anilist_page_2_when_client_page_exhausted(app, browse_calls, tmp_path):
-    """A2 : page client pleine + hasNextPage AniList -> vrai fetch de la page 2 cote serveur."""
+def test_next_page_fetches_anilist_page_2_when_client_page_exhausted(app, browse_calls, tmp_path, monkeypatch):
+    """A2 : page client pleine + hasNextPage AniList -> vrai fetch de la page 2 cote serveur.
+    A2b : le flag 'first' du tuple arrive dans le bon slot -> entrees APPENDEES (pas remplacees),
+    _has_more/_total lus depuis hasNextPage/total de la page 2 (pas depuis total/flag)."""
     import pitare.ui.anime_tab as at
+
+    def fake_browse_page(search="", page=1, per_page=24, sort="POPULARITY_DESC", filters=None, **k):
+        browse_calls.append({"page": page, "per_page": per_page, "sort": sort, "search": search, "filters": dict(filters or {})})
+        return _entries(5), page < 2, 47  # page 2 = derniere : hasNextPage False, total 47
+
+    monkeypatch.setattr(at, "browse_anime_page", fake_browse_page)
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
     _wait_worker(tab)
@@ -346,6 +354,36 @@ def test_next_page_fetches_anilist_page_2_when_client_page_exhausted(app, browse
     tab._next_page()
     assert _wait_worker(tab)
     assert any(c.get("page") == 2 for c in browse_calls), browse_calls
+    # etat post-fetch : la page 2 est APPENDUE a la grille (24 + 5), has_more False, total 47
+    assert len(tab.entries) == 24 + 5, len(tab.entries)
+    assert tab._has_more is False
+    assert tab._total == 47
+    tab.stop()
+    tab.loader.stop()
+    tab.deleteLater()
+
+
+def test_reload_replaces_entries_no_duplicates_when_first_page(app, tmp_path, monkeypatch):
+    """A2c : reload (first=True) REMPLACE la grille : avec hasNextPage=False sur la page 1,
+    le flag 'first' doit etre lu dans le bon slot -> len == taille de la page fake (pas 2x)."""
+    import pitare.ui.anime_tab as at
+
+    def fake_browse_page(search="", page=1, per_page=24, sort="POPULARITY_DESC", filters=None, **k):
+        return _entries(5), False, 5  # page 1 seule : hasNextPage False, total 5
+
+    monkeypatch.setattr(at, "browse_anime_page", fake_browse_page)
+    monkeypatch.setattr(at, "browse_anime", lambda **k: _entries(5))
+    monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
+
+    tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    assert _wait_worker(tab)
+    tab.entries = _entries(5)  # ancienne grille simulee : 5 entrees deja presentes
+    tab._render_page()
+    tab.format_filter.setCurrentIndex(1)  # changement de filtre -> reload() (first=True)
+    assert _wait_worker(tab)
+    assert len(tab.entries) == 5, len(tab.entries)  # remplace : pas de doublons (pas 10)
+    assert tab._has_more is False
+    assert tab._total == 5
     tab.stop()
     tab.loader.stop()
     tab.deleteLater()

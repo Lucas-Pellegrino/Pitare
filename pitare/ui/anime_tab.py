@@ -424,8 +424,8 @@ class AnimeTab(QWidget):
         self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
         self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
-        self._start(lambda: browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
-                                               sort=sort, filters=filters) + (True,))
+        self._start(lambda: (True,) + browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
+                                                          sort=sort, filters=filters))
 
     def _on_search(self) -> None:
         self.reload()  # la recherche texte passe aussi par browse_anime (search + filtres)
@@ -448,7 +448,7 @@ class AnimeTab(QWidget):
     def _on_loaded(self, result) -> None:
         self._release_worker()
         if isinstance(result, tuple) and len(result) == 4:
-            entries, first, has_more, total = result
+            first, entries, has_more, total = result
         else:  # appel direct (tests) avec une liste seule -> remplace
             entries, first = result, True
             has_more, total = getattr(self, "_has_more", False), len(result)
@@ -512,8 +512,8 @@ class AnimeTab(QWidget):
         self._pending_page = self._anilist_page + 1
         page = self._pending_page
         sort, search, filters = self._request_args()
-        self._start(lambda: browse_anime_page(search=search, page=page, per_page=PAGE_SIZE,
-                                               sort=sort, filters=filters) + (False,))
+        self._start(lambda: (False,) + browse_anime_page(search=search, page=page, per_page=PAGE_SIZE,
+                                                           sort=sort, filters=filters))
 
     def _on_open(self) -> None:
         item = self.grid.currentItem()
