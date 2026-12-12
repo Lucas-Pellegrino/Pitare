@@ -1143,6 +1143,9 @@ class MainWindow(QMainWindow):
             stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode,
                        reduce_motion=self.settings.reduce_motion, mica=self._mica)
         )
+        from .motion import set_reduce_motion
+
+        set_reduce_motion(self.settings.reduce_motion)
         self._propagate_theme(self.settings.theme)
         self.sidebar.retranslate(tr)
         try:

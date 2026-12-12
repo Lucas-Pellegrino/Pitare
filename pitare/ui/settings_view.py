@@ -12,6 +12,7 @@ from importlib import resources
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -55,12 +56,26 @@ class SettingsView(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
+        self._section_labels: list = []
+        # champ de recherche des réglages (recherche 2026)
+        search_row = QHBoxLayout()
+        search_row.setContentsMargins(24, 12, 24, 0)
+        self.settings_search = QLineEdit()
+        self.settings_search.setObjectName("settingsSearch")
+        self.settings_search.setPlaceholderText(tr("settings.search.ph"))
+        self.settings_search.setClearButtonEnabled(True)
+        self.settings_search.textChanged.connect(self._apply_settings_filter)
+        search_row.addWidget(self.settings_search)
+        outer.addLayout(search_row)
         scroll = QScrollArea()
         scroll.setObjectName("settingsScroll")
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter)  # contenu centré, max 1080 px
         content = QWidget()
+        content.setMaximumWidth(1080)
         form = QFormLayout(content)
+        self._form = form
         form.setContentsMargins(24, 16, 24, 16)
         form.setSpacing(12)
         scroll.setWidget(content)
@@ -329,12 +344,63 @@ class SettingsView(QWidget):
             f"background: {color}; border-radius: 4px; border: 1px solid rgba(128,128,128,0.4);"
         )
 
-    @staticmethod
-    def _section(text: str) -> QLabel:
+    def _section(self, text: str) -> QLabel:
+        """Titre de section ; enregistré pour la recherche (filtrage des lignes)."""
         lbl = QLabel(text)
         lbl.setObjectName("sectionLabel")
         lbl.setContentsMargins(0, 8, 0, 0)
+        self._section_labels.append(lbl)
         return lbl
+
+    def _apply_settings_filter(self, text: str) -> None:
+        """Filtre les lignes du formulaire (recherche 2026 : champ de recherche settings).
+        Une section reste visible si elle matche ou si une de ses lignes matche."""
+        q = text.strip().lower()
+        form = self._form
+        n = form.rowCount()
+        texts, is_section = [], []
+        for i in range(n):
+            lw = None
+            fw = None
+            for role in (QFormLayout.ItemRole.LabelRole, QFormLayout.ItemRole.SpanningRole):
+                it = form.itemAt(i, role)
+                if it is not None and it.widget() is not None:
+                    lw = it.widget()
+                    break
+            fld_it = form.itemAt(i, QFormLayout.ItemRole.FieldRole)
+            fw = fld_it.widget() if fld_it else None
+            is_section.append(lw is not None and lw in self._section_labels)
+            parts = []
+            for w in (lw, fw):
+                if w is None:
+                    continue
+                if isinstance(w, QLineEdit):
+                    parts.append(w.text())
+                elif isinstance(w, QComboBox):
+                    parts.append(w.currentText())
+                elif isinstance(w, QAbstractButton):
+                    parts.append(w.text())
+                elif isinstance(w, QLabel):
+                    parts.append(w.text())
+                parts.append(w.toolTip() or "")
+            texts.append(" ".join(parts).lower())
+        if not q:
+            for i in range(n):
+                form.setRowVisible(i, True)
+            return
+        match = [q in t for t in texts]
+        sec_of, cur = [-1] * n, -1
+        for i in range(n):
+            if is_section[i]:
+                cur = i
+            sec_of[i] = cur
+        sec_match = {i for i in range(n)
+                     if is_section[i] and (match[i] or any(sec_of[j] == i and match[j] for j in range(n)))}
+        for i in range(n):
+            if is_section[i]:
+                form.setRowVisible(i, match[i] or i in sec_match)
+            else:
+                form.setRowVisible(i, match[i] or sec_of[i] in sec_match)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)

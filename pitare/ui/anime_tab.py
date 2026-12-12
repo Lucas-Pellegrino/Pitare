@@ -161,6 +161,7 @@ class AnimeTab(QWidget):
         self.filters_btn.setIcon(ui_icons.icon("filter", 14, ICON_COLOR))
         self.filters_btn.setToolTip(tr("catalog.filters.tooltip"))
         self.filters_btn.toggled.connect(self._toggle_drawer)
+        self._drawer_anims: list = []  # refs vivantes des animations du volet
         bar.addWidget(self.filters_btn)
         self.retry_btn = QPushButton(tr("panel.retry"))
         self.retry_btn.setObjectName("secondary")
@@ -433,11 +434,19 @@ class AnimeTab(QWidget):
         return {k: v for k, v in filters.items() if v is not None}
 
     def _toggle_drawer(self, checked: bool) -> None:
-        """Bouton « Filtres » : ouvre/ferme le volet latéral (en surimpression)."""
-        self.drawer.setVisible(checked)
+        """Bouton « Filtres » : ouvre/ferme le volet latéral (en surimpression, animé en slide)."""
+        from . import motion
+
         if checked:
             self._position_drawer()
+            target = self.drawer.geometry()
+            self.drawer.setVisible(True)
             self.drawer.raise_()
+            motion.slide_in(self.drawer, target, from_dx=24, keep=self._drawer_anims)
+        else:
+            target = self.drawer.geometry()
+            motion.slide_out(self.drawer, target.x() + 24,
+                             on_done=lambda: self.drawer.setVisible(False), keep=self._drawer_anims)
 
     def _position_drawer(self) -> None:
         """Volet en overlay à droite, sur la hauteur de la zone contenu (la grille ne bouge pas)."""

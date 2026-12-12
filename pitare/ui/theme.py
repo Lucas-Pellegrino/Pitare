@@ -342,7 +342,7 @@ QListWidget#cardGrid::item {{
     border-radius: {r['card']}px;
     padding: 0px;
 }}
-QListWidget#cardGrid::item:hover {{ border: 2px solid {t['accent']}; }}
+QListWidget#cardGrid::item:hover {{ border: 2px solid {t['accent']}; background: {t['surface_2']}; }}
 QListWidget#cardGrid::item:selected {{
     border: 2px solid {t['accent']};
     background: {t['accent_soft']};
@@ -498,6 +498,9 @@ QPushButton#toastAction {{
 }}
 QPushButton#toastAction:hover {{ color: {t['accent']}; }}
 QPushButton#toastAction:focus {{ border: 2px solid {t['accent']}; }}
+/* barre de progression fine en bas du toast (déplétion auto-dismiss) */
+QProgressBar#toastProgress {{ background: transparent; border: none; border-radius: 0; height: 2px; }}
+QProgressBar#toastProgress::chunk {{ background: {t['accent']}; border-radius: 1px; }}
 
 
 QDialogButtonBox {{ spacing: 8px; }}

@@ -92,8 +92,21 @@ class CommandPalette(QDialog):
         self._items.append((kind, payload))
 
     def _populate_actions(self) -> None:
-        """Actions rapides affichées quand la requête est vide."""
+        """Actions récentes + actions rapides affichées quand la requête est vide."""
         self._clear_results()
+        recents = getattr(self.main.settings, "recent_actions", []) or []
+        if recents:
+            header = QListWidgetItem()
+            header.setFlags(Qt.ItemFlag.NoItemFlags)
+            header.setSizeHint(QSize(0, 28))
+            lbl = QLabel(tr("palette.section.recent"))
+            lbl.setObjectName("paletteHeader")
+            self.list.addItem(header)
+            self.list.setItemWidget(header, lbl)
+            for action, arg in recents:
+                label = self._action_label(action, arg)
+                if label:
+                    self._add_item("action", (action, arg), label)
         header = QListWidgetItem()
         header.setFlags(Qt.ItemFlag.NoItemFlags)
         header.setSizeHint(QSize(0, 28))
@@ -209,6 +222,31 @@ class CommandPalette(QDialog):
             self._run_action(payload)
             self.accept()
 
+    def _action_label(self, action, arg) -> str:
+        if action == "goto":
+            return tr(f"palette.action.goto.{arg}")
+        if action == "clear_queue":
+            return tr("palette.action.clear_queue")
+        if action == "resume":
+            title = arg.get("title", "") if isinstance(arg, dict) else ""
+            return tr("palette.action.resume") + (f" — {title}" if title else "")
+        return ""
+
+    def _record_recent(self, action, arg) -> None:
+        """Mémorise l'action exécutée (max 5, sans doublon) dans settings.recent_actions."""
+        try:
+            from ..config import default_config_dir, save_settings
+
+            recents = [list(x) for x in (getattr(self.main.settings, "recent_actions", []) or [])]
+            entry = [action, arg]
+            recents = [e for e in recents if not (e[0] == action and e[1] == arg)]
+            recents.insert(0, entry)
+            del recents[5:]
+            self.main.settings.recent_actions = recents
+            save_settings(self.main.settings, default_config_dir() / "settings.json")
+        except Exception:
+            pass  # un setting ne doit jamais casser la palette
+
     def _run_action(self, payload) -> None:
         action, arg = payload
         if action == "resume":
@@ -217,6 +255,7 @@ class CommandPalette(QDialog):
             self.main.sidebar.set_current(GOTO_ROWS[arg])
         elif action == "clear_queue":
             self.main._clear_queue()
+        self._record_recent(action, arg)
 
     # --- géométrie ----------------------------------------------------------------
 
@@ -226,4 +265,10 @@ class CommandPalette(QDialog):
         parent = self.parentWidget()
         if parent is not None:
             geo = parent.geometry()
-            self.move(geo.center().x() - self.width() // 2, geo.center().y() - self.height() // 2 - 40)
+            target_y = geo.center().y() - self.height() // 2 - 40
+            self.move(geo.center().x() - self.width() // 2, target_y)
+            # apparition en glissé depuis le haut (pop_in, OutCubic) — offscreen/reduce_motion : direct
+            from . import motion
+
+            self._palette_anims = getattr(self, "_palette_anims", [])
+            motion.slide_down_from_top(self, target_y, from_dy=-16, keep=self._palette_anims)

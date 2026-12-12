@@ -1,20 +1,17 @@
 """Skeletons shimmer (pattern Facebook/LinkedIn/Netflix) pour les états de chargement.
 
 ShimmerCard : carte 2:3 (CARD_SIZE) gris arrondie avec une bande claire qui traverse
-en boucle (1.4 s). En offscreen (tests/captures) ou reduced-motion : pas d'anim, statique.
+en boucle (MOTION['shimmer'], 1.8 s). En offscreen (tests/captures) ou reduce_motion :
+pas d'anim, statique.
 """
 
 from __future__ import annotations
-
-import os
 
 from PySide6.QtCore import Property, QPropertyAnimation, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QHBoxLayout, QWidget
 
 from .thumbnails import CARD_SIZE
-
-SHIMMER_MS = 1400
 
 
 class ShimmerCard(QWidget):
@@ -23,9 +20,12 @@ class ShimmerCard(QWidget):
         self.setFixedSize(CARD_SIZE)
         self._phase = 0.0
         self._anim: QPropertyAnimation | None = None
-        if os.environ.get("QT_QPA_PLATFORM") != "offscreen":
+        from . import motion
+        from .tokens import MOTION
+
+        if motion.animations_enabled():  # offscreen / reduce_motion -> pas d'anim
             self._anim = QPropertyAnimation(self, b"phase", self)
-            self._anim.setDuration(SHIMMER_MS)
+            self._anim.setDuration(MOTION["shimmer"])  # 1.5-2 s (recherche 2026)
             self._anim.setStartValue(0.0)
             self._anim.setEndValue(1.0)
             self._anim.setLoopCount(-1)  # boucle infinie

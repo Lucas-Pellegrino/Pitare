@@ -294,3 +294,39 @@ def test_clear_cache_button_empties_app_cache(app, tmp_path, monkeypatch):
     view._on_clear_cache()
     assert view.cache_status.text() == tr("settings.cache_clear_none")
     view.close()
+
+
+def test_settings_search_filters_rows(app, tmp_path, monkeypatch):
+    """Champ de recherche des réglages : filtre les lignes du formulaire, une section
+    reste visible si elle ou l'une de ses lignes matche."""
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr("pitare.ui.settings_view.default_config_dir", lambda: tmp_path)
+    view = SettingsView(Settings(), client=None)
+    form = view._form
+    n = form.rowCount()
+    assert n > 5
+    # recherche « daemon » : la section daemon et ses lignes restent visibles
+    from PySide6.QtWidgets import QFormLayout
+
+    view._apply_settings_filter("daemon")
+    rows_visible = [form.isRowVisible(i) for i in range(n)]
+    assert any(rows_visible), "au moins une ligne visible"
+    # la section daemon (label) doit être visible
+    sec_idx = []
+    for i in range(n):
+        for role in (QFormLayout.ItemRole.LabelRole, QFormLayout.ItemRole.SpanningRole):
+            it = form.itemAt(i, role)
+            w = it.widget() if it else None
+            if w in view._section_labels and "daemon" in (w.text() or "").lower():
+                sec_idx.append(i)
+                break
+    assert sec_idx and all(rows_visible[i] for i in sec_idx)
+    # une recherche absurde masque tout
+    view._apply_settings_filter("zzzzqqqq")
+    assert not any(form.isRowVisible(i) for i in range(n))
+    # reset
+    view._apply_settings_filter("")
+    assert all(form.isRowVisible(i) for i in range(n))
+    view.deleteLater()

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -16,8 +17,9 @@ from PySide6.QtWidgets import (
 
 from ..i18n import tr
 from . import icons as ui_icons
+from . import motion
 from .theme import shadow
-from .tokens import tokens
+from .tokens import MOTION, tokens
 
 # kind -> (icône, clé de couleur sémantique dans les tokens)
 KIND = {
@@ -75,7 +77,11 @@ class ToastStack(QWidget):
         outer_layout.setContentsMargins(8, 0, 8, 8)  # marge pour l'ombre
         outer_layout.addWidget(toast)
 
-        row = QHBoxLayout(toast)
+        vbox = QVBoxLayout(toast)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(0)
+        row = QHBoxLayout()
+        vbox.addLayout(row)
         row.setContentsMargins(12, 8, 12, 8)
         row.setSpacing(8)
         ic = QLabel()
@@ -106,6 +112,20 @@ class ToastStack(QWidget):
         if action is not None:
             timeout_ms = 0  # un toast avec action ne disparaît jamais seul (Material 3)
         if timeout_ms > 0:
+            # barre de progression fine en bas du toast, déplétée en sync avec le timer
+            # d'auto-dismiss (pause au survol incluse) — Material 3 / recherche 2026
+            prog = QProgressBar(toast)
+            prog.setObjectName("toastProgress")
+            prog.setRange(0, timeout_ms)
+            prog.setValue(timeout_ms)
+            prog.setTextVisible(False)
+            prog.setFixedHeight(2)
+            vbox.addWidget(prog)
+            tick = QTimer(outer)
+            tick.setInterval(50)
+            tick.timeout.connect(lambda o=outer, p=prog: self._tick_progress(o, p))
+            tick.start()
+            outer._toast_prog_timer = tick
             t = QTimer(outer)
             t.setSingleShot(True)
             t.timeout.connect(lambda o=outer: self._fade_out(o))
@@ -116,15 +136,14 @@ class ToastStack(QWidget):
         self.resize_to_parent()
 
         # fade in sur la carte (l'ombre reste sur le wrapper) — SEULEMENT si la
-        # stack est visible : un QGraphicsOpacityEffect créé fenêtre cachée (toast
-        # poussé pendant le splash au lancement) laisse la carte se rendre SANS
-        # ses enfants au premier affichage (barre vide). Fenêtre cachée -> pas
-        # d'effet, la carte apparaîtra directement opaque au show().
-        if self.isVisible():
+        # stack est visible ET animations actives (jamais en offscreen / reduce_motion) :
+        # un QGraphicsOpacityEffect créé fenêtre cachée (toast poussé pendant le splash)
+        # laisse la carte se rendre SANS ses enfants au premier affichage (barre vide).
+        if self.isVisible() and motion.animations_enabled():
             eff = QGraphicsOpacityEffect(toast)
             toast.setGraphicsEffect(eff)
             anim = QPropertyAnimation(eff, b"opacity", toast)
-            anim.setDuration(180)
+            anim.setDuration(MOTION["base"])
             anim.setStartValue(0.0)
             anim.setEndValue(1.0)
             anim.start()
@@ -144,13 +163,24 @@ class ToastStack(QWidget):
             self._sync_visibility()
             return
         anim = QPropertyAnimation(eff, b"opacity", toast)
-        anim.setDuration(150)
+        anim.setDuration(MOTION["pop_out"])
         anim.setStartValue(1.0)
         anim.setEndValue(0.0)
         anim.finished.connect(outer.deleteLater)
         anim.finished.connect(self._sync_visibility)
         anim.start()
         self._anims.append(anim)
+
+    def _tick_progress(self, outer, prog) -> None:
+        """Déplète la barre de progression en sync avec le timer d'auto-dismiss
+        (remainingTime si actif, _toast_remaining sinon -> la barre gèle au survol)."""
+        timer = getattr(outer, "_toast_timer", None)
+        if timer is not None and timer.isActive():
+            prog.setValue(max(0, timer.remainingTime()))
+        else:
+            rem = getattr(outer, "_toast_remaining", 0)
+            if rem > 0:
+                prog.setValue(rem)
 
     def _sync_visibility(self) -> None:
         QTimer.singleShot(0, lambda: self.setVisible(self._layout.count() > 0))
