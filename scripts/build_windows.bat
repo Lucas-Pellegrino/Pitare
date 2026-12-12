@@ -6,13 +6,31 @@ REM Installe TOUTES les deps du projet (PySide6, subliminal, requests) : sans
 REM PySide6, PyInstaller construit un exe qui plante au lancement (ImportError).
 pip install pyinstaller .
 
-REM 1. Binaire Elementum embarque : artefact CI buildé depuis vendor/elementum
-REM + nos patches (seule source avec l'API /api). Le binaire officiel publié
-REM (v0.1.119) n'a PAS l'API /api : ne jamais l'utiliser.
-if not exist build\bin\elementum.exe (
-  echo ECHEC: build\bin\elementum.exe absent — télécharger l'artefact CI elementum-windows-x64 & exit /b 1
+REM 1. Binaire Elementum embarque, PULLE DE LA CI (artefact elementum-windows-x64 du
+REM dernier run build-packages.yml en succes) — le daemon n'est PAS compile en local.
+REM scripts/ensure_daemon.py verifie que le binaire contient les routes de nos patches
+REM (patches/elementum/*.patch). Le binaire publie upstream (v0.1.119) n'a PAS l'API
+REM /api : ne jamais l'utiliser.
+REM   /rebuild-daemon = force le re-pull ; /sync = si les patches locaux sont plus recents
+REM   que l'artefact, dispatche la CI sur la branche courante (push requise) et attend.
+set "NEED_DAEMON="
+set "DAEMON_ARGS="
+if "%~1"=="/rebuild-daemon" set "NEED_DAEMON=1" & set "DAEMON_ARGS=--force"
+if "%~1"=="/sync" set "DAEMON_ARGS=--sync"
+if not exist build\bin\elementum.exe set "NEED_DAEMON=1"
+if not "%NEED_DAEMON%"=="1" (
+  findstr /c:"movies/discover" build\bin\elementum.exe >nul 2>&1 || set "NEED_DAEMON=1"
+  findstr /c:"shows/discover" build\bin\elementum.exe >nul 2>&1 || set "NEED_DAEMON=1"
 )
-
+if "%NEED_DAEMON%"=="1" (
+  echo Pull du daemon CI (artefact elementum-windows-x64)...
+  py -3.12 scripts\ensure_daemon.py --output build\bin\elementum.exe %DAEMON_ARGS%
+  if errorlevel 1 (
+    echo ECHEC: pull du daemon CI a echoue & exit /b 1
+  )
+) else (
+  echo INFO: build\bin\elementum.exe deja patche, reutilise
+)
 REM 2. mpv embarque (dernier zip 'full' x86_64 de mpv-player/mpv : mpv.exe + DLLs).
 REM    Le nom d'asset varie selon les releases : on le resout via l'API GitHub.
 if not exist build\mpv.exe (
