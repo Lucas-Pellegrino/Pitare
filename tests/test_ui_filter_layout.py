@@ -226,18 +226,20 @@ def anime_tab(app, tmp_path, monkeypatch):
     w.deleteLater()
 
 
-def test_anime_fbar_pairs_stay_on_one_line_at_narrow_width(app, anime_tab):
-    """A 700 px, les paires format/statut/année/note/tri de la fbar anime wrappent
-    comme des blocs indivisibles."""
+def test_anime_drawer_pairs_stay_on_one_line_at_narrow_width(app, anime_tab):
+    """Dans le volet anime ouvert, les paires format/statut/année/note/tri sont des
+    blocs indivisibles (label et combo sur la même ligne)."""
+    anime_tab.filters_btn.setChecked(True)  # ouvre le volet des filtres
     anime_tab.resize(700, 600)
     QTest.qWait(50)
-    _assert_pairs_indivisible(anime_tab, 5, "fbar anime")
+    _assert_pairs_indivisible(anime_tab.drawer, 5, "volet anime")
 
 
 def test_anime_advanced_panel_pairs_and_compact_genre_list(app, anime_tab):
     """Panneau avancé anime : paires source/pays/tag/durée/épisodes indivisibles,
     et la liste des genres est compacte (scrollable, max 120 px) — plus de liste
     géante inline de ~200 px collée au bord."""
+    anime_tab.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé est dedans
     anime_tab.advanced_btn.setChecked(True)
     anime_tab.resize(700, 600)
     QTest.qWait(50)

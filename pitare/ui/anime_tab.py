@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -147,15 +149,19 @@ class AnimeTab(QWidget):
         self.search_edit.setMaximumWidth(280)
         self.search_edit.returnPressed.connect(self._on_search)
         bar.addWidget(self.search_edit)
-        self.sort_filter = QComboBox()
-        for key, val in SORTS:
-            self.sort_filter.addItem(tr(key), val)
-        self.sort_filter.currentIndexChanged.connect(self.reload)
-        bar.addWidget(filter_pair(tr("anime.filter.sort"), self.sort_filter))
         bar.addStretch(1)
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
         bar.addWidget(self.count_label)
+        from . import icons as ui_icons
+        from .empty_state import ICON_COLOR
+        self.filters_btn = QPushButton(tr("catalog.filters"))
+        self.filters_btn.setObjectName("secondary")
+        self.filters_btn.setCheckable(True)
+        self.filters_btn.setIcon(ui_icons.icon("filter", 14, ICON_COLOR))
+        self.filters_btn.setToolTip(tr("catalog.filters.tooltip"))
+        self.filters_btn.toggled.connect(self._toggle_drawer)
+        bar.addWidget(self.filters_btn)
         self.retry_btn = QPushButton(tr("panel.retry"))
         self.retry_btn.setObjectName("secondary")
         self.retry_btn.setVisible(False)
@@ -163,8 +169,31 @@ class AnimeTab(QWidget):
         bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
 
-        # --- ligne de filtres (tous les filtres de Page.media, cote AniList) ---
-        fbar = FlowLayout()
+        self.sort_filter = QComboBox()
+        for key, val in SORTS:
+            self.sort_filter.addItem(tr(key), val)
+        self.sort_filter.currentIndexChanged.connect(self.reload)
+
+        # --- volet latéral en SURIMPRESSION (bouton « Filtres ») : la grille ne bouge pas ---
+        self.drawer = QWidget(self)
+        self.drawer.setObjectName("filterDrawer")
+        self.drawer.setFixedWidth(320)
+        self.drawer.hide()
+        dscroll = QScrollArea()
+        dscroll.setObjectName("filterDrawerScroll")
+        dscroll.setWidgetResizable(True)
+        dscroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        dscroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        din = QWidget()
+        dlay = QVBoxLayout(din)
+        dlay.setContentsMargins(4, 4, 4, 4)
+        dlay.setSpacing(8)
+        # chips des filtres actifs en tête du volet
+        self.chips = FilterChips()
+        dlay.addWidget(self.chips)
+
+        # --- filtres (tous les filtres de Page.media, cote AniList) en colonne dans le volet ---
+        fbar = QVBoxLayout()
         fbar.setSpacing(8)
 
         def _combo(values, label_key):
@@ -199,17 +228,14 @@ class AnimeTab(QWidget):
             self.rating_filter.addItem(f"≥ {note:g}", note)
         self.rating_filter.currentIndexChanged.connect(self.reload)
         fbar.addWidget(filter_pair(tr("anime.filter.rating"), self.rating_filter))
+        fbar.addWidget(filter_pair(tr("anime.filter.sort"), self.sort_filter))
         self.advanced_btn = QPushButton(tr("anime.filter.advanced"))
         self.advanced_btn.setObjectName("secondary")
         self.advanced_btn.setCheckable(True)
         self.advanced_btn.toggled.connect(self._toggle_advanced)
         fbar.addWidget(self.advanced_btn)
         fbar.addStretch(1)
-        layout.addLayout(fbar)
-        # chips des filtres actifs (ligne sous la barre de filtres) : recalculés
-        # à chaque reload()/_render_page(), au même endroit que count_label
-        self.chips = FilterChips()
-        layout.addWidget(self.chips)
+        dlay.addLayout(fbar)
 
         # --- panneau avance (repliable) ---
         self.advanced_panel = QWidget()
@@ -257,7 +283,30 @@ class AnimeTab(QWidget):
         abar.addWidget(self.adult_check)
         abar.addStretch(1)
         self.advanced_panel.setVisible(False)
-        layout.addWidget(self.advanced_panel)
+        dlay.addWidget(self.advanced_panel)
+        # alignement de la colonne filtres : labels à largeur uniforme, contrôles en stretch
+        pairs = [pr for pr in din.findChildren(QWidget, "filterPair")
+                 if not self.advanced_panel.isAncestorOf(pr)]
+        labs = [pr.findChild(QLabel, "filterLabel") for pr in pairs]
+        labs = [l for l in labs if l is not None]
+        lab_w = max([l.sizeHint().width() for l in labs] + [110])
+        for pair in pairs:
+            lab = pair.findChild(QLabel, "filterLabel")
+            ctrls = [w for w in pair.findChildren(QWidget, "", Qt.FindDirectChildrenOnly) if w is not lab]
+            if lab is None or len(ctrls) != 1:
+                continue
+            lab.setMinimumWidth(lab_w)
+            lab.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
+            ctrls[0].setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            pair.layout().setStretch(1, 1)
+            pair.layout().setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        dlay.addStretch(1)
+        dscroll.setWidget(din)
+        dl = QVBoxLayout(self.drawer)
+        dl.setContentsMargins(0, 0, 0, 0)
+        dl.addWidget(dscroll)
+        from .theme import shadow
+        shadow(self.drawer, 4)
 
         self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
@@ -383,6 +432,28 @@ class AnimeTab(QWidget):
             filters["averageScore_greater"] = int(float(rating) * 10)  # AniList: score sur 0-100
         return {k: v for k, v in filters.items() if v is not None}
 
+    def _toggle_drawer(self, checked: bool) -> None:
+        """Bouton « Filtres » : ouvre/ferme le volet latéral (en surimpression)."""
+        self.drawer.setVisible(checked)
+        if checked:
+            self._position_drawer()
+            self.drawer.raise_()
+
+    def _position_drawer(self) -> None:
+        """Volet en overlay à droite, sur la hauteur de la zone contenu (la grille ne bouge pas)."""
+        area = self.grid.geometry()  # coordonnées relatives au widget (layout racine)
+        self.drawer.setGeometry(
+            self.width() - self.drawer.width() - 12,
+            area.y(),
+            self.drawer.width(),
+            max(area.height(), self.drawer.sizeHint().height()),
+        )
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if self.drawer.isVisible():
+            self._position_drawer()
+
     def _toggle_advanced(self, checked: bool) -> None:
         self.advanced_panel.setVisible(checked)
 
@@ -454,6 +525,8 @@ class AnimeTab(QWidget):
             chips.append(("adult", tr("anime.filter.adult"),
                           lambda: self.adult_check.setChecked(False)))
         self.chips.set_chips(chips)
+        # badge du bouton « Filtres » : nombre de filtres actifs
+        self.filters_btn.setText(tr("catalog.filters") + (f" ({len(chips)})" if chips else ""))
 
     def _on_list_changed(self, idx: int) -> None:
         """A5 : le preset de tri de la liste choisie synchronise la combo tri."""

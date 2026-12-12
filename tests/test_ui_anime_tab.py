@@ -8,6 +8,7 @@ import os
 
 import pytest
 from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from pitare.anime import AnimeEntry
@@ -554,20 +555,38 @@ def test_grid_is_wrapping_grid(app, browse_calls, tmp_path):
     w.deleteLater()
 
 
-def test_sort_filter_in_top_row(app, browse_calls, tmp_path):
-    """Le tri est sur la 1re ligne (liste + recherche + tri + compteur), pas dans la ligne des filtres."""
+def test_anime_filter_drawer_overlay(app, browse_calls, tmp_path):
+    """Volet latéral anime : fermé par défaut, en surimpression (pas dans la layout),
+    ouvert via le bouton « Filtres » ; la grille garde toute la largeur, le tri et les
+    filtres vivent dans le volet."""
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    top = w.layout().itemAt(0).layout()      # QHBox : liste, recherche, tri, stretch, compteur, retry
-    filters = w.layout().itemAt(1).layout()  # FlowLayout : format, statut, année, note, avancé
-    assert top is not None and filters is not None
-    sort_pair = w.sort_filter.parentWidget()
-    assert top.indexOf(sort_pair) >= 0
-    assert filters.indexOf(sort_pair) < 0
+    top = w.layout().itemAt(0).layout()  # QHBox : liste, recherche, stretch, compteur, Filtres, retry
+    assert top is not None
+    assert not w.drawer.isVisible()
+    assert w.drawer.parentWidget() is w
     assert top.indexOf(w.list_filter) >= 0
     assert top.indexOf(w.search_edit) >= 0
     assert top.indexOf(w.count_label) >= 0
+    assert top.indexOf(w.filters_btn) >= 0
+    assert top.indexOf(w.sort_filter.parentWidget()) < 0  # tri dans le volet
+    assert w.drawer.isAncestorOf(w.sort_filter)
+    assert w.drawer.isAncestorOf(w.format_filter)
+    assert w.drawer.isAncestorOf(w.chips)
+    assert w.drawer.isAncestorOf(w.advanced_panel)
+    w.show()
+    w.resize(1000, 700)
+    QTest.qWait(50)
+    w_before = w.grid.width()
+    w.filters_btn.setChecked(True)
+    QTest.qWait(50)
+    assert w.drawer.isVisible()
+    assert w.grid.width() == w_before  # la grille ne bouge pas (overlay)
+    assert w.drawer.x() + w.drawer.width() <= w.width()
+    w.filters_btn.setChecked(False)
+    QTest.qWait(30)
+    assert not w.drawer.isVisible()
     w.stop()
     w.loader.stop()
     w.deleteLater()

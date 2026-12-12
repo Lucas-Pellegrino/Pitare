@@ -397,6 +397,13 @@ def main() -> int:
     pump(app, 120)
     window.grab().save(str(OUT / "07c-anime.png"))
 
+    # 07i: onglet anime, volet latéral des filtres ouvert (overlay)
+    window.anime_tab.filters_btn.setChecked(True)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07i-anime-filter-drawer.png"))
+    window.anime_tab.filters_btn.setChecked(False)
+    pump(app, 60)
+
     d = EpisodeDialog("Ma serie S01", video_files(FILES))
     d.show()
     pump(app, 10)
@@ -478,10 +485,12 @@ def main() -> int:
     # 18: onglet anime, panneau avancé ouvert
     window.sidebar.set_current(3)
     wait_worker(window.anime_tab._worker, 8000)
+    window.anime_tab.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé est dedans
     window.anime_tab.advanced_btn.setChecked(True)
     pump(app, 60)
     window.grab().save(str(OUT / "18-anime-advanced.png"))
     window.anime_tab.advanced_btn.setChecked(False)
+    window.anime_tab.filters_btn.setChecked(False)
 
     # 19: hover sur la première carte de la grille
     window.sidebar.set_current(0)
