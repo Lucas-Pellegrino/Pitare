@@ -37,7 +37,7 @@ class Settings:
     disabled_providers: list = field(default_factory=list)  # ids des providers legaux decoches
     window_geometry: str = ""  # saveGeometry en base64 (taille/position de la fenetre)
     sidebar_collapsed: bool = False  # sidebar en rail d'icônes (R12)
-    win11_mica: bool = False  # Mica DWM expérimental (fond translucide requis pour être visible)
+    win11_mica: bool = True  # Mica DWM (fond fenêtre translucide, actif seulement en win32 réel Win11)
     win11_frameless: bool = True  # titlebar custom + fenêtre frameless sur Windows (redémarrage requis)
 
 

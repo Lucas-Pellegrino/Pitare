@@ -22,7 +22,11 @@ def _qss(t: dict) -> str:
 /* ATTENTION ordre des regles : QWidget transparent AVANT QMainWindow/QDialog,
    sinon la regle generique (meme specificite, plus tardive) masquerait leur fond. */
 QWidget {{ color: {t['text']}; font-size: {ty['body']}px; background: transparent; }}
-QMainWindow, QDialog {{
+QMainWindow {{
+    background: {t['win_bg']};  /* transparent si Mica actif (fond DWM à travers) */
+    color: {t['text']};
+}}
+QDialog {{
     background: {t['bg']};
     color: {t['text']};
 }}
@@ -521,8 +525,8 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
 
 
 def stylesheet(theme: str, accent: str | None = None, density: str = "comfortable", tv: bool = False,
-               reduce_motion: bool = False) -> str:
-    qss = _scaled(_qss(tokens(theme, accent)), density, tv)
+               reduce_motion: bool = False, mica: bool = False) -> str:
+    qss = _scaled(_qss(tokens(theme, accent, mica=mica)), density, tv)
     if reduce_motion:  # accessibilité : plus aucune transition animée (prefers-reduced-motion)
         qss = re.sub(r"transition: \d+ms", "transition: none", qss)
     return qss

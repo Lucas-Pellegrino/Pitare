@@ -227,3 +227,34 @@ def test_qss_variable_system_font_motion_tokens_surface_highlight():
     assert tokens("dark")["surface_highlight"] in qss  # highlight bord haut des panneaux surélevés
     for k in ("fast", "base", "slow", "pop_in", "pop_out", "shimmer"):
         assert k in MOTION and MOTION[k] > 0
+
+
+def test_mica_tokens_translucent_window_and_surfaces():
+    """tokens(mica=True) : fond fenêtre transparent (Mica DWM à travers) + surfaces rgba."""
+    for theme in ("dark", "light"):
+        t = tokens(theme, mica=True)
+        assert t["win_bg"].startswith("rgba(") and t["win_bg"].endswith(",0)"), theme
+        assert t["surface"].startswith("rgba("), theme
+        assert t["bg_rail"].startswith("rgba("), theme
+        # sans mica : win_bg = fond opaque
+        assert tokens(theme)["win_bg"] == tokens(theme)["bg"]
+
+
+def test_mica_contrast_on_simulated_wallpaper():
+    """En Mica, le texte reste lisible sur la surface translucide composée sur un
+    fond d'écran simulé (sombre en dark grâce à DWMWA_USE_IMMERSIVE_DARK_MODE)."""
+    for theme in ("dark", "light"):
+        t = tokens(theme, mica=True)
+        mica_sim = "#2A2D33" if theme == "dark" else "#D8DCE3"
+        eff = _composite_over(t["surface"], mica_sim)
+        assert contrast(t["text"], eff) >= 7.0, f"{theme} text {contrast(t['text'], eff):.2f}"
+        assert contrast(t["muted"], eff) >= 4.5, f"{theme} muted {contrast(t['muted'], eff):.2f}"
+
+
+def test_stylesheet_mica_mainwindow_transparent():
+    qss = stylesheet("dark", mica=True)
+    block = qss.split("QMainWindow {")[1].split("}")[0]
+    assert "rgba(10,12,16,0)" in block
+    # QDialog reste opaque (fenêtre à part, lisibilité)
+    block_d = qss.split("QDialog {")[1].split("}")[0]
+    assert "rgba(10,12,16,0)" not in block_d

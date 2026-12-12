@@ -122,9 +122,11 @@ def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow
     qt_app = QApplication.instance() or QApplication(sys.argv)
     qt_app.setStyle("Fusion")
     _keep_all_qthreads_alive()
+    from .ui.dwm import mica_enabled
     from .ui.theme import stylesheet
 
-    qt_app.setStyleSheet(stylesheet(settings.theme, settings.accent_color, settings.density, settings.tv_mode))
+    qt_app.setStyleSheet(stylesheet(settings.theme, settings.accent_color, settings.density, settings.tv_mode,
+                                    reduce_motion=settings.reduce_motion, mica=mica_enabled(settings)))
 
     from .i18n import tr
 

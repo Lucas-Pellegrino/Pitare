@@ -192,13 +192,30 @@ def derive_accent(accent: str, theme: str) -> dict:
     return {"accent": accent, "accent_hover": hover, "accent_soft": soft, "accent_text": text}
 
 
-def tokens(theme: str, accent: str | None = None) -> dict:
+def tokens(theme: str, accent: str | None = None, mica: bool = False) -> dict:
     """Tokens du thème, avec accent personnalisable (settings.accent_color).
 
     Sans accent fourni, on retombe sur l'accent indigo de la palette (AA 4.5:1).
+    `mica=True` (Win11 réel uniquement) : fond fenêtre transparent (le Mica DWM transparaît)
+    et surfaces translucides — les panneaux laissent voir le matériau derrière.
     """
     base = DARK_TOKENS if theme == "dark" else LIGHT_TOKENS
     merged = dict(base)
     if accent:
         merged.update(derive_accent(accent, theme))
+    if mica:
+        if theme == "dark":
+            merged["win_bg"] = "rgba(10,12,16,0)"  # transparent : le Mica DWM montre à travers
+            merged["bg_rail"] = _rgba(GRAY_DARK[900], 0.72)
+            merged["surface"] = _rgba(GRAY_DARK[800], 0.82)
+            merged["surface_2"] = _rgba(GRAY_DARK[700], 0.88)
+            merged["input"] = _rgba(GRAY_DARK[700], 0.90)
+        else:
+            merged["win_bg"] = "rgba(246,247,249,0)"
+            merged["bg_rail"] = _rgba(GRAY_LIGHT[100], 0.75)
+            merged["surface"] = _rgba("#FFFFFF", 0.85)
+            merged["surface_2"] = _rgba(GRAY_LIGHT[100], 0.90)
+            merged["input"] = _rgba("#FFFFFF", 0.92)
+    else:
+        merged["win_bg"] = merged["bg"]
     return merged

@@ -27,6 +27,11 @@ class CommandPalette(QDialog):
         super().__init__(main)
         self.main = main
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        # win32 : fond translucide -> le Mica de la fenêtre principale transparaît (effet acrylic)
+        import sys
+
+        if sys.platform.startswith("win"):
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setModal(True)
         self.setObjectName("commandPalette")
         apply_dialog_shadow(self)

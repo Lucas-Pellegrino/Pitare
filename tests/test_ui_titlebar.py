@@ -110,3 +110,14 @@ def test_mainwindow_frameless_et_nchit_test(app):
     pt = cb.mapTo(window, cb.rect().center())
     assert window._nchit_test(pt.x(), pt.y()) == HTCLIENT
     _close_window(window)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("win"), reason="win32 seulement")
+def test_mica_desactive_en_offscreen(app):
+    """En offscreen (captures/tests), le Mica reste OFF : pas de fond translucide."""
+    from test_ui_tabs import _close_window, _make_main_window
+
+    window = _make_main_window()
+    assert window._frameless  # frameless actif sur win32 même offscreen
+    assert window._mica is False  # mais pas le Mica en offscreen
+    _close_window(window)

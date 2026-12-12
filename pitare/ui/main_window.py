@@ -136,6 +136,12 @@ class MainWindow(QMainWindow):
             self.titlebar = TitleBar(self, tr)
             root.addWidget(self.titlebar)
         self.setMinimumSize(960, 600)
+        # Mica (Win11 réel uniquement) : fond de fenêtre translucide, le matériau DWM transparaît
+        from .dwm import mica_enabled
+
+        self._mica = mica_enabled(settings)
+        if self._mica:
+            self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
         top_widget = QWidget()
         top_widget.setObjectName("topBar")
@@ -331,7 +337,7 @@ class MainWindow(QMainWindow):
         try:
             from .dwm import apply_win11_chrome
 
-            apply_win11_chrome(int(self.winId()), mica=bool(getattr(self.settings, "win11_mica", False)))
+            apply_win11_chrome(int(self.winId()), mica=self._mica, dark=(self.settings.theme == "dark"))
         except Exception:
             pass  # jamais de crash pour du chrome
 
@@ -1135,7 +1141,7 @@ class MainWindow(QMainWindow):
         self.client.set_lang(self.settings.language)  # titres/synopsis TMDB dans la langue de l'UI
         QApplication.instance().setStyleSheet(
             stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode,
-                       reduce_motion=self.settings.reduce_motion)
+                       reduce_motion=self.settings.reduce_motion, mica=self._mica)
         )
         self._propagate_theme(self.settings.theme)
         self.sidebar.retranslate(tr)
