@@ -1077,7 +1077,8 @@ class MainWindow(QMainWindow):
         set_language(self.settings.language)
         self.client.set_lang(self.settings.language)  # titres/synopsis TMDB dans la langue de l'UI
         QApplication.instance().setStyleSheet(
-            stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode)
+            stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode,
+                       reduce_motion=self.settings.reduce_motion)
         )
         self._propagate_theme(self.settings.theme)
         self.sidebar.retranslate(tr)

@@ -257,6 +257,10 @@ class SettingsView(QWidget):
         self.tv_mode.setChecked(settings.tv_mode)
         form.addRow(self.tv_mode)
 
+        self.reduce_motion = QCheckBox(tr("settings.reduce_motion"))
+        self.reduce_motion.setChecked(settings.reduce_motion)
+        form.addRow(self.reduce_motion)
+
         self.language = QComboBox()
         self.language.addItem(tr("settings.lang_fr"), "fr")
         self.language.addItem(tr("settings.lang_en"), "en")
@@ -590,6 +594,7 @@ class SettingsView(QWidget):
         self.settings.accent_color = self.accent.text().strip() or "#4F46E5"
         self.settings.density = self.density.currentData() or "comfortable"
         self.settings.tv_mode = self.tv_mode.isChecked()
+        self.settings.reduce_motion = self.reduce_motion.isChecked()
         self.settings.language = self.language.currentData() or "fr"
         save_settings(self.settings, default_config_dir() / "settings.json")
         self.settings_applied.emit()

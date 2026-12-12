@@ -188,3 +188,42 @@ def test_qss_has_no_dead_ghost_selector():
     for theme in ("dark", "light"):
         qss = stylesheet(theme)
         assert "#ghost" not in qss, theme
+
+
+def test_custom_accent_derived_oklch_dark():
+    """Accent custom dérivé en OKLCH (tokens v4) : hover/text != base, chroma de
+    accent_text clampée (désaturation dark), contraste accent_text/fond >= 4.5:1."""
+    from pitare.ui.tokens import _hex_to_oklch, derive_accent
+
+    d = derive_accent("#FF8800", "dark")
+    assert d["accent"] == "#FF8800"
+    assert d["accent_hover"] != d["accent"]
+    assert d["accent_text"] != d["accent"]
+    _l, c_text, _h = _hex_to_oklch(d["accent_text"])
+    assert c_text <= 0.14, f"chroma non clampée: {c_text}"
+    assert contrast(d["accent_text"], tokens("dark")["bg"]) >= 4.5
+
+
+def test_custom_accent_text_aa_light():
+    from pitare.ui.tokens import derive_accent
+
+    d = derive_accent("#FF8800", "light")
+    assert contrast(d["accent_text"], tokens("light")["bg"]) >= 4.5
+
+
+def test_stylesheet_reduce_motion_disables_all_transitions():
+    """settings.reduce_motion -> plus aucune transition animée dans le QSS."""
+    import re
+
+    assert re.search(r"transition: \d+ms", stylesheet("dark"))
+    assert not re.search(r"transition: \d+ms", stylesheet("dark", reduce_motion=True))
+
+
+def test_qss_variable_system_font_motion_tokens_surface_highlight():
+    from pitare.ui.tokens import MOTION
+
+    qss = stylesheet("dark")
+    assert "Segoe UI Variable" in qss  # font système Win11 (wght/opsz auto)
+    assert tokens("dark")["surface_highlight"] in qss  # highlight bord haut des panneaux surélevés
+    for k in ("fast", "base", "slow", "pop_in", "pop_out", "shimmer"):
+        assert k in MOTION and MOTION[k] > 0

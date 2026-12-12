@@ -30,6 +30,7 @@ class Settings:
     accent_color: str = "#4F46E5"  # indigo Nocturne (blanc dessus 6.3:1, AA)
     density: str = "comfortable"
     tv_mode: bool = False
+    reduce_motion: bool = False  # accessibilité : désactive toutes les transitions/animations
     language: str = "fr"
     opensubtitles_username: str = ""
     opensubtitles_password: str = ""

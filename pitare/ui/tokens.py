@@ -11,6 +11,11 @@ SPACING_SCALE = [4, 8, 12, 16, 24, 32, 48, 64]
 # (setSpacing / setContentsMargins) — plus de valeur magique hors grille.
 SPACE = {"xs": 4, "sm": 8, "md": 12, "lg": 16, "xl": 24, "xxl": 32, "xxxl": 48}
 
+# Durées de motion (ms) — recherche 2026 : micro-interactions 150–300 ms, ease-out
+# entrée / ease-in sortie ; popovers 220/160 ; shimmer skeleton 1.5–2 s. Le easing se fait
+# en code (QPropertyAnimation), le QSS ne gère que la durée.
+MOTION = {"fast": 120, "base": 180, "slow": 260, "pop_in": 220, "pop_out": 160, "shimmer": 1800}
+
 TYPE_SCALE = [12, 13, 14, 16, 18, 20, 24, 30]
 TYPE = {"caption": 12, "body": 13, "subtitle": 14, "meta": 16, "section": 18, "title": 24, "hero": 30}
 
@@ -58,6 +63,7 @@ DARK_TOKENS = {
     "danger_hover": "#B91C1C",
     "ok": "#34D399",
     "warn": "#FBBF24",
+    "surface_highlight": "rgba(255,255,255,0.06)",  # highlight de bord haut des surfaces surélevées (dark)
 }
 
 LIGHT_TOKENS = {
@@ -79,6 +85,7 @@ LIGHT_TOKENS = {
     "danger_hover": "#B91C1C",
     "ok": "#059669",
     "warn": "#D97706",
+    "surface_highlight": "rgba(16,19,26,0.05)",  # highlight de bord haut des surfaces surélevées (light)
 }
 
 
@@ -104,6 +111,87 @@ def _rgba(hex_color: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
+def _luminance(hex_color: str):
+    def chan(c):
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = _hex_to_rgb(hex_color)
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
+def contrast_ratio(fg: str, bg: str) -> float:
+    """Rapport de contraste WCAG entre deux couleurs hex (1..21)."""
+    l1, l2 = _luminance(fg), _luminance(bg)
+    hi, lo = max(l1, l2), min(l1, l2)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def _hex_to_oklch(h: str) -> tuple[float, float, float]:
+    """hex -> (L, C, H) OKLCH (sRGB, D65). L et C perceptuellement uniformes."""
+    import math
+
+    r, g, b = (c / 255 for c in _hex_to_rgb(h))
+    lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (r, g, b)]
+    l = 0.4122214708 * lin[0] + 0.5363325363 * lin[1] + 0.0514459929 * lin[2]
+    m = 0.2119034982 * lin[0] + 0.6806995451 * lin[1] + 0.1073969566 * lin[2]
+    s = 0.0883024619 * lin[0] + 0.2817188376 * lin[1] + 0.6299787005 * lin[2]
+    l_, m_, s_ = (x ** (1 / 3) for x in (l, m, s))
+    L = 0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_
+    a = 1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_
+    b2 = 0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_
+    C = math.hypot(a, b2)
+    H = math.degrees(math.atan2(b2, a)) % 360
+    return L, C, H
+
+
+def _oklch_to_hex(L: float, C: float, H: float) -> str:
+    import math
+
+    h = math.radians(H)
+    a, b = C * math.cos(h), C * math.sin(h)
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b
+    l, m, s = (x ** 3 for x in (l_, m_, s_))
+    r = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s
+    g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s
+    b2 = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+    out = []
+    for c in (r, g, b2):
+        c = 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+        out.append(max(0, min(255, round(c * 255))))
+    return _rgb_to_hex(tuple(out))
+
+
+def derive_accent(accent: str, theme: str) -> dict:
+    """Dérivés OKLCH d'une accent custom (settings.accent_color) — W3C Design Tokens 2026 :
+    hover/soft/text dérivés de la base par L/C, pas par mélange RGB (moins boueux).
+
+    dark : hover = L+0.06 ; accent_text = L remonté (chroma clampée à 0.13) jusqu'à
+    contraste >= 4.5:1 sur le fond sombre ; soft = rgba(base, 0.14).
+    light : hover = L-0.06 ; text = base assombri si besoin pour 4.5:1 sur fond clair.
+    """
+    L, C, H = _hex_to_oklch(accent)
+    if theme == "dark":
+        hover = _oklch_to_hex(min(0.97, L + 0.06), C, H)
+        soft = _rgba(accent, 0.14)
+        tl, tc = min(0.85, L + 0.28), min(C, 0.13)
+        text = _oklch_to_hex(tl, tc, H)
+        while contrast_ratio(text, DARK_TOKENS["bg"]) < 4.5 and tl < 0.97:
+            tl += 0.02
+            text = _oklch_to_hex(tl, tc, H)
+    else:
+        hover = _oklch_to_hex(max(0.05, L - 0.06), C, H)
+        soft = _rgba(accent, 0.10)
+        tl = L
+        text = accent
+        while contrast_ratio(text, LIGHT_TOKENS["bg"]) < 4.5 and tl > 0.10:
+            tl -= 0.02
+            text = _oklch_to_hex(tl, min(C, 0.16), H)
+    return {"accent": accent, "accent_hover": hover, "accent_soft": soft, "accent_text": text}
+
+
 def tokens(theme: str, accent: str | None = None) -> dict:
     """Tokens du thème, avec accent personnalisable (settings.accent_color).
 
@@ -112,9 +200,5 @@ def tokens(theme: str, accent: str | None = None) -> dict:
     base = DARK_TOKENS if theme == "dark" else LIGHT_TOKENS
     merged = dict(base)
     if accent:
-        merged["accent"] = accent
-        # hover : plus lumineux en dark, plus foncé en light ; soft = aplats de sélection
-        merged["accent_hover"] = _shade(accent, 0.10 if theme == "dark" else -0.08)
-        merged["accent_soft"] = _rgba(accent, 0.14 if theme == "dark" else 0.10)
-        merged["accent_text"] = _shade(accent, 0.20) if theme == "dark" else accent
+        merged.update(derive_accent(accent, theme))
     return merged

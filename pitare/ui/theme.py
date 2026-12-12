@@ -8,14 +8,17 @@ Voir docs/DESIGN.md et docs/superpowers/plans/2026-12-09-visual-redesign.md.
 
 from __future__ import annotations
 
-from .tokens import ELEVATIONS, RADII, TYPE, tokens
+import re
+
+from .tokens import ELEVATIONS, MOTION, RADII, TYPE, tokens
 
 
 def _qss(t: dict) -> str:
     r = RADII
     ty = TYPE
+    m = MOTION
     return f"""
-* {{ font-family: "Segoe UI", "DejaVu Sans", sans-serif; }}
+* {{ font-family: "Segoe UI Variable", "Segoe UI", "DejaVu Sans", sans-serif; }}  /* Segoe UI Variable = font système Win11 (axes wght/opsz auto) */
 /* ATTENTION ordre des regles : QWidget transparent AVANT QMainWindow/QDialog,
    sinon la regle generique (meme specificite, plus tardive) masquerait leur fond. */
 QWidget {{ color: {t['text']}; font-size: {ty['body']}px; background: transparent; }}
@@ -70,7 +73,7 @@ QLabel#daemonPill, QPushButton#daemonPill {{
 
 /* --- champs --- */
 QLineEdit, QComboBox, QSpinBox {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: {t['input']};
     border: 1px solid {t['border']};
     border-radius: {r['sm']}px;
@@ -112,7 +115,7 @@ QComboBox QAbstractItemView {{
 
 /* --- boutons --- */
 QPushButton {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: {t['accent']};
     color: #ffffff;
     border: none;
@@ -127,7 +130,7 @@ QPushButton:checked {{ background: {t['accent_hover']}; }}
 QPushButton:disabled {{ background: {t['surface_2']}; color: {t['faint']}; }}
 QPushButton:focus {{ border: 2px solid {t['accent_text']}; }}
 QPushButton#secondary {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: {t['input']};
     color: {t['text']};
     border: 1px solid {t['border']};
@@ -139,7 +142,7 @@ QPushButton#secondary[iconOnly="true"] {{ padding: 0px; }}  /* F7 : boutons icon
 QPushButton#danger {{ background: {t['danger']}; color: #ffffff; }}
 QPushButton#danger:hover {{ background: {t['danger_hover']}; }}
 QPushButton#chipSoft {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: {t['accent_soft']};
     color: {t['accent_text']};
     border: 1px solid transparent;
@@ -219,7 +222,7 @@ QListWidget {{
 }}
 QListWidget:focus {{ border: 1px solid {t['accent']}; }}
 QListWidget::item {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     padding: 12px 12px;
     border-radius: {r['sm']}px;
     color: {t['text']};
@@ -264,6 +267,7 @@ QScrollArea {{ background: transparent; border: none; }}
 QWidget#filterDrawer {{
     background: {t['surface']};
     border: 1px solid {t['border']};
+    border-top: 1px solid {t['surface_highlight']};  /* lumière sur le bord haut (élévation) */
     border-radius: {r['md']}px;
 }}
 
@@ -275,7 +279,7 @@ QListWidget#sidebar {{
     outline: none;
 }}
 QListWidget#sidebar::item {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     padding: 10px 14px;
     margin: 2px 8px;
     border-radius: {r['sm']}px;
@@ -313,7 +317,7 @@ QLabel#timeCur, QLabel#timeDur, QLabel#pctLabel {{
 /* --- grilles de cartes --- */
 QListWidget#cardGrid {{ background: transparent; border: none; outline: none; }}
 QListWidget#cardGrid::item {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: transparent;
     border: 2px solid {t['border']};
     border-radius: {r['card']}px;
@@ -329,7 +333,7 @@ QListWidget#cardGrid::item:selected {{
 QWidget#sectionHeader {{ border-radius: {r['sm']}px; }}
 /* QToolButton générique : hover/checked/focus visibles partout (WCAG 2.4.7) */
 QToolButton {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     border: none;
     background: transparent;
     border-radius: {r['sm']}px;
@@ -341,7 +345,7 @@ QToolButton:checked {{ background: {t['accent_soft']}; color: {t['accent_text']}
 QToolButton:disabled {{ color: {t['faint']}; }}
 QToolButton:focus {{ border: 2px solid {t['accent']}; }}
 QToolButton#sectionChevron, QToolButton#sectionGridBtn {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     border: none;
     background: transparent;
     border-radius: {r['sm']}px;
@@ -355,7 +359,7 @@ QToolButton#sectionChevron:focus, QToolButton#sectionGridBtn:focus {{ border: 2p
 /* --- onglets --- */
 QTabWidget::pane {{ border: none; background: transparent; }}
 QTabBar::tab {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: transparent;
     color: {t['muted']};
     padding: 8px 18px;
@@ -409,6 +413,7 @@ QWidget#busyOverlay {{ background: rgba(10,12,16,0.72); }}
 QWidget#busyCard {{
     background: {t['surface']};
     border: 1px solid {t['border']};
+    border-top: 1px solid {t['surface_highlight']};
     border-radius: {r['card']}px;
 }}
 QLabel#busyText {{ color: {t['text']}; font-size: {ty['subtitle']}px; font-weight: 600; }}
@@ -438,7 +443,7 @@ QProgressBar#heroProgress::chunk {{ background: {t['accent']}; border-radius: 3p
 QLabel#heroProgressLabel {{ color: rgba(255,255,255,0.7); font-size: 11px; font-weight: 600; }}
 
 /* --- command palette --- */
-QDialog#commandPalette {{ background: {t['surface']}; border: 1px solid {t['border_strong']}; border-radius: 14px; }}
+QDialog#commandPalette {{ background: {t['surface']}; border: 1px solid {t['border_strong']}; border-top: 1px solid {t['surface_highlight']}; border-radius: 14px; }}
 QLineEdit#paletteInput {{ padding: 10px 12px; font-size: 15px; }}
 QListWidget#paletteList {{ background: transparent; border: none; outline: none; }}
 QListWidget#paletteList::item {{ padding: 8px 10px; border-radius: 8px; color: {t['text']}; }}
@@ -453,16 +458,17 @@ QPushButton#topSearch:focus {{ border: 2px solid {t['accent']}; }}
 QWidget#toast {{
     background: {t['surface']};
     border: 1px solid {t['border']};
+    border-top: 1px solid {t['surface_highlight']};
     border-radius: {r['md']}px;
 }}
 QPushButton#toastClose {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: transparent; color: {t['muted']}; border: none;
     border-radius: 4px; padding: 4px 8px; font-size: 14px;
 }}
 QPushButton#toastClose:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#toastAction {{
-    transition: 150ms;
+    transition: {m["fast"]}ms;
     background: transparent;
     border: none;
     color: {t['accent_text']};
@@ -499,8 +505,12 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
     return qss
 
 
-def stylesheet(theme: str, accent: str | None = None, density: str = "comfortable", tv: bool = False) -> str:
-    return _scaled(_qss(tokens(theme, accent)), density, tv)
+def stylesheet(theme: str, accent: str | None = None, density: str = "comfortable", tv: bool = False,
+               reduce_motion: bool = False) -> str:
+    qss = _scaled(_qss(tokens(theme, accent)), density, tv)
+    if reduce_motion:  # accessibilité : plus aucune transition animée (prefers-reduced-motion)
+        qss = re.sub(r"transition: \d+ms", "transition: none", qss)
+    return qss
 
 
 def shadow(widget, level: int = 4, dy: int | None = None) -> None:
