@@ -166,7 +166,12 @@ class MainWindow(QMainWindow):
         self.content_layout.setSpacing(0)
         self.page_title = QLabel(tr("nav.search"))
         self.page_title.setObjectName("pageTitle")
-        self.content_layout.addWidget(self.page_title)
+        # u14 : le header est indenté de la marge des pages (12 px) pour s'aligner
+        # optiquement sur le contenu (cartes, barres de filtres) et non sur le bord du panneau
+        self.page_header_row = QHBoxLayout()
+        self.page_header_row.setContentsMargins(12, 0, 0, 0)
+        self.page_header_row.addWidget(self.page_title)
+        self.content_layout.addLayout(self.page_header_row)
         self.stack = QStackedWidget()
         self._stack_anims: list = []  # refs vivantes des animations de fondu
         self.content_layout.addWidget(self.stack, 1)

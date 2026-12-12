@@ -181,3 +181,10 @@ def test_qss_secondary_checked_selector_and_colors_both_themes():
         t = tokens(theme)
         assert t["accent_soft"] in block, f"fond accent_soft absent {theme}"
         assert t["accent_text"] in block, f"accent_text absent {theme}"
+
+
+def test_qss_has_no_dead_ghost_selector():
+    """u14 : QPushButton#ghost est retire du QSS (aucun widget ne fait setObjectName("ghost"))."""
+    for theme in ("dark", "light"):
+        qss = stylesheet(theme)
+        assert "#ghost" not in qss, theme

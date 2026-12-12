@@ -122,8 +122,6 @@ QPushButton#secondary:hover {{ background: {t['surface_2']}; border-color: {t['b
 QPushButton#secondary:focus {{ border: 2px solid {t['accent']}; }}
 QPushButton#secondary:checked {{ background: {t['accent_soft']}; border-color: {t['accent_text']}; color: {t['accent_text']}; }}
 QPushButton#secondary[iconOnly="true"] {{ padding: 0px; }}  /* F7 : boutons icone carres 36 px */
-QPushButton#ghost {{ background: transparent; color: {t['muted']}; border: none; }}
-QPushButton#ghost:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#danger {{ background: {t['danger']}; color: #ffffff; }}
 QPushButton#danger:hover {{ background: {t['danger_hover']}; }}
 QPushButton#chipSoft {{

@@ -242,6 +242,18 @@ def test_year_of_reads_extra():
     assert year_of(TorrentResult(title="E", uri="", extra=None)) == ""
 
 
+def test_search_tab_year_of_delegates_to_thumbnails(monkeypatch):
+    """u14 : SearchTab._year_of délègue à thumbnails.year_of (plus de logique dupliquée)."""
+    import pitare.ui.search_tab as st
+    from pitare.daemon.client import TorrentResult
+
+    calls = []
+    monkeypatch.setattr(st, "year_of", lambda r: calls.append(r) or "1999", raising=False)
+    r = TorrentResult(title="t", uri="", media_type="movie", extra={"year": 2020})
+    assert st.SearchTab._year_of(r) == "1999"
+    assert calls == [r]
+
+
 def _band_contrast_blanc(img, y0, y1):
     """Contraste du texte blanc vs fond de la bande [y0, y1) d'une image de carte.
 

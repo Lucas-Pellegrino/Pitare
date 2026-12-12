@@ -112,13 +112,12 @@ class CatalogueWidget(QWidget):
     play_requested = Signal(object)
     open_media = Signal(object)  # fiche media -> page detail partagee de MainWindow
 
-    _GENRE_CACHE: dict = {}  # kind -> genres deja fetches (pas de refetch au switch Films/Series)
-
     MAX_LOADED = 500  # cap d'auto-chargement : on n'enchaîne plus les pages serveur au-delà
 
     def __init__(self, client: ElementumClient, kind: str = "movies") -> None:
         super().__init__()
         self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
+        self._genre_cache: dict = {}  # kind -> genres déjà fetchés (cache porté par le widget, isolé entre instances)
         self.client = client
         self.kind = kind if kind in LISTS_BY_KIND else "movies"
         self._theme = "dark"  # propagated via set_theme (F12)
@@ -338,7 +337,7 @@ class CatalogueWidget(QWidget):
     def _start_genres(self) -> None:
         """Charge les genres localises depuis /api/{kind}/genres (client.genres) en
         arriere-plan ; mis en cache par kind pour ne pas refetch au switch Films/Séries."""
-        cached = self._GENRE_CACHE.get(self.kind)
+        cached = self._genre_cache.get(self.kind)
         if cached is not None:
             self._on_genres(cached)
             return
@@ -354,7 +353,7 @@ class CatalogueWidget(QWidget):
         """Peuple la combo genre (item 0 "Tous" conserve, selection courante restauree)."""
         if not genres:
             return
-        self._GENRE_CACHE[self.kind] = list(genres)
+        self._genre_cache[self.kind] = list(genres)
         current = self.genre_filter.currentData()
         self.genre_filter.blockSignals(True)
         while self.genre_filter.count() > 1:  # garde l'item 0 "Tous", vide le reste

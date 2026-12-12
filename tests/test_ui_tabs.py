@@ -1130,3 +1130,31 @@ def test_detail_page_hides_content_header(app):
     assert window.page_title.isVisibleTo(window)
     assert window.page_title.text() == tr("nav.search")
     _close_window(window)
+
+
+def test_page_header_x_aligns_with_page_content(app):
+    """u14 : alignement optique — le header de page a le même x que le contenu des pages
+    (marge de page de 12 px), mesuré aussi sur le premier item de la grille recherche."""
+    from PySide6.QtCore import QPoint, QSize
+    from PySide6.QtWidgets import QListWidgetItem
+
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    window = _make_main_window()
+    window.resize(1280, 720)
+    window.show()
+    QTest.qWait(50)
+    grid = window.search_tab.grid
+    item = QListWidgetItem()
+    item.setSizeHint(CARD_SIZE + QSize(4, 4))
+    grid.addItem(item)
+    QTest.qWait(50)
+    # x du header vs x de la colonne de contenu, en coordonnées du content_side (niveau layout)
+    header_x = window.content_layout.contentsMargins().left() + window.page_header_row.contentsMargins().left()
+    content_x = window.content_layout.contentsMargins().left() + window.search_tab.layout().contentsMargins().left()
+    assert abs(header_x - content_x) <= 1, f"header x={header_x} != contenu x={content_x}"
+    # le premier item de la grille n'est pas à gauche du header (niveau pixel)
+    hdr_abs = window.page_title.mapTo(window.content_side, QPoint(0, 0)).x()
+    item_abs = grid.viewport().mapTo(window.content_side, grid.visualItemRect(item).topLeft()).x()
+    assert item_abs >= hdr_abs, f"carte x={item_abs} < header x={hdr_abs}"
+    _close_window(window)

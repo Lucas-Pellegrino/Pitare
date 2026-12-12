@@ -25,6 +25,8 @@ class HeroBanner(QWidget):
         self._backdrop: QPixmap | None = None
         self._fallback: QPixmap | None = None  # placeholder dégradé quand pas de backdrop
         self._fallback_key = None  # (titre, w, h) du dernier placeholder de fond
+        self._poster_fallback: QPixmap | None = None  # placeholder du poster (cache, comme _fallback)
+        self._poster_fallback_key = None  # (titre, w, h) du dernier placeholder de poster
         self._poster_is_placeholder = False
         self._theme = theme  # theme des placeholders de repli (F12)
         self.setFixedHeight(height)
@@ -125,6 +127,7 @@ class HeroBanner(QWidget):
         """Theme des placeholders de repli (F12: contraste des initiales en light)."""
         self._theme = theme
         self._fallback_key = None  # force le recalcul du placeholder de fond
+        self._poster_fallback_key = None  # idem pour le placeholder du poster
         self._apply_placeholder()
 
     def set_poster(self, pix: QPixmap | None) -> None:
@@ -150,7 +153,14 @@ class HeroBanner(QWidget):
                 self._fallback_key = key
         current = self.poster.pixmap()
         if current is None or current.isNull() or self._poster_is_placeholder:
-            self.poster.setPixmap(placeholder_pixmap(title, self.poster.size(), theme=self._theme))
+            # cache single-slot keyed (titre, w, h) comme _fallback : un repaint ne
+            # regénère pas le placeholder du poster (u14)
+            pw, ph = self.poster.width(), self.poster.height()
+            pkey = (title, pw, ph)
+            if self._poster_fallback_key != pkey:
+                self._poster_fallback = placeholder_pixmap(title, QSize(pw, ph), theme=self._theme)
+                self._poster_fallback_key = pkey
+            self.poster.setPixmap(self._poster_fallback)
             self._poster_is_placeholder = True
 
     def paintEvent(self, event) -> None:

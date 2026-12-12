@@ -177,14 +177,29 @@ def test_genres_come_from_api_per_kind(app, tmp_path, monkeypatch):
     un widget 'shows' a les genres series, pas l'id 28 (genre film)."""
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     client = FakeClient(genres={"shows": [{"id": 10759, "name": "Action & Aventure"}]})
-    CatalogueWidget._GENRE_CACHE.pop("shows", None)
     w = CatalogueWidget(client, kind="shows")
     w._on_genres(client.genres("shows"))  # simule le retour du worker genres
     ids = [w.genre_filter.itemData(i) for i in range(w.genre_filter.count())]
     assert ids[0] is None                      # "Tous" reste en index 0
     assert 10759 in ids and 28 not in ids      # genre serie, pas un genre film
-    assert CatalogueWidget._GENRE_CACHE.get("shows") == [{"id": 10759, "name": "Action & Aventure"}]
+    assert w._genre_cache.get("shows") == [{"id": 10759, "name": "Action & Aventure"}]
     w.stop(); w.close(); w.deleteLater()
+
+
+def test_genre_cache_is_per_instance_not_shared(app, tmp_path, monkeypatch):
+    """u14 : le cache de genres est porté par l'instance (isolation entre widgets/tests :
+    test_ui_filter_layout puis test_ui_catalogue dans le même processus doivent passer)."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    c1 = FakeClient(genres={"movies": [{"id": 28, "name": "Action"}]})
+    c2 = FakeClient(genres={"movies": [{"id": 18, "name": "Drame"}]})
+    w1 = CatalogueWidget(c1, kind="movies")
+    w2 = CatalogueWidget(c2, kind="movies")
+    assert w1._genre_cache is not w2._genre_cache
+    w1._on_genres(c1.genres("movies"))
+    assert w1._genre_cache.get("movies") == [{"id": 28, "name": "Action"}]
+    assert w2._genre_cache.get("movies") is None  # pas de fuite d'une instance à l'autre
+    w1.stop(); w1.close(); w1.deleteLater()
+    w2.stop(); w2.close(); w2.deleteLater()
 
 
 def test_by_genre_list_sends_year_server_side(app, catalogue):

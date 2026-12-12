@@ -145,3 +145,17 @@ def wait_poll(view, attr="_poll_worker", timeout=5.0):
         if getattr(view, attr, None) is None:
             return True
     return getattr(view, attr, None) is None
+
+
+def test_progress_bar_and_label_share_rounded_pct(app):
+    """u14 : barre et label % utilisent le même arrondi (round(prog*100)) : 0.429 -> 43 et "43%"."""
+    from PySide6.QtWidgets import QLabel, QProgressBar
+
+    view = _one_torrent_view(app, progress=0.429)
+    cell = view.table.cellWidget(0, 1)
+    bar = cell.findChild(QProgressBar) if cell is not None else None
+    lbl = cell.findChild(QLabel) if cell is not None else None
+    assert bar is not None and lbl is not None
+    assert bar.value() == 43
+    assert lbl.text() == f"{bar.value()}%"
+    view.deleteLater()

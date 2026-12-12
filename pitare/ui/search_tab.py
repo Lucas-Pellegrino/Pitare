@@ -45,7 +45,7 @@ from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
 from .section import CollapsibleSection
-from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap, year_of
 
 RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.seeds", "raw.col.source"]
 RAW_PAGE_SIZE = 50
@@ -689,15 +689,8 @@ class SearchTab(QWidget):
 
     @staticmethod
     def _year_of(r: TorrentResult) -> str:
-        extra = r.extra if isinstance(r.extra, dict) else {}
-        y = extra.get("year")
-        if y:
-            return str(y)[:4]
-        for k in ("release_date", "first_air_date"):
-            d = extra.get(k)
-            if d:
-                return str(d)[:4]
-        return ""
+        """Année affichable d'un résultat — déléguée au helper partagé thumbnails.year_of."""
+        return year_of(r)
 
     def _filtered_tmdb(self) -> list[TorrentResult]:
         """Filtres client-side (type/note/année/genre) appliqués à self.tmdb_results."""

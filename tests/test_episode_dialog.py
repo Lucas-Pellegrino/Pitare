@@ -53,7 +53,9 @@ def test_episode_dialog_sizes_to_content(app):
     dlg.show()
     QTest.qWait(50)
     assert dlg.list.count() == 3
-    assert dlg.height() < 320, f"hauteur trop grande (vide sous la liste): {dlg.height()}"
+    # borne indépendante de la police : taille au contenu (sizeHint) + régression vs l'ancienne hauteur fixe
+    assert dlg.height() <= dlg.layout().sizeHint().height() + 2, f"hauteur > sizeHint (vide sous la liste): {dlg.height()}"
+    assert dlg.height() < 420, f"régression hauteur fixe: {dlg.height()}"
     dlg.close()
     dlg.deleteLater()
 

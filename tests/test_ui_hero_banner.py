@@ -122,3 +122,35 @@ def test_hero_progress_row_hidden_when_no_resume(app):
     assert not row.isVisibleTo(h)
     h.close()
     h.deleteLater()
+
+
+def test_hero_poster_placeholder_rendered_once_per_key(app, monkeypatch):
+    """u14 : le placeholder du poster est mis en cache (titre, taille) comme _fallback :
+    un repaint ne regénère pas le pixmap (count via monkeypatch sur placeholder_pixmap)."""
+    import pitare.ui.hero_banner as hb
+    from PySide6.QtTest import QTest
+
+    calls = []
+    real = hb.placeholder_pixmap
+
+    def counting(title, size, theme="dark"):
+        calls.append((title, size.width(), size.height()))
+        return real(title, size, theme=theme)
+
+    monkeypatch.setattr(hb, "placeholder_pixmap", counting)
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    hero.title_label.setText("Big Buck")
+    hero.set_backdrop(None)
+    hero.show()
+    QTest.qWait(30)
+    hero.grab()
+    n = len(calls)
+    assert n >= 1
+    hero.grab()
+    hero.update()
+    QTest.qWait(30)
+    hero.grab()
+    assert len(calls) == n, f"placeholder régénéré au repaint: {len(calls)} > {n}"
+    hero.close()
+    hero.deleteLater()
