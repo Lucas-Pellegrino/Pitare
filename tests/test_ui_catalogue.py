@@ -31,10 +31,18 @@ RESULTS = [
 class FakeClient:
     base_url = "http://127.0.0.1:65220"
 
-    def __init__(self, pages=None):
+    DEFAULT_GENRES = [{"id": 28, "name": "Action"}, {"id": 12, "name": "Aventure"},
+                      {"id": 18, "name": "Drame"}, {"id": 35, "name": "Comédie"}]
+
+    def __init__(self, pages=None, genres=None):
         self.calls = 0
         self.log = []
         self.pages = pages or {}  # (kind, list_name, genre, year, page) -> list[TorrentResult]
+        self.genres_map = genres or {}  # kind -> [{"id": int, "name": str}]
+
+    def genres(self, kind):
+        """Genres localises par kind, comme GET /api/{kind}/genres (defaut : inclut l'id 28)."""
+        return list(self.genres_map.get(kind, self.DEFAULT_GENRES))
 
     def list(self, kind, list_name, genre=None, year=None, page=1, limit=None):
         self.calls += 1
@@ -51,8 +59,25 @@ class FakeClient:
 
 def _wait_loaded(w, timeout=5.0):
     deadline = time.monotonic() + timeout
-    while w._worker is not None and w._worker.isRunning() and time.monotonic() < deadline:
-        w._worker.wait(100)
+    while time.monotonic() < deadline:
+        pending = [wk for wk in (w._worker, getattr(w, "_genre_worker", None))
+                   if wk is not None and wk.isRunning()]
+        if not pending:
+            break
+        for wk in pending:
+            wk.wait(100)
+        QTest.qWait(20)
+    QTest.qWait(50)
+
+
+def _wait_genres(w, timeout=5.0):
+    """Attend la fin du worker des genres (peuplement de la combo genre)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        wk = getattr(w, "_genre_worker", None)
+        if wk is None or not wk.isRunning():
+            break
+        wk.wait(100)
         QTest.qWait(20)
     QTest.qWait(50)
 
@@ -64,6 +89,7 @@ def catalogue(app, tmp_path, monkeypatch):
     w.ensure_loaded()  # chargement lazy à l'ouverture de l'onglet
     w.show()
     _wait_loaded(w)
+    _wait_genres(w)  # combo genre peuplee depuis client.genres(kind)
     yield w
     w.close()
     w.deleteLater()
@@ -106,12 +132,42 @@ def test_genre_filter_uses_server_by_genre(app, catalogue):
     assert last[0] == "list" and last[2] == "by_genre" and last[3] == 28 and last[5] == 1
 
 
-def test_year_filter_uses_server_param(app, catalogue):
-    catalogue.year_filter.setText("2010")
-    catalogue.year_filter.editingFinished.emit()  # le filtre année part à la validation
+def test_year_filter_is_spinbox_1870_2100_with_all_special(app, catalogue):
+    from PySide6.QtWidgets import QSpinBox
+    assert isinstance(catalogue.year_filter, QSpinBox)
+    assert catalogue.year_filter.minimum() == 1870 and catalogue.year_filter.maximum() == 2100
+    assert catalogue.year_filter.specialValueText() != ""   # "Toutes" quand value == minimum
+
+
+def test_genres_come_from_api_per_kind(app, tmp_path, monkeypatch):
+    """Les genres de la combo viennent de client.genres(kind) (API localisee par kind) :
+    un widget 'shows' a les genres series, pas l'id 28 (genre film)."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    client = FakeClient(genres={"shows": [{"id": 10759, "name": "Action & Aventure"}]})
+    CatalogueWidget._GENRE_CACHE.pop("shows", None)
+    w = CatalogueWidget(client, kind="shows")
+    w._on_genres(client.genres("shows"))  # simule le retour du worker genres
+    ids = [w.genre_filter.itemData(i) for i in range(w.genre_filter.count())]
+    assert ids[0] is None                      # "Tous" reste en index 0
+    assert 10759 in ids and 28 not in ids      # genre serie, pas un genre film
+    assert CatalogueWidget._GENRE_CACHE.get("shows") == [{"id": 10759, "name": "Action & Aventure"}]
+    w.stop(); w.close(); w.deleteLater()
+
+
+def test_year_spinbox_value_sent_as_server_param(app, catalogue):
+    catalogue.year_filter.setValue(2010)   # valueChanged -> reload
     _wait_loaded(catalogue)
     last = catalogue.client.log[-1]
     assert last[0] == "list" and last[2] == "by_genre" and last[4] == 2010
+
+
+def test_year_spinbox_minimum_means_no_year_filter(app, catalogue):
+    catalogue.year_filter.setValue(2010)
+    _wait_loaded(catalogue)
+    catalogue.year_filter.setValue(catalogue.year_filter.minimum())  # "Toutes"
+    _wait_loaded(catalogue)
+    last = catalogue.client.log[-1]
+    assert last[4] is None and last[2] != "by_genre"  # retour à la liste choisie sans filtre année
 
 
 def test_rating_min_filter(app, catalogue):
@@ -222,6 +278,7 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     w = CatalogueWidget(client)
     w.ensure_loaded()  # worker 1 démarre et bloque dans list()
     QTest.qWait(100)
+    _wait_genres(w)  # combo genre peuplee (worker genres, non bloqué)
     first = w._worker
     assert first is not None and first.isRunning()
     idx = next(i for i in range(w.genre_filter.count()) if w.genre_filter.itemData(i) == 28)

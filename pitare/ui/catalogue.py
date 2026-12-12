@@ -8,10 +8,10 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSpinBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -49,17 +49,9 @@ LISTS_BY_KIND = {
 PAGE_SIZE = 24
 SERVER_PAGE_LIMIT = 100  # param `limit` envoyé au daemon (ListParam/LimitParam)
 
-# genres TMDB (union films + series) : id -> cle i18n
-GENRES = [
-    (28, "genre.28"), (12, "genre.12"), (16, "genre.16"), (35, "genre.35"),
-    (80, "genre.80"), (99, "genre.99"), (18, "genre.18"), (10751, "genre.10751"),
-    (14, "genre.14"), (36, "genre.36"), (27, "genre.27"), (10402, "genre.10402"),
-    (9648, "genre.9648"), (10749, "genre.10749"), (878, "genre.878"),
-    (10770, "genre.10770"), (53, "genre.53"), (10752, "genre.10752"),
-    (10759, "genre.10759"), (10762, "genre.10762"), (10763, "genre.10763"),
-    (10764, "genre.10764"), (10765, "genre.10765"), (10766, "genre.10766"),
-    (10767, "genre.10767"), (10768, "genre.10768"), (37, "genre.37"),
-]
+# Les genres ne sont plus hardcodes (union films + series) : ils viennent de
+# GET /api/{kind}/genres?lang (client.genres(kind), localises par kind), charges
+# en arriere-plan au __init__ (_start_genres) et mis en cache par kind.
 
 
 def _year_of(r) -> str:
@@ -104,6 +96,8 @@ class CatalogueWidget(QWidget):
     play_requested = Signal(object)
     open_media = Signal(object)  # fiche media -> page detail partagee de MainWindow
 
+    _GENRE_CACHE: dict = {}  # kind -> genres deja fetches (pas de refetch au switch Films/Series)
+
     def __init__(self, client: ElementumClient, kind: str = "movies") -> None:
         super().__init__()
         self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
@@ -141,18 +135,18 @@ class CatalogueWidget(QWidget):
         bar.setSpacing(8)
         bar.addWidget(QLabel(tr("filter.genre") + " :"))
         self.genre_filter = QComboBox()
-        self.genre_filter.addItem(tr("filter.genre.all"), None)
-        for gid, key in GENRES:
-            self.genre_filter.addItem(tr(key), gid)
+        self.genre_filter.addItem(tr("filter.genre.all"), None)  # peuplee depuis l'API (_start_genres)
         # genre/année partent côté serveur (by_genre + year) : ils rechargent la liste
         self.genre_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(self.genre_filter)
 
         bar.addWidget(QLabel(tr("filter.year") + " :"))
-        self.year_filter = QLineEdit()
-        self.year_filter.setPlaceholderText(tr("filter.year.placeholder"))
-        self.year_filter.setMaximumWidth(80)
-        self.year_filter.editingFinished.connect(self.reload)  # pas à chaque frappe
+        self.year_filter = QSpinBox()
+        self.year_filter.setRange(1870, 2100)  # bornes validees cote serveur (catalog.go)
+        self.year_filter.setSpecialValueText(tr("filter.year.all"))  # value == minimum -> "Toutes"
+        self.year_filter.setMaximumWidth(110)
+        # connect apres setRange : pas de valueChanged parasite pendant le __init__
+        self.year_filter.valueChanged.connect(self.reload)
         bar.addWidget(self.year_filter)
 
         bar.addWidget(QLabel(tr("filter.rating") + " :"))
@@ -223,6 +217,8 @@ class CatalogueWidget(QWidget):
         llayout.addLayout(pager)
         self.stack.addWidget(left)
         # pas de reload() ici : le chargement est lazy (ensure_loaded à l'ouverture de l'onglet)
+        self._genre_worker: _ListWorker | None = None
+        self._start_genres()  # genres /api/{kind}/genres en arriere-plan (cache par kind)
 
     def ensure_loaded(self) -> None:
         """Charge la liste courante une seule fois, à l'ouverture de l'onglet.
@@ -231,6 +227,37 @@ class CatalogueWidget(QWidget):
             return
         self.reload()
 
+    def _start_genres(self) -> None:
+        """Charge les genres localises depuis /api/{kind}/genres (client.genres) en
+        arriere-plan ; mis en cache par kind pour ne pas refetch au switch Films/Séries."""
+        cached = self._GENRE_CACHE.get(self.kind)
+        if cached is not None:
+            self._on_genres(cached)
+            return
+        from .workers import bind_worker
+
+        worker = _ListWorker(lambda: self.client.genres(self.kind))
+        worker.done.connect(self._on_genres)
+        worker.failed.connect(lambda msg: None)  # sans genres, la combo reste sur "Tous"
+        bind_worker(self, "_genre_worker", worker)  # ref gardee jusqu'au 'finished' reel (jamais de QThread detruit en vol)
+        worker.start()
+
+    def _on_genres(self, genres: list) -> None:
+        """Peuple la combo genre (item 0 "Tous" conserve, selection courante restauree)."""
+        if not genres:
+            return
+        self._GENRE_CACHE[self.kind] = list(genres)
+        current = self.genre_filter.currentData()
+        self.genre_filter.blockSignals(True)
+        while self.genre_filter.count() > 1:  # garde l'item 0 "Tous", vide le reste
+            self.genre_filter.removeItem(self.genre_filter.count() - 1)
+        for g in genres:
+            if isinstance(g, dict) and g.get("id") is not None:
+                self.genre_filter.addItem(str(g.get("name") or g["id"]), g["id"])
+        idx = self.genre_filter.findData(current)
+        self.genre_filter.setCurrentIndex(idx if idx >= 0 else 0)
+        self.genre_filter.blockSignals(False)
+
     def stop(self) -> None:
         """Arrete le worker en cours (appele a la fermeture de la fenetre :
         un QThread detruit en vol fait avorter le process)."""
@@ -238,6 +265,8 @@ class CatalogueWidget(QWidget):
 
         worker, self._worker = self._worker, None
         cancel_worker(worker, self._graveyard)
+        gworker, self._genre_worker = self._genre_worker, None
+        cancel_worker(gworker, self._graveyard)  # le worker des genres aussi
 
     def reload(self) -> None:
         """Recharge la liste depuis la page 1 du serveur (changement de liste,
@@ -261,11 +290,8 @@ class CatalogueWidget(QWidget):
             return
         _, list_name = LISTS_BY_KIND[self.kind][self.list_filter.currentIndex()]
         genre_id = self.genre_filter.currentData()
-        year_txt = self.year_filter.text().strip()
-        try:
-            year = int(year_txt) if year_txt else None
-        except ValueError:
-            year = None
+        # value == minimum -> "Toutes" -> pas de filtre année côté serveur
+        year = None if self.year_filter.value() == self.year_filter.minimum() else self.year_filter.value()
         if list_name.startswith("trakt:"):
             chart = list_name.split(":", 1)[1]
             kind = "shows" if self.kind == "shows" else "movies"

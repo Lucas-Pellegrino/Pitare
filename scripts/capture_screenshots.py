@@ -95,6 +95,13 @@ class Stub(BaseHTTPRequestHandler):
             self._json(STREAMS)
         elif "/lists/" in path:
             self._json(MEDIA)
+        elif path.endswith("/genres"):
+            if "/shows/" in path:
+                self._json([{"id": 10759, "name": "Action & Aventure"}, {"id": 18, "name": "Drame"},
+                            {"id": 35, "name": "Comédie"}, {"id": 10765, "name": "Info"}])
+            else:
+                self._json([{"id": 28, "name": "Action"}, {"id": 12, "name": "Aventure"}, {"id": 18, "name": "Drame"},
+                            {"id": 35, "name": "Comédie"}, {"id": 16, "name": "Animation"}])
         elif "/seasons/" in path:
             self._json({"season_number": 1, "name": "Season 1", "episodes": [
                 {"tmdb_id": 101, "season_number": 1, "episode_number": 1, "name": "Pilot"},
@@ -254,13 +261,13 @@ def main() -> int:
     app.setStyleSheet(stylesheet("dark"))
 
     window.sidebar.set_current(1)
-    wait_worker(window.films._worker)
+    wait_worker(window.films._worker, extra=window.films._genre_worker)
     pump(app, 120)
     window.grab().save(str(OUT / "07-films.png"))
 
     # 07e: onglet Séries (shows TMDB)
     window.sidebar.set_current(2)
-    wait_worker(window.series._worker)
+    wait_worker(window.series._worker, extra=window.series._genre_worker)
     pump(app, 120)
     window.grab().save(str(OUT / "07e-series.png"))
     window.sidebar.set_current(1)
