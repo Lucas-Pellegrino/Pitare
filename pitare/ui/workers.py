@@ -38,8 +38,15 @@ class PollWorker(QThread):
             self.done.emit(result)
 
 
-def cancel_worker(worker, graveyard: list) -> None:
-    """Annule un worker proprement : flag + déconnexion + ref gardée + wait borné."""
+def cancel_worker(worker, graveyard: list, wait_ms: int = 0) -> None:
+    """Annule un worker proprement : flag + déconnexion + ref gardée dans le graveyard.
+
+    NON BLOQUANT par défaut (wait_ms=0) : un wait() ici s'exécute sur le thread
+    GUI et gèle l'UI (une recherche de streams peut tourner 180 s -> l'ancien
+    wait(5000) bloquait 5 s à chaque back()/changement de fiche). Les chemins de
+    teardown passent wait_ms borné ou drain_graveyards() pour garder la garantie
+    « jamais de QThread détruit en vol » à la sortie du process.
+    """
     if worker is None:
         return
     worker.cancelled = True
@@ -55,9 +62,26 @@ def cancel_worker(worker, graveyard: list) -> None:
     finished = getattr(worker, "finished", None)
     if finished is not None:
         finished.connect(lambda w=worker: drop_from_graveyard(graveyard, w))
-    wait = getattr(worker, "wait", None)
-    if wait is not None:
-        wait(5000)  # borné ; le thread a ses propres timeouts HTTP internes
+    if wait_ms:
+        wait = getattr(worker, "wait", None)
+        if wait is not None:
+            wait(wait_ms)
+
+
+def drain_graveyards(owners, timeout_ms: int = 2000) -> None:
+    """Teardown : attend (borné, deadline global) la fin réelle de tous les workers
+    annulés des `owners` (objets avec un attribut `_graveyard`), pour ne jamais
+    détruire de QThread en cours d'exécution à la fermeture du process."""
+    import time
+
+    deadline = time.monotonic() + timeout_ms / 1000.0
+    for owner in owners:
+        graveyard = getattr(owner, "_graveyard", None)
+        if not graveyard:
+            continue
+        for w in list(graveyard):
+            remaining_ms = int(max(0.0, deadline - time.monotonic()) * 1000)
+            w.wait(remaining_ms)
 
 
 def drop_from_graveyard(graveyard: list, worker) -> None:
