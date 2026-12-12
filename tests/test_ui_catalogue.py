@@ -667,3 +667,56 @@ def test_catalogue_card_has_year_badge(app, catalogue):
     item2 = catalogue.grid.item(2)  # Gamma, extra={"first_air_date": "2010-05-01"}
     img2 = item2.icon().pixmap(CARD_SIZE).toImage().convertToFormat(QImage.Format.Format_ARGB32)
     assert _badge_blancs(img2, CARD_SIZE.width()) > 5  # badge 2010 depuis first_air_date
+
+
+def test_grid_is_wrapping_grid(app, catalogue):
+    """La grille catalogue est une vraie grille row-major, pas un slider horizontal."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QListWidget
+
+    assert catalogue.grid.flow() == QListWidget.Flow.LeftToRight
+    assert catalogue.grid.isWrapping() is True
+    assert catalogue.grid.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert catalogue.grid.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+
+
+def test_grid_wraps_items_to_next_row(app, tmp_path, monkeypatch):
+    """Géométrie : à largeur fixée, la carte après la dernière de la 1re ligne passe
+    à la ligne suivante (même x, y plus grand) — impossible en slider horizontal."""
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    items = [TorrentResult(title=f"Item {i}", uri="", media_type="movie", extra={"year": 2000 + i})
+             for i in range(10)]
+    client = FakeClient(pages={("movies", "popular", 1): items})
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    _wait_loaded(w)
+    w.resize(1200, 900)
+    w.show()
+    QTest.qWait(50)
+    item_w = CARD_SIZE.width() + 4  # sizeHint = CARD_SIZE + QSize(4, 4)
+    cols = max(1, w.grid.viewport().width() // (item_w + 16))
+    assert cols >= 2, "fenêtre de test trop étroite pour conclure"
+    r0 = w.grid.visualItemRect(w.grid.item(0))
+    r1 = w.grid.visualItemRect(w.grid.item(1))
+    rc = w.grid.visualItemRect(w.grid.item(cols))
+    assert r1.y() == r0.y() and r1.x() > r0.x()       # même ligne, à droite
+    assert rc.y() > r0.y() and rc.x() <= r0.x() + 4    # wrap sur la ligne suivante
+    w.close()
+    w.deleteLater()
+
+
+def test_filter_bar_is_two_compact_rows(app, catalogue):
+    """Barre réorganisée : ligne 1 = liste + tri + compteur + retry ; ligne 2 = filtres rapides."""
+    top = catalogue.layout().itemAt(0).layout()      # QHBox : liste, tri, stretch, compteur, retry
+    filters = catalogue.layout().itemAt(1).layout()  # FlowLayout : genre, année, note, vu, biblio, avancé
+    assert top is not None and filters is not None
+    sort_pair = catalogue.sort_order.parentWidget()
+    assert top.indexOf(sort_pair) >= 0
+    assert top.indexOf(catalogue.count_label) >= 0
+    assert top.indexOf(catalogue.retry_btn) >= 0
+    assert filters.indexOf(sort_pair) < 0
+    genre_pair = catalogue.genre_filter.parentWidget()
+    assert filters.indexOf(genre_pair) >= 0
+    assert top.indexOf(genre_pair) < 0

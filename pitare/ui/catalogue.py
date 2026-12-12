@@ -144,11 +144,25 @@ class CatalogueWidget(QWidget):
         self.list_filter.addItems([tr(key) for key, _ in LISTS_BY_KIND[self.kind]])
         self.list_filter.currentIndexChanged.connect(self.reload)
         bar.addWidget(filter_pair(tr("catalog.list"), self.list_filter))
-        bar.addStretch(1)
-        layout.addLayout(bar)
-        # le compteur vit dans la ligne des filtres (A12) : jamais rogné par la 1re ligne
 
-        # filtres sur une seconde ligne : FlowLayout pour wrapper si la fenetre est etroite
+        self.sort_order = QComboBox()
+        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
+        self.sort_order.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
+
+        bar.addStretch(1)
+        # le compteur vit dans la 1re ligne : jamais rogné par les filtres qui wrappent
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("subtitle")
+        bar.addWidget(self.count_label)
+        self.retry_btn = QPushButton(tr("panel.retry"))
+        self.retry_btn.setObjectName("secondary")
+        self.retry_btn.setVisible(False)
+        self.retry_btn.clicked.connect(self.reload)
+        bar.addWidget(self.retry_btn)
+        layout.addLayout(bar)
+
+        # filtres rapides sur une seconde ligne : FlowLayout pour wrapper si la fenetre est etroite
         bar = FlowLayout()
         bar.setSpacing(8)
         self.genre_filter = QComboBox()
@@ -186,27 +200,14 @@ class CatalogueWidget(QWidget):
         self.library_filter.currentIndexChanged.connect(self._render_page)
         bar.addWidget(filter_pair(tr("filter.library") + " :", self.library_filter))
 
-        self.sort_order = QComboBox()
-        self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
-        self.sort_order.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
         self.adv_btn = QPushButton(tr("catalog.filter.advanced"))
         self.adv_btn.setObjectName("secondary")
         self.adv_btn.setCheckable(True)
         self.adv_btn.toggled.connect(self._toggle_advanced)
         bar.addWidget(self.adv_btn)
         bar.addStretch(1)
-        self.count_label = QLabel("")
-        self.count_label.setObjectName("subtitle")
-        bar.addWidget(self.count_label)
-        self.retry_btn = QPushButton(tr("panel.retry"))
-        self.retry_btn.setObjectName("secondary")
-        self.retry_btn.setVisible(False)
-        self.retry_btn.clicked.connect(self.reload)
-        bar.addWidget(self.retry_btn)
         layout.addLayout(bar)
-        # chips des filtres actifs (ligne sous la barre de filtres) : recalculés
-        # à chaque _render_page, au même endroit que count_label
+        # chips des filtres actifs (ligne sous la barre de filtres) : recalculés à chaque _render_page
         self.chips = FilterChips()
         layout.addWidget(self.chips)
 
@@ -290,10 +291,11 @@ class CatalogueWidget(QWidget):
         self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
-        self.grid.setFlow(QListWidget.Flow.TopToBottom)  # vraie grille qui wrappe
+        self.grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : les lignes wrappent (row-major)
         self.grid.setWrapping(True)
+        self.grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)  # scroll vertical
         self.grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
-        self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # la grille s'ajuste en largeur
+        self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # jamais de scroll horizontal
         self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
         self.grid.setIconSize(CARD_SIZE)
         self.grid.setSpacing(16)
