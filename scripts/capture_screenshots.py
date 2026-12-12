@@ -94,7 +94,9 @@ class Stub(BaseHTTPRequestHandler):
         elif path == "/api/search/torrents":
             self._json(STREAMS)
         elif "/lists/" in path:
-            self._json(MEDIA)
+            # liste paginée (list_page / trakt_page) : meta MediaItemPage
+            self._json(dict(MEDIA, page=1, limit=100, total_pages=1,
+                            total_results=len(MEDIA["items"])))
         elif path.endswith("/genres"):
             if "/shows/" in path:
                 self._json([{"id": 10759, "name": "Action & Aventure"}, {"id": 18, "name": "Drame"},

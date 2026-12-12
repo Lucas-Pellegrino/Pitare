@@ -35,6 +35,7 @@ LISTS_BY_KIND = {
         ("catalog.list.movies.upcoming", "upcoming"),
         ("catalog.list.movies.trakt_trending", "trakt:trending"),
         ("catalog.list.movies.trakt_anticipated", "trakt:anticipated"),
+        ("catalog.list.by_genre", "by_genre"),  # filtrage serveur explicite (il faut un genre)
     ],
     "shows": [
         ("catalog.list.shows.popular", "popular"),
@@ -43,6 +44,7 @@ LISTS_BY_KIND = {
         ("catalog.list.shows.on_the_air", "on_the_air"),
         ("catalog.list.shows.trakt_trending", "trakt:trending"),
         ("catalog.list.shows.trakt_watched", "trakt:watched"),
+        ("catalog.list.by_genre", "by_genre"),  # filtrage serveur explicite (il faut un genre)
     ],
 }
 
@@ -71,10 +73,27 @@ def _rating_of(r) -> float:
         return 0.0
 
 
+def _matches_genre(r, genre_id: int, genre_name: str | None) -> bool:
+    """Vrai si l'item porte le genre demandé (extra["genre_ids"], ou extra["genres"]
+    avec id == genre_id, ou nom == nom localisé du genre)."""
+    extra = r.extra if isinstance(r.extra, dict) else {}
+    if genre_id in (extra.get("genre_ids") or []):
+        return True
+    for g in extra.get("genres") or []:
+        if isinstance(g, dict):
+            if g.get("id") == genre_id:
+                return True
+            if genre_name and str(g.get("name") or "") == genre_name:
+                return True
+        elif genre_name and str(g) == genre_name:
+            return True
+    return False
+
+
 class _ListWorker(QThread):
     """Chargement d'une liste TMDB dans un thread : l'UI ne doit pas geler."""
 
-    done = Signal(list)
+    done = Signal(object)  # list (genres) ou MediaPage (list_page/trakt_page)
     failed = Signal(str)
 
     def __init__(self, fn) -> None:
@@ -97,6 +116,8 @@ class CatalogueWidget(QWidget):
     open_media = Signal(object)  # fiche media -> page detail partagee de MainWindow
 
     _GENRE_CACHE: dict = {}  # kind -> genres deja fetches (pas de refetch au switch Films/Series)
+
+    MAX_LOADED = 500  # cap d'auto-chargement : on n'enchaîne plus les pages serveur au-delà
 
     def __init__(self, client: ElementumClient, kind: str = "movies") -> None:
         super().__init__()
@@ -136,8 +157,8 @@ class CatalogueWidget(QWidget):
         bar.addWidget(QLabel(tr("filter.genre") + " :"))
         self.genre_filter = QComboBox()
         self.genre_filter.addItem(tr("filter.genre.all"), None)  # peuplee depuis l'API (_start_genres)
-        # genre/année partent côté serveur (by_genre + year) : ils rechargent la liste
-        self.genre_filter.currentIndexChanged.connect(self.reload)
+        # la liste choisie reste la SOURCE : genre/année filtrent côté client (sauf "by_genre")
+        self.genre_filter.currentIndexChanged.connect(self._on_source_filter_changed)
         bar.addWidget(self.genre_filter)
 
         bar.addWidget(QLabel(tr("filter.year") + " :"))
@@ -146,7 +167,7 @@ class CatalogueWidget(QWidget):
         self.year_filter.setSpecialValueText(tr("filter.year.all"))  # value == minimum -> "Toutes"
         self.year_filter.setMaximumWidth(110)
         # connect apres setRange : pas de valueChanged parasite pendant le __init__
-        self.year_filter.valueChanged.connect(self.reload)
+        self.year_filter.valueChanged.connect(self._on_source_filter_changed)
         bar.addWidget(self.year_filter)
 
         bar.addWidget(QLabel(tr("filter.rating") + " :"))
@@ -156,6 +177,22 @@ class CatalogueWidget(QWidget):
             self.rating_filter.addItem(f"≥ {note:g}", note)
         self.rating_filter.currentIndexChanged.connect(self._render_page)
         bar.addWidget(self.rating_filter)
+
+        bar.addWidget(QLabel(tr("filter.watched") + " :"))
+        self.watched_filter = QComboBox()
+        self.watched_filter.addItem(tr("filter.watched.all"), None)
+        self.watched_filter.addItem(tr("filter.watched.unwatched"), "unwatched")
+        self.watched_filter.addItem(tr("filter.watched.watched"), "watched")
+        self.watched_filter.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(self.watched_filter)
+
+        bar.addWidget(QLabel(tr("filter.library") + " :"))
+        self.library_filter = QComboBox()
+        self.library_filter.addItem(tr("filter.library.all"), None)
+        self.library_filter.addItem(tr("filter.library.in"), "in")
+        self.library_filter.addItem(tr("filter.library.out"), "out")
+        self.library_filter.currentIndexChanged.connect(self._render_page)
+        bar.addWidget(self.library_filter)
 
         self.sort_order = QComboBox()
         self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
@@ -269,8 +306,8 @@ class CatalogueWidget(QWidget):
         cancel_worker(gworker, self._graveyard)  # le worker des genres aussi
 
     def reload(self) -> None:
-        """Recharge la liste depuis la page 1 du serveur (changement de liste,
-        de genre ou d'année)."""
+        """Recharge la SOURCE choisie depuis la page 1 du serveur (changement de
+        liste, ou de genre/année quand la liste courante est "by_genre")."""
         if self._worker is not None and self._worker.isRunning():
             self._release_worker()  # annulation coopérative (graveyard), puis on relance avec l'état courant
         self.page = 0
@@ -279,48 +316,80 @@ class CatalogueWidget(QWidget):
         self.all_results = []
         self._load_server_page(first=True)
 
-    def _load_server_page(self, first: bool = False) -> None:
-        """Charge une page serveur de la liste courante.
+    def _on_source_filter_changed(self) -> None:
+        """Genre/année : la liste choisie reste la source. Seule l'entrée explicite
+        « by_genre » filtre côté serveur (il lui faut un genre) -> reload ; sinon le
+        filtrage est client-side sur les items chargés -> simple re-rendu."""
+        _, list_name = LISTS_BY_KIND[self.kind][self.list_filter.currentIndex()]
+        if list_name == "by_genre":
+            self.reload()
+        else:
+            self._render_page()
 
-        - entrée `trakt:<chart>` -> /api/trakt/{kind}/lists/<chart>
-        - genre ou année renseigné -> liste `by_genre` avec params genre/year côté serveur
-        - sinon -> liste TMDB choisie, avec page/limit
+    def _load_server_page(self, first: bool = False) -> None:
+        """Charge une page serveur de la SOURCE choisie (la liste ne bascule jamais
+        silencieusement à cause d'un filtre).
+
+        - entrée `trakt:<chart>` -> /api/trakt/{kind}/lists/<chart> (MediaPage)
+        - entrée `by_genre` -> filtre serveur (genre requis ; sans genre -> popular)
+        - toute autre liste -> liste TMDB choisie ; genre/année filtrés côté client
         """
         if self._worker is not None and self._worker.isRunning():
             return
         _, list_name = LISTS_BY_KIND[self.kind][self.list_filter.currentIndex()]
         genre_id = self.genre_filter.currentData()
-        # value == minimum -> "Toutes" -> pas de filtre année côté serveur
+        # value == minimum -> "Toutes" -> pas de filtre année
         year = None if self.year_filter.value() == self.year_filter.minimum() else self.year_filter.value()
+        page = self.server_page + 1
         if list_name.startswith("trakt:"):
             chart = list_name.split(":", 1)[1]
             kind = "shows" if self.kind == "shows" else "movies"
-            fn = lambda: self.client.trakt(kind, chart, page=self.server_page + 1)
-        elif genre_id is not None or year is not None:
-            fn = lambda: self.client.list(self.kind, "by_genre", genre=genre_id, year=year,
-                                         page=self.server_page + 1, limit=SERVER_PAGE_LIMIT)
+            fn = lambda: self.client.trakt_page(kind, chart, page=page, limit=SERVER_PAGE_LIMIT)
+        elif list_name == "by_genre" and genre_id is not None:
+            # entrée explicite "Par genre" : genre/année partent côté serveur
+            fn = lambda: self.client.list_page(self.kind, "by_genre", genre=genre_id, year=year,
+                                              page=page, limit=SERVER_PAGE_LIMIT)
+        elif list_name == "by_genre":
+            # "by_genre" sans genre : repli sur la liste populaire (année si renseignée)
+            fn = lambda: self.client.list_page(self.kind, "popular", year=year,
+                                              page=page, limit=SERVER_PAGE_LIMIT)
         else:
-            fn = lambda: self.client.list(self.kind, list_name,
-                                         page=self.server_page + 1, limit=SERVER_PAGE_LIMIT)
-        self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
-        self._thumb_items.clear()
-        self.count_label.setText(tr("catalog.loading"))
+            # la liste choisie RESTE la source : genre/année ne sont PAS envoyés au
+            # serveur, ils filtrent côté client sur les items chargés (_filtered)
+            fn = lambda: self.client.list_page(self.kind, list_name, page=page, limit=SERVER_PAGE_LIMIT)
+        if first:
+            self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
+            self._thumb_items.clear()
+            self.count_label.setText(tr("catalog.loading"))
         self.list_filter.setEnabled(False)
         worker = _ListWorker(fn)
-        worker.done.connect(lambda results, first=first: self._on_server_page(results, first))
+        worker.done.connect(lambda result, first=first: self._on_server_page(result, first))
         worker.failed.connect(self._on_list_failed)
         self._worker = worker
         worker.start()
 
-    def _on_server_page(self, results: list, first: bool) -> None:
+    def _on_server_page(self, page, first: bool) -> None:
+        """Réception d'une page serveur (MediaPage) : l'épuisement se lit sur la
+        meta exacte total_pages (repli len < limit si la meta est absente)."""
         self._release_worker()
-        self.server_page += 1
-        if len(results) < SERVER_PAGE_LIMIT:
-            self.server_exhausted = True
+        if hasattr(page, "items"):
+            meta = page
+            results = list(page.items or [])
+        else:  # compat : liste nue
+            meta = None
+            results = list(page)
+        if meta is not None:
+            self.server_page = max(self.server_page, int(meta.page or self.server_page + 1))
+            self.server_exhausted = int(meta.page or 1) >= int(meta.total_pages or 1)
+        else:
+            self.server_page += 1
+            self.server_exhausted = len(results) < SERVER_PAGE_LIMIT
         if first:
             self.all_results = list(results)
         else:
             self.all_results += list(results)
+        if len(self.all_results) >= self.MAX_LOADED:
+            self.server_exhausted = True  # cap d'auto-chargement atteint
         self._loaded = True
         self.list_filter.setEnabled(True)
         self._render_page()
@@ -342,11 +411,52 @@ class CatalogueWidget(QWidget):
         self.retry_btn.setVisible(False)
         self._render_page()
 
+    def _genre_name(self, genre_id):
+        if genre_id is None:
+            return None
+        idx = self.genre_filter.findData(genre_id)
+        return self.genre_filter.itemText(idx) if idx >= 0 else None
+
+    def _current_year(self):
+        return None if self.year_filter.value() == self.year_filter.minimum() else self.year_filter.value()
+
+    def _has_active_filters(self) -> bool:
+        return (self.genre_filter.currentData() is not None
+                or self._current_year() is not None
+                or self.rating_filter.currentData() is not None
+                or self.watched_filter.currentData() is not None
+                or self.library_filter.currentData() is not None)
+
     def _filtered(self) -> list[TorrentResult]:
-        # genre et année sont filtrés côté serveur (by_genre + year) : plus de filtrage local ici
+        """Filtres CLIENT-SIDE sur les items chargés (la source = la liste choisie) :
+        genre (ids/noms), année, note min., vu, bibliothèque. Une valeur None dans
+        l'extra d'un item ne filtre jamais cet item."""
+        genre_id = self.genre_filter.currentData()
+        genre_name = self._genre_name(genre_id)
+        year = self._current_year()
         rating_min = self.rating_filter.currentData()
-        items = [r for r in self.all_results
-                 if rating_min is None or _rating_of(r) >= float(rating_min)]
+        watched = self.watched_filter.currentData()
+        library = self.library_filter.currentData()
+        items = []
+        for r in self.all_results:
+            extra = r.extra if isinstance(r.extra, dict) else {}
+            if genre_id is not None and not _matches_genre(r, genre_id, genre_name):
+                continue
+            if year is not None and _year_of(r) != str(year):
+                continue
+            if rating_min is not None and _rating_of(r) < float(rating_min):
+                continue
+            w = extra.get("watched")
+            if watched == "unwatched" and w is True:
+                continue
+            if watched == "watched" and w is False:
+                continue
+            lib = extra.get("in_library")
+            if library == "in" and lib is False:
+                continue
+            if library == "out" and lib is True:
+                continue
+            items.append(r)
         sort = self.sort_order.currentText()
         if sort == tr("filter.sort.title"):
             items.sort(key=lambda r: r.title.lower())
@@ -362,7 +472,8 @@ class CatalogueWidget(QWidget):
         self.page = min(self.page, pages - 1)
         self.grid.clear()
         self._thumb_items.clear()
-        for r in items[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]:
+        shown = items[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
+        for r in shown:
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
@@ -374,9 +485,17 @@ class CatalogueWidget(QWidget):
             self.loader.request(r.title, url, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
-        self.next_btn.setEnabled(self.page < pages - 1)
-        self.count_label.setText(tr("catalog.count").format(n=len(items)))
+        can_load_more = not self.server_exhausted and len(self.all_results) < self.MAX_LOADED
+        self.next_btn.setEnabled(self.page < pages - 1 or can_load_more)
+        if self._has_active_filters():
+            self.count_label.setText(tr("catalog.count.filtered").format(shown=len(items), loaded=len(self.all_results)))
+        else:
+            self.count_label.setText(tr("catalog.count").format(n=len(items)))
         self.list_filter.setEnabled(self._worker is None)
+        # auto-load (C3) : page filtrée vide mais le serveur a encore des résultats ->
+        # on charge la page serveur suivante (son handler _on_server_page re-rendra)
+        if not shown and self.server_page > 0 and can_load_more:
+            self._load_server_page()
 
     def _prev_page(self) -> None:
         if self.page > 0:
@@ -389,7 +508,7 @@ class CatalogueWidget(QWidget):
         if self.page < pages - 1:
             self.page += 1
             self._render_page()
-        elif not self.server_exhausted:
+        elif not self.server_exhausted and len(self.all_results) < self.MAX_LOADED:
             # dernière page client atteinte mais le serveur a encore des résultats
             self._load_server_page()
 

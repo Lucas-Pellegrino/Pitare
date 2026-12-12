@@ -582,15 +582,19 @@ class ElementumClient:
         data = self._get(f"api/{kind}/genres", timeout=30.0)
         return [g for g in data if isinstance(g, dict)] if isinstance(data, list) else []
 
-    def trakt(self, media_kind: str, chart: str, page: int = 1) -> list[TorrentResult]:
-        """Chart Trakt public (sans compte) : /api/trakt/{movies|shows}/lists/{trending|popular|anticipated|watched|played}."""
+    def trakt_page(self, media_kind: str, chart: str, page: int = 1, limit: int | None = None) -> MediaPage:
+        """Chart Trakt public paginé : /api/trakt/{movies|shows}/lists/{chart} -> MediaItemPage."""
         kind = "shows" if media_kind in ("show", "shows", "tv", "serie") else "movies"
+        params: dict[str, Any] = {"page": int(page)}
+        if limit:
+            params["limit"] = int(limit)
         data = self._get(f"api/trakt/{kind}/lists/{quote(str(chart), safe='')}",
-                         params={"page": int(page)}, timeout=60.0)
-        items = data.get("items", data.get("results", [])) if isinstance(data, dict) else data
-        if not isinstance(items, list):
-            raise DaemonError(f"format de reponse inattendu pour trakt/{kind}/lists/{chart}")
-        return [self._media_to_result(i) for i in items if isinstance(i, dict)]
+                         params=params, timeout=60.0)
+        return self._page_of(data)
+
+    def trakt(self, media_kind: str, chart: str, page: int = 1) -> list[TorrentResult]:
+        """Chart Trakt public (sans compte) : voir trakt_page (pagination conservée)."""
+        return self.trakt_page(media_kind, chart, page=page).items
 
     def library_list(self, media_kind: str, page: int = 1) -> list[TorrentResult]:
         """Bibliothèque Elementum : /api/library/movies ou /api/library/shows."""

@@ -7,7 +7,7 @@ import pytest
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
-from pitare.daemon.client import TorrentResult
+from pitare.daemon.client import MediaPage, TorrentResult
 from pitare.ui.catalogue import CatalogueWidget
 
 
@@ -34,27 +34,42 @@ class FakeClient:
     DEFAULT_GENRES = [{"id": 28, "name": "Action"}, {"id": 12, "name": "Aventure"},
                       {"id": 18, "name": "Drame"}, {"id": 35, "name": "Comédie"}]
 
-    def __init__(self, pages=None, genres=None):
+    def __init__(self, pages=None, genres=None, total_pages=None):
         self.calls = 0
         self.log = []
-        self.pages = pages or {}  # (kind, list_name, genre, year, page) -> list[TorrentResult]
+        self.pages = pages or {}  # (kind, list_name, page) -> list[TorrentResult]
+        self.total_pages = total_pages  # force, sinon deduit des cles de self.pages
         self.genres_map = genres or {}  # kind -> [{"id": int, "name": str}]
 
     def genres(self, kind):
         """Genres localises par kind, comme GET /api/{kind}/genres (defaut : inclut l'id 28)."""
         return list(self.genres_map.get(kind, self.DEFAULT_GENRES))
 
-    def list(self, kind, list_name, genre=None, year=None, page=1, limit=None):
+    def list_page(self, kind, list_name, genre=None, year=None, page=1, limit=None):
+        """Comme client.list_page : renvoie un MediaPage avec la meta de pagination."""
         self.calls += 1
         self.log.append(("list", kind, list_name, genre, year, page, limit))
         if self.pages:
-            return list(self.pages.get((kind, list_name, genre, year, page), []))
-        return list(RESULTS)
+            items = list(self.pages.get((kind, list_name, page), []))
+            tp = self.total_pages or max((p for (k, ln, p) in self.pages
+                                          if k == kind and ln == list_name), default=1)
+        else:
+            items = list(RESULTS)
+            tp = self.total_pages or 1
+        return MediaPage(items=items, page=page, limit=limit or 100,
+                         total_pages=tp, total_results=len(items))
 
-    def trakt(self, kind, chart, page=1):
+    def list(self, kind, list_name, genre=None, year=None, page=1, limit=None):
+        return self.list_page(kind, list_name, genre=genre, year=year, page=page, limit=limit).items
+
+    def trakt_page(self, kind, chart, page=1, limit=None):
         self.calls += 1
         self.log.append(("trakt", kind, chart, page))
-        return list(RESULTS)
+        return MediaPage(items=list(RESULTS), page=page, limit=limit or 100,
+                         total_pages=1, total_results=len(RESULTS))
+
+    def trakt(self, kind, chart, page=1):
+        return self.trakt_page(kind, chart, page=page).items
 
 
 def _wait_loaded(w, timeout=5.0):
@@ -122,11 +137,16 @@ def test_lazy_loading_no_request_until_tab_opened(app, tmp_path, monkeypatch):
     w.deleteLater()
 
 
-def test_genre_filter_uses_server_by_genre(app, catalogue):
-    """Le filtre genre part côté serveur : list_name=by_genre + params genre/year."""
-    idx = next(i for i in range(catalogue.genre_filter.count())
-               if catalogue.genre_filter.itemData(i) == 28)
-    catalogue.genre_filter.setCurrentIndex(idx)
+def test_by_genre_list_entry_filters_server_side(app, catalogue):
+    """L'entrée explicite « Par genre » de la combo liste reste un filtrage SERVEUR
+    (by_genre + param genre) : c'est la seule qui envoie genre/année au daemon."""
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    idx = next(i for i, (_, n) in enumerate(LISTS_BY_KIND["movies"]) if n == "by_genre")
+    catalogue.list_filter.setCurrentIndex(idx)
+    _wait_loaded(catalogue)
+    gidx = next(i for i in range(catalogue.genre_filter.count())
+                if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(gidx)
     _wait_loaded(catalogue)
     last = catalogue.client.log[-1]
     assert last[0] == "list" and last[2] == "by_genre" and last[3] == 28 and last[5] == 1
@@ -154,20 +174,33 @@ def test_genres_come_from_api_per_kind(app, tmp_path, monkeypatch):
     w.stop(); w.close(); w.deleteLater()
 
 
-def test_year_spinbox_value_sent_as_server_param(app, catalogue):
-    catalogue.year_filter.setValue(2010)   # valueChanged -> reload
+def test_by_genre_list_sends_year_server_side(app, catalogue):
+    """Avec la liste explicite « by_genre » + un genre, l'année part en param serveur."""
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    idx = next(i for i, (_, n) in enumerate(LISTS_BY_KIND["movies"]) if n == "by_genre")
+    catalogue.list_filter.setCurrentIndex(idx)
+    _wait_loaded(catalogue)
+    gidx = next(i for i in range(catalogue.genre_filter.count())
+                if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(gidx)
+    _wait_loaded(catalogue)
+    catalogue.year_filter.setValue(2010)
     _wait_loaded(catalogue)
     last = catalogue.client.log[-1]
-    assert last[0] == "list" and last[2] == "by_genre" and last[4] == 2010
+    assert last[0] == "list" and last[2] == "by_genre" and last[3] == 28 and last[4] == 2010
 
 
 def test_year_spinbox_minimum_means_no_year_filter(app, catalogue):
-    catalogue.year_filter.setValue(2010)
+    catalogue.year_filter.setValue(2020)   # filtre client-side : aucun appel serveur
     _wait_loaded(catalogue)
+    assert _titles(catalogue) == ["Alpha"]
+    last = catalogue.client.log[-1]
+    assert last[2] != "by_genre" and last[4] is None  # la source reste la liste choisie
     catalogue.year_filter.setValue(catalogue.year_filter.minimum())  # "Toutes"
     _wait_loaded(catalogue)
+    assert sorted(_titles(catalogue)) == ["Alpha", "Beta", "Gamma"]
     last = catalogue.client.log[-1]
-    assert last[4] is None and last[2] != "by_genre"  # retour à la liste choisie sans filtre année
+    assert last[4] is None and last[2] != "by_genre"
 
 
 def test_rating_min_filter(app, catalogue):
@@ -239,8 +272,8 @@ def test_next_page_fetches_next_server_page(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     page1 = [TorrentResult(title=f"M{i}", uri="", media_type="movie") for i in range(100)]
     page2 = [TorrentResult(title=f"N{i}", uri="", media_type="movie") for i in range(50)]
-    client = FakeClient(pages={("movies", "popular", None, None, 1): page1,
-                              ("movies", "popular", None, None, 2): page2})
+    client = FakeClient(pages={("movies", "popular", 1): page1,
+                              ("movies", "popular", 2): page2})
     w = CatalogueWidget(client)
     w.ensure_loaded()
     _wait_loaded(w)
@@ -270,9 +303,9 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     gate = threading.Event()
 
     class BlockingClient(FakeClient):
-        def list(self, *a, **k):
+        def list_page(self, *a, **k):
             gate.wait(5)  # bloque tant que le test ne l'a pas libéré
-            return list(RESULTS)
+            return super().list_page(*a, **k)
 
     client = BlockingClient()
     w = CatalogueWidget(client)
@@ -281,11 +314,155 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     _wait_genres(w)  # combo genre peuplee (worker genres, non bloqué)
     first = w._worker
     assert first is not None and first.isRunning()
-    idx = next(i for i in range(w.genre_filter.count()) if w.genre_filter.itemData(i) == 28)
-    w.genre_filter.setCurrentIndex(idx)  # déclenche reload() pendant que worker 1 tourne
+    w.list_filter.setCurrentIndex(1)  # "trending" : déclenche reload() pendant que worker 1 tourne
     QTest.qWait(100)
     assert w._worker is not None and w._worker is not first  # un NOUVEAU worker a été lancé
     assert first in w._graveyard or first.cancelled  # l'ancien a été annulé proprement
     gate.set()
     _wait_loaded(w)
+    assert w.client.log[-1][2] == "trending"  # le nouveau worker a rechargé la liste choisie
     w.stop(); w.close(); w.deleteLater()
+
+
+def _combo_index(combo, data):
+    return next(i for i in range(combo.count()) if combo.itemData(i) == data)
+
+
+def test_source_stable_when_genre_selected(app, catalogue):  # C2
+    """Bug C2 : choisir un genre ne doit PAS changer la source (plus de bascule
+    silencieuse sur by_genre) — la liste choisie reste la source du chargement."""
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    idx = next(i for i, (_, n) in enumerate(LISTS_BY_KIND["movies"]) if n == "trending")
+    catalogue.list_filter.setCurrentIndex(idx)
+    _wait_loaded(catalogue)
+    gidx = next(i for i in range(catalogue.genre_filter.count())
+                if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(gidx)
+    _wait_loaded(catalogue)
+    last = catalogue.client.log[-1]
+    assert last[0] == "list" and last[2] == "trending"  # PAS by_genre
+    assert _titles(catalogue) == ["Alpha"]  # filtrage client-side
+
+
+def test_genre_filter_is_client_side(app, catalogue):
+    """Le filtre genre s'applique côté client sur les items chargés (genre_ids /
+    genres id+nom), sans appel by_genre."""
+    idx = next(i for i in range(catalogue.genre_filter.count())
+               if catalogue.genre_filter.itemData(i) == 28)
+    catalogue.genre_filter.setCurrentIndex(idx)
+    _wait_loaded(catalogue)
+    assert _titles(catalogue) == ["Alpha"]  # Alpha a genre_ids [28]
+    assert all(e[2] != "by_genre" for e in catalogue.client.log if e[0] == "list")
+
+
+def test_year_filter_is_client_side(app, catalogue):
+    """Le filtre année s'applique côté client (_year_of), la source reste la liste."""
+    catalogue.year_filter.setValue(2020)
+    _wait_loaded(catalogue)
+    assert _titles(catalogue) == ["Alpha"]  # year 2020
+    last = catalogue.client.log[-1]
+    assert last[0] == "list" and last[2] == "popular" and last[2] != "by_genre"
+
+
+RESULTS_WL = [
+    TorrentResult(title="Alpha", uri="", media_type="movie",
+                  extra={"year": 2020, "rating": 8.5, "genre_ids": [28],
+                         "watched": False, "in_library": False}),
+    TorrentResult(title="Beta", uri="", media_type="movie",
+                  extra={"year": 1999, "rating": 5.0, "genre_ids": [35],
+                         "watched": True, "in_library": True}),
+    TorrentResult(title="Gamma", uri="", media_type="show",
+                  extra={"first_air_date": "2010-05-01", "vote_average": 7.2,
+                         "genres": [{"id": 18, "name": "Drame"}],
+                         "watched": None, "in_library": None}),
+]
+
+
+def _make_wl_widget(app, tmp_path, monkeypatch):
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+
+    class WLClient(FakeClient):
+        def list_page(self, kind, list_name, genre=None, year=None, page=1, limit=None):
+            self.calls += 1
+            self.log.append(("list", kind, list_name, genre, year, page, limit))
+            return MediaPage(items=list(RESULTS_WL), page=page, limit=limit or 100,
+                             total_pages=1, total_results=len(RESULTS_WL))
+
+    w = CatalogueWidget(WLClient())
+    w.ensure_loaded()
+    w.show()
+    _wait_loaded(w)
+    _wait_genres(w)
+    return w
+
+
+def test_filtered_applies_rating_watched_library(app, tmp_path, monkeypatch):
+    """C7 : filtres note / vu / bibliothèque client-side sur extra (None = jamais filtré)."""
+    w = _make_wl_widget(app, tmp_path, monkeypatch)
+    try:
+        w.rating_filter.setCurrentIndex(_combo_index(w.rating_filter, 8.0))
+        assert _titles(w) == ["Alpha"]
+        w.rating_filter.setCurrentIndex(0)
+        w.watched_filter.setCurrentIndex(_combo_index(w.watched_filter, "unwatched"))
+        assert sorted(_titles(w)) == ["Alpha", "Gamma"]  # Beta est vu
+        w.watched_filter.setCurrentIndex(_combo_index(w.watched_filter, "watched"))
+        assert sorted(_titles(w)) == ["Beta", "Gamma"]    # None (Gamma) gardé
+        w.watched_filter.setCurrentIndex(0)
+        w.library_filter.setCurrentIndex(_combo_index(w.library_filter, "in"))
+        assert sorted(_titles(w)) == ["Beta", "Gamma"]
+        w.library_filter.setCurrentIndex(_combo_index(w.library_filter, "out"))
+        assert sorted(_titles(w)) == ["Alpha", "Gamma"]
+    finally:
+        w.stop(); w.close(); w.deleteLater()
+
+
+def test_on_server_page_uses_total_pages_for_exhaustion(app, tmp_path, monkeypatch):
+    """C8 : l'épuisement serveur vient de total_pages (meta exacte), pas d'un
+    heuristique len(results) < limit."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    page1 = [TorrentResult(title=f"M{i}", uri="", media_type="movie") for i in range(100)]
+    client = FakeClient(pages={("movies", "popular", 1): page1}, total_pages=5)
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    _wait_loaded(w)
+    assert w.server_page == 1 and w.server_exhausted is False
+    for p in range(2, 6):
+        w._on_server_page(MediaPage(items=[], page=p, limit=100,
+                                   total_pages=5, total_results=500), False)
+        assert w.server_page == p
+        assert w.server_exhausted is (p >= 5)
+    assert w.server_exhausted is True
+    w.stop(); w.close(); w.deleteLater()
+
+
+def test_render_auto_loads_next_server_page_when_filtered_page_empty(app, tmp_path, monkeypatch):
+    """C3 : si la page filtrée courante est vide et que le serveur a encore des
+    résultats (total_pages), _render_page auto-charge la page serveur suivante."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    pages = {("movies", "popular", p): [
+        TorrentResult(title=f"p{p}_{i}", uri="", media_type="movie", extra={"rating": 5.0})
+        for i in range(100)] for p in range(1, 6)}
+    client = FakeClient(pages=pages, total_pages=5)
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    _wait_loaded(w)
+    assert len(w.all_results) == 100 and w.server_exhausted is False
+    w.rating_filter.setCurrentIndex(_combo_index(w.rating_filter, 9.0))  # tout est filtré
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline and not w.server_exhausted:
+        _wait_loaded(w)
+        QTest.qWait(50)
+    assert w.server_exhausted is True
+    assert _titles(w) == []
+    assert [e[5] for e in client.log if e[0] == "list"] == [1, 2, 3, 4, 5]  # auto-load 2..5
+    w.stop(); w.close(); w.deleteLater()
+
+
+def test_count_label_shows_filtered_over_loaded(app, catalogue):
+    """Le compteur affiche « n affichés / m chargés » quand un filtre est actif."""
+    from pitare.i18n import tr
+    catalogue.rating_filter.setCurrentIndex(_combo_index(catalogue.rating_filter, 8.0))
+    assert _titles(catalogue) == ["Alpha"]
+    text = catalogue.count_label.text()
+    assert text == tr("catalog.count.filtered").format(shown=1, loaded=3)
+    assert "1" in text and "3" in text
