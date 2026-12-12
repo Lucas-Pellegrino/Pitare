@@ -348,7 +348,13 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     assert first in w._graveyard or first.cancelled  # l'ancien a été annulé proprement
     gate.set()
     _wait_loaded(w)
-    assert w.client.log[-1][2] == "trending"  # le nouveau worker a rechargé la liste choisie
+    # le worker annulé (bloqué dans la gate) peut écrire son entrée 'popular' APRÈS
+    # le nouveau worker : on vérifie la PRÉSENCE de l'appel 'trending', pas la queue du log
+    # (depuis que cancel_worker n'attend plus, l'ancien worker termine en arrière-plan)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and not any(e[0] == "list" and e[2] == "trending" for e in w.client.log):
+        QTest.qWait(50)
+    assert any(e[0] == "list" and e[2] == "trending" for e in w.client.log)  # le nouveau worker a rechargé la liste choisie
     w.stop(); w.close(); w.deleteLater()
 
 

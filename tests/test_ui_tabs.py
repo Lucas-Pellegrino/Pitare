@@ -600,6 +600,9 @@ def test_cancel_worker_thread_ends_cleanly(app):
     deadline = _time.monotonic() + 5
     while tab._graveyard and _time.monotonic() < deadline:
         QTest.qWait(50)
+    for w in list(tab._graveyard):  # borné : le thread annulé DOIT finir (sinon abort au teardown)
+        w.wait(2000)
+    QTest.qWait(50)  # livraison du finished -> drop_from_graveyard
     assert tab._graveyard == []
 
 
@@ -1008,6 +1011,9 @@ def test_stop_keeps_worker_reference_until_thread_ends(app):
     deadline = _time.monotonic() + 5
     while tab._graveyard and _time.monotonic() < deadline:
         QTest.qWait(50)
+    for w in list(tab._graveyard):  # borné : le thread annulé DOIT finir (sinon abort au teardown)
+        w.wait(2000)
+    QTest.qWait(50)  # livraison du finished -> drop_from_graveyard
     assert tab._graveyard == []  # le worker annule a bien termine son thread
 
 
