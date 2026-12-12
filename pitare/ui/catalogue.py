@@ -21,7 +21,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr
 from .carousel import CarouselList
-from .filter_chips import FilterChips
+from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
 
@@ -144,11 +144,10 @@ class CatalogueWidget(QWidget):
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
-        bar.addWidget(QLabel(tr("catalog.list")))
         self.list_filter = QComboBox()
         self.list_filter.addItems([tr(key) for key, _ in LISTS_BY_KIND[self.kind]])
         self.list_filter.currentIndexChanged.connect(self.reload)
-        bar.addWidget(self.list_filter)
+        bar.addWidget(filter_pair(tr("catalog.list"), self.list_filter))
         bar.addStretch(1)
         layout.addLayout(bar)
         # le compteur vit dans la ligne des filtres (A12) : jamais rogné par la 1re ligne
@@ -156,51 +155,45 @@ class CatalogueWidget(QWidget):
         # filtres sur une seconde ligne : FlowLayout pour wrapper si la fenetre est etroite
         bar = FlowLayout()
         bar.setSpacing(8)
-        bar.addWidget(QLabel(tr("filter.genre") + " :"))
         self.genre_filter = QComboBox()
         self.genre_filter.addItem(tr("filter.genre.all"), None)  # peuplee depuis l'API (_start_genres)
         # la liste choisie reste la SOURCE : genre/année filtrent côté client (sauf "by_genre")
         self.genre_filter.currentIndexChanged.connect(self._on_source_filter_changed)
-        bar.addWidget(self.genre_filter)
+        bar.addWidget(filter_pair(tr("filter.genre") + " :", self.genre_filter))
 
-        bar.addWidget(QLabel(tr("filter.year") + " :"))
         self.year_filter = QSpinBox()
         self.year_filter.setRange(1870, 2100)  # bornes validees cote serveur (catalog.go)
         self.year_filter.setSpecialValueText(tr("filter.year.all"))  # value == minimum -> "Toutes"
         self.year_filter.setMaximumWidth(110)
         # connect apres setRange : pas de valueChanged parasite pendant le __init__
         self.year_filter.valueChanged.connect(self._on_source_filter_changed)
-        bar.addWidget(self.year_filter)
+        bar.addWidget(filter_pair(tr("filter.year") + " :", self.year_filter))
 
-        bar.addWidget(QLabel(tr("filter.rating") + " :"))
         self.rating_filter = QComboBox()
         self.rating_filter.addItem(tr("filter.rating.all"), None)
         for note in (6.0, 7.0, 8.0, 9.0):
             self.rating_filter.addItem(f"≥ {note:g}", note)
         self.rating_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(self.rating_filter)
+        bar.addWidget(filter_pair(tr("filter.rating") + " :", self.rating_filter))
 
-        bar.addWidget(QLabel(tr("filter.watched") + " :"))
         self.watched_filter = QComboBox()
         self.watched_filter.addItem(tr("filter.watched.all"), None)
         self.watched_filter.addItem(tr("filter.watched.unwatched"), "unwatched")
         self.watched_filter.addItem(tr("filter.watched.watched"), "watched")
         self.watched_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(self.watched_filter)
+        bar.addWidget(filter_pair(tr("filter.watched") + " :", self.watched_filter))
 
-        bar.addWidget(QLabel(tr("filter.library") + " :"))
         self.library_filter = QComboBox()
         self.library_filter.addItem(tr("filter.library.all"), None)
         self.library_filter.addItem(tr("filter.library.in"), "in")
         self.library_filter.addItem(tr("filter.library.out"), "out")
         self.library_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(self.library_filter)
+        bar.addWidget(filter_pair(tr("filter.library") + " :", self.library_filter))
 
         self.sort_order = QComboBox()
         self.sort_order.addItems([tr("filter.sort.relevance"), tr("filter.sort.title"), tr("filter.sort.year"), tr("filter.sort.rating")])
         self.sort_order.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(QLabel(tr("filter.sort") + " :"))
-        bar.addWidget(self.sort_order)
+        bar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
         self.adv_btn = QPushButton(tr("catalog.filter.advanced"))
         self.adv_btn.setObjectName("secondary")
         self.adv_btn.setCheckable(True)
@@ -228,41 +221,42 @@ class CatalogueWidget(QWidget):
         abar = FlowLayout(self.advanced_panel)
         abar.setContentsMargins(0, 0, 0, 0)
         abar.setSpacing(8)
-        abar.addWidget(QLabel(tr("catalog.adv.genres") + " :"))
         self.adv_genre_list = QListWidget()  # multi-genres checkable (peuplé via _on_genres)
         self.adv_genre_list.setMaximumHeight(150)
         self.adv_genre_list.setMaximumWidth(230)
         self.adv_genre_list.itemChanged.connect(self._apply_advanced)
-        abar.addWidget(self.adv_genre_list)
         self.adv_genre_mode = QComboBox()  # séparateur de with_genres : "|" = OU, "," = ET
         self.adv_genre_mode.addItem(tr("catalog.adv.mode.or"), "|")
         self.adv_genre_mode.addItem(tr("catalog.adv.mode.and"), ",")
-        abar.addWidget(self.adv_genre_mode)
-        abar.addWidget(QLabel(tr("catalog.adv.language") + " :"))
+        abar.addWidget(filter_pair(tr("catalog.adv.genres") + " :", self.adv_genre_mode))
+        abar.addWidget(self.adv_genre_list)  # bloc propre (wrappe entier, jamais coupé)
         self.adv_lang = QComboBox()
         self.adv_lang.addItem(tr("catalog.adv.all"), None)
         for code in ("fr", "en", "ja", "ko", "de", "es", "it", "pt", "zh", "ru"):
             self.adv_lang.addItem(code, code)
-        abar.addWidget(self.adv_lang)
-        abar.addWidget(QLabel(tr("catalog.adv.country") + " :"))
+        abar.addWidget(filter_pair(tr("catalog.adv.language") + " :", self.adv_lang))
         self.adv_country = QComboBox()
         self.adv_country.addItem(tr("catalog.adv.all"), None)
         for code in ("FR", "US", "GB", "JP", "KR", "DE", "CN"):
             self.adv_country.addItem(code, code)
-        abar.addWidget(self.adv_country)
-        abar.addWidget(QLabel(tr("catalog.adv.years") + " :"))
+        abar.addWidget(filter_pair(tr("catalog.adv.country") + " :", self.adv_country))
+        # « Depuis » + « Jusqu'en » dans UNE paire indivisible (jamais wrapés l'un sans l'autre)
+        years_box = QWidget()
+        ybox = QHBoxLayout(years_box)
+        ybox.setContentsMargins(0, 0, 0, 0)
+        ybox.setSpacing(6)
         self.adv_year_from = QSpinBox()
         self.adv_year_from.setRange(1870, 2100)
         self.adv_year_from.setSpecialValueText(tr("catalog.adv.years.from"))  # value == min -> « Depuis »
         self.adv_year_from.setMaximumWidth(90)
-        abar.addWidget(self.adv_year_from)
+        ybox.addWidget(self.adv_year_from)
         self.adv_year_to = QSpinBox()
         self.adv_year_to.setRange(1870, 2100)
         self.adv_year_to.setValue(2100)
         self.adv_year_to.setSpecialValueText(tr("catalog.adv.years.to"))  # value == max -> « Jusqu'en »
         self.adv_year_to.setMaximumWidth(90)
-        abar.addWidget(self.adv_year_to)
-        abar.addWidget(QLabel(tr("catalog.adv.sort") + " :"))
+        ybox.addWidget(self.adv_year_to)
+        abar.addWidget(filter_pair(tr("catalog.adv.years") + " :", years_box))
         self.adv_sort = QComboBox()
         # sort_by whitelisté côté daemon (patch 0003) ; release_date/title résolus par kind
         for key, val in (("catalog.adv.sort.popularity", "popularity.desc"),
@@ -272,13 +266,12 @@ class CatalogueWidget(QWidget):
                          ("catalog.adv.sort.date.asc", "release_date.asc"),
                          ("catalog.adv.sort.title", "title.asc")):
             self.adv_sort.addItem(tr(key), val)
-        abar.addWidget(self.adv_sort)
-        abar.addWidget(QLabel(tr("catalog.adv.rating") + " :"))
+        abar.addWidget(filter_pair(tr("catalog.adv.sort") + " :", self.adv_sort))
         self.adv_rating = QSpinBox()
         self.adv_rating.setRange(0, 10)
         self.adv_rating.setSpecialValueText(tr("catalog.adv.all"))  # 0 -> « Toutes »
         self.adv_rating.setMaximumWidth(70)
-        abar.addWidget(self.adv_rating)
+        abar.addWidget(filter_pair(tr("catalog.adv.rating") + " :", self.adv_rating))
         abar.addStretch(1)
         # tout changement d'un contrôle du panneau relance le chargement (dernier état gagne)
         self.adv_genre_mode.currentIndexChanged.connect(self._apply_advanced)

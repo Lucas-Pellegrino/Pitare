@@ -38,7 +38,7 @@ from ..config import default_config_dir
 from ..daemon.client import ElementumClient
 from ..i18n import tr
 from .carousel import CarouselList
-from .filter_chips import FilterChips
+from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
 
@@ -162,17 +162,15 @@ class AnimeTab(QWidget):
         fbar.setSpacing(8)
 
         def _combo(values, label_key):
-            fbar.addWidget(QLabel(tr(label_key)))
             cb = QComboBox()
             for v in values:
                 cb.addItem(tr("anime.filter.all") if v is None else str(v), v)
             cb.currentIndexChanged.connect(self.reload)
-            fbar.addWidget(cb)
+            fbar.addWidget(filter_pair(tr(label_key), cb))  # paire indivisible au wrap
             return cb
 
         self.format_filter = _combo(FORMATS, "anime.filter.format")
         self.status_filter = _combo(STATUSES, "anime.filter.status")
-        fbar.addWidget(QLabel(tr("anime.filter.year")))
         self.year_filter = QComboBox()
         self.year_filter.addItem(tr("anime.filter.year.all"), None)
         current_year = datetime.date.today().year
@@ -183,25 +181,23 @@ class AnimeTab(QWidget):
             self.year_filter.addItem(label, ("range", a, b))
         self.year_filter.addItem(tr("anime.filter.year.before1990"), ("range", 0, 1990))
         self.year_filter.currentIndexChanged.connect(self.reload)
-        fbar.addWidget(self.year_filter)
+        fbar.addWidget(filter_pair(tr("anime.filter.year"), self.year_filter))
         # debounce 400 ms sur le champ tag : 1 requete AniList par frappe sinon (rate-limit)
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(400)
         self._filter_timer.timeout.connect(self.reload)
-        fbar.addWidget(QLabel(tr("anime.filter.rating")))
         self.rating_filter = QComboBox()
         self.rating_filter.addItem(tr("anime.filter.all"), None)
         for note in RATING_MIN[1:]:
             self.rating_filter.addItem(f"≥ {note:g}", note)
         self.rating_filter.currentIndexChanged.connect(self.reload)
-        fbar.addWidget(self.rating_filter)
-        fbar.addWidget(QLabel(tr("anime.filter.sort")))
+        fbar.addWidget(filter_pair(tr("anime.filter.rating"), self.rating_filter))
         self.sort_filter = QComboBox()
         for key, val in SORTS:
             self.sort_filter.addItem(tr(key), val)
         self.sort_filter.currentIndexChanged.connect(self.reload)
-        fbar.addWidget(self.sort_filter)
+        fbar.addWidget(filter_pair(tr("anime.filter.sort"), self.sort_filter))
         self.advanced_btn = QPushButton(tr("anime.filter.advanced"))
         self.advanced_btn.setObjectName("secondary")
         self.advanced_btn.setCheckable(True)
@@ -219,46 +215,42 @@ class AnimeTab(QWidget):
         abar = FlowLayout(self.advanced_panel)
         abar.setContentsMargins(0, 0, 0, 0)
         abar.setSpacing(8)
-        abar.addWidget(QLabel(tr("anime.filter.genre")))
         self.genre_mode = QComboBox()
         self.genre_mode.addItem(tr("anime.filter.genre.mode.include"), "in")
         self.genre_mode.addItem(tr("anime.filter.genre.mode.exclude"), "not")
         self.genre_mode.currentIndexChanged.connect(self.reload)
-        abar.addWidget(self.genre_mode)
+        abar.addWidget(filter_pair(tr("anime.filter.genre"), self.genre_mode))
         self.genre_list = QListWidget()
-        self.genre_list.setMaximumHeight(160)
+        self.genre_list.setMaximumHeight(120)  # liste compacte scrollable (plus de bloc géant inline)
+        self.genre_list.setMaximumWidth(230)
+        self.genre_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.genre_list.itemChanged.connect(self.reload)
-        abar.addWidget(self.genre_list)
-        abar.addWidget(QLabel(tr("anime.filter.source")))
+        abar.addWidget(self.genre_list)  # bloc propre : wrappe entier
         self.source_filter = QComboBox()
         for v in SOURCES:
             self.source_filter.addItem(tr("anime.filter.all") if v is None else v, v)
         self.source_filter.currentIndexChanged.connect(self.reload)
-        abar.addWidget(self.source_filter)
-        abar.addWidget(QLabel(tr("anime.filter.country")))
+        abar.addWidget(filter_pair(tr("anime.filter.source"), self.source_filter))
         self.country_filter = QComboBox()
         for v in COUNTRIES:
             self.country_filter.addItem(tr("anime.filter.all") if v is None else v, v)
         self.country_filter.currentIndexChanged.connect(self.reload)
-        abar.addWidget(self.country_filter)
-        abar.addWidget(QLabel(tr("anime.filter.tag")))
+        abar.addWidget(filter_pair(tr("anime.filter.country"), self.country_filter))
         self.tag_filter = QLineEdit()
         self.tag_filter.setPlaceholderText(tr("anime.filter.tag.placeholder"))
         self.tag_filter.setMaximumWidth(140)
         self.tag_filter.textChanged.connect(lambda _=None: self._filter_timer.start())
-        abar.addWidget(self.tag_filter)
-        abar.addWidget(QLabel(tr("anime.filter.duration")))
+        abar.addWidget(filter_pair(tr("anime.filter.tag"), self.tag_filter))
         self.duration_filter = QSpinBox()
         self.duration_filter.setRange(0, 1000)
         self.duration_filter.setSpecialValueText(tr("anime.filter.all"))
         self.duration_filter.valueChanged.connect(self.reload)
-        abar.addWidget(self.duration_filter)
-        abar.addWidget(QLabel(tr("anime.filter.episodes")))
+        abar.addWidget(filter_pair(tr("anime.filter.duration"), self.duration_filter))
         self.episodes_filter = QSpinBox()
         self.episodes_filter.setRange(0, 2000)
         self.episodes_filter.setSpecialValueText(tr("anime.filter.all"))
         self.episodes_filter.valueChanged.connect(self.reload)
-        abar.addWidget(self.episodes_filter)
+        abar.addWidget(filter_pair(tr("anime.filter.episodes"), self.episodes_filter))
         self.adult_check = QCheckBox(tr("anime.filter.adult"))
         self.adult_check.toggled.connect(self.reload)
         abar.addWidget(self.adult_check)

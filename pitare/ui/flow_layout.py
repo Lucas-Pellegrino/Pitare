@@ -92,12 +92,24 @@ class FlowLayout(QLayout):
         m = self.contentsMargins()
         effective = rect.adjusted(m.left(), m.top(), -m.right(), -m.bottom())
         x, y, line_height = effective.x(), effective.y(), 0
-        for item in self._items:
+        for index, item in enumerate(self._items):
             h_space = self._h_spacing if self._h_spacing >= 0 else self.spacing()
             v_space = self._v_spacing if self._v_spacing >= 0 else self.spacing()
             if isinstance(item, _FlexSpacer):
-                # absorbe le reste de la ligne courante (jamais de retour à la ligne)
-                remaining = max(0, effective.right() - x + h_space)
+                # Le stretch n'absorbe que le SLACK de la ligne courante : il réserve
+                # la place des items qui le suivent (ex. compteur + « Réessayer » après
+                # le stretch d'une barre de filtres) pour qu'ils restent sur la même
+                # ligne, ancrés à droite quand ils tiennent. En fin de layout (rien
+                # après), il absorbe tout le reste de la ligne comme avant.
+                reserve = 0
+                for nxt in self._items[index + 1:]:
+                    if isinstance(nxt, _FlexSpacer):
+                        break
+                    nw = nxt.widget()
+                    if nw is not None and nw.isHidden():
+                        continue  # widget caché : ne prend pas de place
+                    reserve += nxt.sizeHint().width() + h_space
+                remaining = max(0, effective.right() - x - reserve)
                 if not test_only:
                     item.setGeometry(QRect(x, y, remaining, line_height))
                 x += remaining + h_space

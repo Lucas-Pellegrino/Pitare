@@ -42,7 +42,8 @@ from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_s
 from ..i18n import tr
 from ..media import format_size
 from .carousel import CarouselList
-from .filter_chips import FilterChips
+from .filter_chips import FilterChips, filter_pair
+from .flow_layout import FlowLayout
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap
 
@@ -219,33 +220,31 @@ class SearchTab(QWidget):
 
         # filtres client-side de la section Films & séries (aucune nouvelle recherche :
         # un changement de filtre ne fait que re-rendre la grille, voir _on_media_filter_changed)
-        media_filters = QHBoxLayout()
+        # FlowLayout de PAIRES label+contrôle indivisibles : au wrap, jamais de label orphelin
+        media_filters = FlowLayout()
         media_filters.setSpacing(8)
-        media_filters.addWidget(QLabel(tr("filter.type") + " :"))
         self.media_type_filter = QComboBox()
         self.media_type_filter.addItem(tr("search.filter.type.all"), None)
         self.media_type_filter.addItem(tr("search.filter.type.movies"), "movie")
         self.media_type_filter.addItem(tr("search.filter.type.shows"), "show")
-        media_filters.addWidget(self.media_type_filter)
+        media_filters.addWidget(filter_pair(tr("filter.type") + " :", self.media_type_filter))
 
-        media_filters.addWidget(QLabel(tr("filter.rating") + " :"))
         self.media_rating_filter = QComboBox()
         self.media_rating_filter.addItem(tr("filter.rating.all"), None)
         for note in (6.0, 7.0, 8.0, 9.0):
             self.media_rating_filter.addItem(f"≥ {note:g}", note)
-        media_filters.addWidget(self.media_rating_filter)
+        media_filters.addWidget(filter_pair(tr("filter.rating") + " :", self.media_rating_filter))
 
-        media_filters.addWidget(QLabel(tr("filter.year") + " :"))
         self.media_year_filter = QSpinBox()
         self.media_year_filter.setRange(1870, 2100)  # bornes validées côté serveur (catalog.go)
         self.media_year_filter.setSpecialValueText(tr("filter.year.all"))  # value == minimum -> « Toutes »
         self.media_year_filter.setMaximumWidth(110)
-        media_filters.addWidget(self.media_year_filter)
+        media_filters.addWidget(filter_pair(tr("filter.year") + " :", self.media_year_filter))
 
-        media_filters.addWidget(QLabel(tr("filter.genre") + " :"))
         self.media_genre_filter = QComboBox()
         self.media_genre_filter.addItem(tr("filter.genre.all"), None)  # peuplée depuis /api/{kind}/genres
-        media_filters.addWidget(self.media_genre_filter)
+        media_filters.addWidget(filter_pair(tr("filter.genre") + " :", self.media_genre_filter))
+
         media_filters.addStretch(1)
         # connect après le peuplement initial : pas de signal parasite pendant le __init__
         self.media_type_filter.currentIndexChanged.connect(self._on_media_filter_changed)
@@ -282,35 +281,31 @@ class SearchTab(QWidget):
         raw_v.addWidget(self.raw_warning)
 
         # filtres client-side de la section Torrents (qualite, seeders min, source, taille min, exclusions)
-        raw_filters = QHBoxLayout()
-        raw_filters.addWidget(QLabel(tr("filter.quality") + " :"))
+        # FlowLayout de paires indivisibles (comme la section média) : wrappe sans casser label/contrôle
+        raw_filters = FlowLayout()
         self.quality_box = QComboBox()
         self.quality_box.addItems([tr("filter.quality.all"), "720p", "1080p", "2160p", "4K"])
         self.quality_box.currentIndexChanged.connect(self._render)
-        raw_filters.addWidget(self.quality_box)
-        raw_filters.addWidget(QLabel(tr("raw.filter.seeders") + " :"))
+        raw_filters.addWidget(filter_pair(tr("filter.quality") + " :", self.quality_box))
         self.seeders_box = QSpinBox()
         self.seeders_box.setRange(0, 99999)
         self.seeders_box.setSpecialValueText(tr("filter.quality.all"))
         self.seeders_box.valueChanged.connect(self._render)
-        raw_filters.addWidget(self.seeders_box)
-        raw_filters.addWidget(QLabel(tr("raw.filter.source") + " :"))
+        raw_filters.addWidget(filter_pair(tr("raw.filter.seeders") + " :", self.seeders_box))
         self.source_filter = QComboBox()
         self.source_filter.addItem(tr("raw.filter.all"), None)  # repeuplee a chaque rendu depuis les resultats
         self.source_filter.currentIndexChanged.connect(self._render)
-        raw_filters.addWidget(self.source_filter)
+        raw_filters.addWidget(filter_pair(tr("raw.filter.source") + " :", self.source_filter))
         raw_filters.addStretch(1)
         raw_v.addLayout(raw_filters)
 
         # 2e ligne de filtres (une seule ligne depasserait la largeur de la fenetre)
-        raw_filters2 = QHBoxLayout()
-        raw_filters2.addWidget(QLabel(tr("raw.filter.size") + " :"))
+        raw_filters2 = FlowLayout()
         self.size_min_filter = QSpinBox()
         self.size_min_filter.setRange(0, 100000)
         self.size_min_filter.setSpecialValueText(tr("raw.filter.all"))  # 0 = toutes tailles
         self.size_min_filter.valueChanged.connect(self._render)
-        raw_filters2.addWidget(self.size_min_filter)
-        raw_filters2.addWidget(QLabel(tr("raw.filter.exclude") + " :"))
+        raw_filters2.addWidget(filter_pair(tr("raw.filter.size") + " :", self.size_min_filter))
         self.excl_edit = QLineEdit()
         self.excl_edit.setPlaceholderText(tr("raw.filter.exclude.placeholder"))
         self.excl_edit.setClearButtonEnabled(True)
@@ -321,7 +316,7 @@ class SearchTab(QWidget):
         self._raw_filter_timer.setInterval(300)
         self._raw_filter_timer.timeout.connect(self._render)
         self.excl_edit.textChanged.connect(lambda _=None: self._raw_filter_timer.start())
-        raw_filters2.addWidget(self.excl_edit)
+        raw_filters2.addWidget(filter_pair(tr("raw.filter.exclude") + " :", self.excl_edit))
         raw_filters2.addStretch(1)
         raw_v.addLayout(raw_filters2)
         # chips des filtres actifs de la section torrents (recalculés à chaque _render)

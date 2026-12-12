@@ -5,14 +5,41 @@ bouton « Tout effacer » qui appelle chaque reset une fois.
 Le widget est volontairement « bête » : il ne connaît aucun filtre, c'est l'onglet
 qui calcule la liste (key, label, reset_fn) via set_chips(). Aucun chip -> widget
 entièrement caché.
+
+`filter_pair()` est le helper des barres de filtres (FlowLayout) : une paire
+label+contrôle INDIVISIBLE qui wrappe comme un seul bloc (jamais de label orphelin
+séparé de son contrôle en fin de ligne).
 """
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from ..i18n import tr
 from .flow_layout import FlowLayout
+
+
+def filter_pair(label_text: str, widget: QWidget, tooltip: str = "") -> QWidget:
+    """Paire label+contrôle INDIVISIBLE pour FlowLayout : wrappe comme un seul bloc.
+
+    Le FlowLayout traite la paire comme un item unique : au wrap, label et contrôle
+    passent ENSEMBLE à la ligne suivante (jamais « Tri : » orphelin en fin de ligne,
+    sa combo sur la ligne d'après). objectName "filterPair", label "filterLabel".
+    """
+    box = QWidget()
+    box.setObjectName("filterPair")
+    h = QHBoxLayout(box)
+    h.setContentsMargins(0, 0, 0, 0)
+    h.setSpacing(6)
+    lab = QLabel(label_text)
+    lab.setObjectName("filterLabel")
+    h.addWidget(lab)
+    h.addWidget(widget)
+    if tooltip:
+        lab.setToolTip(tooltip)
+        widget.setToolTip(tooltip)
+        box.setToolTip(tooltip)
+    return box
 
 
 class FilterChips(QWidget):
