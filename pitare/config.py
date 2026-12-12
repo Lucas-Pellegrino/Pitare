@@ -53,6 +53,55 @@ def default_settings_path() -> Path:
     return default_config_dir() / "settings.json"
 
 
+# Sous-dossiers du répertoire de config qui sont des caches régénérables, vidés par le
+# bouton « Vider le cache » des paramètres. daemon/ (travail du daemon en cours), bin/
+# (daemon extrait, bouton « purger » dédié), settings.json, library.json et les logs
+# ne sont PAS des caches : ils sont conservés.
+CACHE_SUBDIRS = ("thumbs", "anime", "subtitles")
+
+
+def app_cache_size(config_dir: Path | None = None) -> int:
+    """Taille totale en octets des caches régénérables de l'app sous `config_dir`."""
+    root = config_dir or default_config_dir()
+    total = 0
+    for name in CACHE_SUBDIRS:
+        d = root / name
+        if d.is_dir():
+            for f in d.rglob("*"):
+                if f.is_file():
+                    try:
+                        total += f.stat().st_size
+                    except OSError:
+                        pass
+    return total
+
+
+def clear_app_cache(config_dir: Path | None = None) -> int:
+    """Vide les caches régénérables (vignettes, pochettes anime, sous-titres) et renvoie
+    le nombre d'octets libérés. Les fichiers verrouillés (ex. en cours d'écriture) sont
+    ignorés, ainsi que les sous-dossiers qu'ils rendent non vides."""
+    root = config_dir or default_config_dir()
+    freed = 0
+    for name in CACHE_SUBDIRS:
+        d = root / name
+        if not d.is_dir():
+            continue
+        for f in d.rglob("*"):
+            if f.is_file():
+                try:
+                    freed += f.stat().st_size
+                    f.unlink()
+                except OSError:
+                    pass
+        subs = sorted((p for p in d.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True)
+        for sub in subs:
+            try:
+                sub.rmdir()
+            except OSError:
+                pass
+    return freed
+
+
 def load_settings(path: Path | None = None) -> Settings:
     path = path or default_settings_path()
     try:

@@ -250,3 +250,47 @@ def test_custom_files_listed_and_removable(app, tmp_path, monkeypatch):
     assert not (providers_dir / "10-mine.json").exists()
     assert view.custom_empty.isVisibleTo(view)
     view.close()
+
+
+def test_clear_cache_button_empties_app_cache(app, tmp_path, monkeypatch):
+    """Bouton « Vider le cache » : confirmation puis suppression de thumbs/anime/subtitles
+    (sous-dossiers compris) en gardant daemon/bin/settings, avec la taille libérée affichée ;
+    cache déjà vide -> message dédié sans confirmation."""
+    import pitare.ui.settings_view as sv
+    from pitare.config import Settings
+    from pitare.i18n import tr
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr(sv, "default_config_dir", lambda: tmp_path)
+    for sub in ("thumbs", "anime", "subtitles"):
+        d = tmp_path / sub
+        d.mkdir(parents=True)
+        (d / "f.bin").write_bytes(b"x" * 2048)
+    (tmp_path / "thumbs" / "nested").mkdir()
+    (tmp_path / "thumbs" / "nested" / "g.img").write_bytes(b"y" * 1024)
+    (tmp_path / "daemon").mkdir()
+    (tmp_path / "daemon" / "elementum.log").write_bytes(b"log")
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "elementum.exe").write_bytes(b"exe")
+    (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
+
+    view = SettingsView(Settings(), FakeClient())
+    asked = []
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: asked.append(a) or QMessageBox.StandardButton.Yes)
+    view._on_clear_cache()
+    assert len(asked) == 1  # confirmation demandée (avec la taille dans le message)
+    assert "Mo" in asked[0][2] or "Ko" in asked[0][2]
+    for sub in ("thumbs", "anime", "subtitles"):
+        assert not any((tmp_path / sub).rglob("*")), sub
+    assert (tmp_path / "daemon" / "elementum.log").exists()
+    assert (tmp_path / "bin" / "elementum.exe").exists()
+    assert (tmp_path / "settings.json").exists()
+    assert "libérés" in view.cache_status.text()
+
+    def _no_confirm(*a, **k):
+        raise AssertionError("pas de confirmation quand le cache est vide")
+
+    monkeypatch.setattr(QMessageBox, "question", _no_confirm)
+    view._on_clear_cache()
+    assert view.cache_status.text() == tr("settings.cache_clear_none")
+    view.close()

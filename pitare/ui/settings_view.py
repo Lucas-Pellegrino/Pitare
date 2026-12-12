@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import Settings, default_config_dir, save_settings
+from ..config import Settings, app_cache_size, clear_app_cache, default_config_dir, save_settings
 from ..i18n import tr
 
 def load_legal_providers() -> list[dict]:
@@ -143,6 +143,16 @@ class SettingsView(QWidget):
         self.auto_next_ep = QCheckBox(tr("settings.auto_next"))
         self.auto_next_ep.setChecked(settings.auto_next_episode)
         form.addRow(self.auto_next_ep)
+
+        cache_row = QHBoxLayout()
+        self.cache_clear_btn = QPushButton(tr("settings.cache_clear"))
+        self.cache_clear_btn.setObjectName("secondary")
+        self.cache_clear_btn.clicked.connect(self._on_clear_cache)
+        self.cache_status = QLabel("")
+        self.cache_status.setObjectName("subtitle")
+        cache_row.addWidget(self.cache_clear_btn)
+        cache_row.addWidget(self.cache_status, 1)
+        form.addRow(cache_row)
 
         # --- Providers ---
         form.addRow(self._section(tr("settings.section.providers")))
@@ -540,6 +550,28 @@ class SettingsView(QWidget):
             self.purge_status.setText(
                 tr("settings.daemon_purge_locked") if target.exists() else tr("settings.daemon_purge_none")
             )
+
+    def _on_clear_cache(self) -> None:
+        """Vide les caches régénérables de l'app (vignettes, pochettes, sous-titres),
+        après confirmation avec la taille concernée. daemon/ et bin/ sont conservés."""
+        from ..media import format_size
+
+        size = app_cache_size(default_config_dir())
+        if size <= 0:
+            self.cache_status.setText(tr("settings.cache_clear_none"))
+            return
+        if (
+            QMessageBox.question(
+                self,
+                tr("sidebar.settings"),
+                tr("settings.cache_clear_confirm").format(size=format_size(size)),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            != QMessageBox.StandardButton.Yes
+        ):
+            return
+        freed = clear_app_cache(default_config_dir())
+        self.cache_status.setText(tr("settings.cache_clear_ok").format(size=format_size(freed)))
 
     def _on_apply(self) -> None:
         self.settings.daemon_port = self.port.value()

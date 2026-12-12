@@ -87,3 +87,41 @@ def test_save_settings_is_atomic(tmp_path):
     save_settings(Settings(), p)
     assert json.loads(p.read_text(encoding="utf-8"))["daemon_port"] == 65220
     assert not os.path.exists(str(p) + ".tmp") and not (tmp_path / "settings.json.tmp").exists()
+
+
+def test_app_cache_size_counts_only_cache_subdirs(tmp_path):
+    from pitare.config import app_cache_size
+
+    for sub in ("thumbs", "anime", "subtitles"):
+        d = tmp_path / sub
+        d.mkdir(parents=True)
+        (d / "f.bin").write_bytes(b"x" * 1000)
+    (tmp_path / "thumbs" / "nested").mkdir()
+    (tmp_path / "thumbs" / "nested" / "g.img").write_bytes(b"y" * 500)
+    (tmp_path / "daemon").mkdir()
+    (tmp_path / "daemon" / "elementum.log").write_bytes(b"z" * 9000)  # PAS un cache
+    (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
+    assert app_cache_size(tmp_path) == 3500
+
+
+def test_clear_app_cache_empties_caches_and_preserves_rest(tmp_path):
+    from pitare.config import CACHE_SUBDIRS, clear_app_cache
+
+    for sub in CACHE_SUBDIRS:
+        d = tmp_path / sub
+        d.mkdir(parents=True)
+        (d / "f.bin").write_bytes(b"x" * 2048)
+    (tmp_path / "thumbs" / "nested").mkdir()
+    (tmp_path / "thumbs" / "nested" / "g.img").write_bytes(b"y" * 1024)
+    for keep in ("daemon/elementum.log", "bin/elementum.exe", "settings.json", "library.json", "pitare.log"):
+        f = tmp_path / keep
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"keep")
+    freed = clear_app_cache(tmp_path)
+    assert freed == 3 * 2048 + 1024
+    for sub in CACHE_SUBDIRS:
+        assert not any((tmp_path / sub).rglob("*")), sub  # vide (sous-dossiers compris)
+    for keep in ("daemon/elementum.log", "bin/elementum.exe", "settings.json", "library.json", "pitare.log"):
+        assert (tmp_path / keep).exists(), keep
+    # idempotent : 2e appel libère 0
+    assert clear_app_cache(tmp_path) == 0

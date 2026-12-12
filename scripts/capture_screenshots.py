@@ -282,6 +282,13 @@ def main() -> int:
     # 04/05 : onglet Paramètres (index 7 du stack, row 6 de la sidebar)
     window.sidebar.set_current(6)
     pump(app, 30)
+    # scroll en bas du panneau : montre la section Comportement (bouton « Vider le cache »)
+    from PySide6.QtWidgets import QScrollArea
+
+    settings_scroll = window.settings_view.findChild(QScrollArea, "settingsScroll")
+    if settings_scroll is not None:
+        settings_scroll.ensureWidgetVisible(window.settings_view.cache_clear_btn)
+        pump(app, 30)
     window.grab().save(str(OUT / "04-settings.png"))
     window.sidebar.set_current(0)
     pump(app)

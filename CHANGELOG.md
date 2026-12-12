@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Ajouté
+- **Bouton « Vider le cache » dans les paramètres** (section Comportement) : supprime les caches régénérables de l'app — vignettes (`thumbs/`), pochettes anime (`anime/`), sous-titres (`subtitles/`) — après confirmation affichant la taille, et indique l'espace libéré. `daemon/`, `bin/`, `settings.json`, `library.json` et les logs sont conservés. Helpers `app_cache_size()` / `clear_app_cache()` dans `pitare/config.py`.
 - **`scripts/rebuild_all.py`** : rebuild complet en une commande — `py -3.12 scripts/rebuild_all.py [--shots] [--skip-tests] [--force-daemon] [--sync]` — kill des process, vérification/pull du daemon CI patché, build PyInstaller + zip, smoke (l'exe tourne encore à 12 s) + check live du daemon embarqué (`GET /api/movies/discover` → 200), suite pytest en 6 groupes parallèles, captures offscreen en option. Chaque étape est PASS/FAIL, exit 1 si échec.
 
 ### Supprimé
