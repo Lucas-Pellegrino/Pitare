@@ -536,3 +536,38 @@ def test_anime_card_has_year_badge(app, browse_calls, tmp_path):
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_grid_is_wrapping_grid(app, browse_calls, tmp_path):
+    """La grille anime est une vraie grille row-major, pas un slider horizontal."""
+    from PySide6.QtWidgets import QListWidget
+
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    assert w.grid.flow() == QListWidget.Flow.LeftToRight
+    assert w.grid.isWrapping() is True
+    assert w.grid.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    assert w.grid.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_sort_filter_in_top_row(app, browse_calls, tmp_path):
+    """Le tri est sur la 1re ligne (liste + recherche + tri + compteur), pas dans la ligne des filtres."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    top = w.layout().itemAt(0).layout()      # QHBox : liste, recherche, tri, stretch, compteur, retry
+    filters = w.layout().itemAt(1).layout()  # FlowLayout : format, statut, année, note, avancé
+    assert top is not None and filters is not None
+    sort_pair = w.sort_filter.parentWidget()
+    assert top.indexOf(sort_pair) >= 0
+    assert filters.indexOf(sort_pair) < 0
+    assert top.indexOf(w.list_filter) >= 0
+    assert top.indexOf(w.search_edit) >= 0
+    assert top.indexOf(w.count_label) >= 0
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

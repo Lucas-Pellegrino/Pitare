@@ -147,6 +147,11 @@ class AnimeTab(QWidget):
         self.search_edit.setMaximumWidth(280)
         self.search_edit.returnPressed.connect(self._on_search)
         bar.addWidget(self.search_edit)
+        self.sort_filter = QComboBox()
+        for key, val in SORTS:
+            self.sort_filter.addItem(tr(key), val)
+        self.sort_filter.currentIndexChanged.connect(self.reload)
+        bar.addWidget(filter_pair(tr("anime.filter.sort"), self.sort_filter))
         bar.addStretch(1)
         self.count_label = QLabel("")
         self.count_label.setObjectName("subtitle")
@@ -194,11 +199,6 @@ class AnimeTab(QWidget):
             self.rating_filter.addItem(f"≥ {note:g}", note)
         self.rating_filter.currentIndexChanged.connect(self.reload)
         fbar.addWidget(filter_pair(tr("anime.filter.rating"), self.rating_filter))
-        self.sort_filter = QComboBox()
-        for key, val in SORTS:
-            self.sort_filter.addItem(tr(key), val)
-        self.sort_filter.currentIndexChanged.connect(self.reload)
-        fbar.addWidget(filter_pair(tr("anime.filter.sort"), self.sort_filter))
         self.advanced_btn = QPushButton(tr("anime.filter.advanced"))
         self.advanced_btn.setObjectName("secondary")
         self.advanced_btn.setCheckable(True)
@@ -262,8 +262,9 @@ class AnimeTab(QWidget):
         self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
-        self.grid.setFlow(QListWidget.Flow.TopToBottom)  # vraie grille qui wrappe
+        self.grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : les lignes wrappent (row-major)
         self.grid.setWrapping(True)
+        self.grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)  # scroll vertical
         self.grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
         self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # la grille s'ajuste en largeur
         self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
