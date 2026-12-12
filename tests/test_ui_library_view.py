@@ -129,11 +129,15 @@ def test_search_filter_and_sort(app, tmp_path):
 
 
 def test_summary_counts(app, tmp_path):
+    """Le compteur « (n) » de chaque section vit dans le libellé de son chip d'onglet."""
+    from PySide6.QtWidgets import QPushButton
+
     lib = _lib(tmp_path)
     lib.set_favorite("tmdb:movie:1", True, title="Film", kind="movie", tmdb_id=1)
     view = LibraryView(lib)
     view.refresh()
-    assert "Favoris (1)" in view.summary_label.text()
+    labels = [b.text() for b in view.findChildren(QPushButton, "chipSoft")]
+    assert "Favoris (1)" in labels
     view.close()
 
 
@@ -294,4 +298,32 @@ def test_refresh_picks_up_new_entries(app, tmp_path):
     view.refresh()
     assert view.sections["favorites"].count() == 1
     assert not view.empty_wrap.isVisibleTo(view)
+    view.close()
+
+
+def test_library_tabs_are_chipsoft_exclusive(app, tmp_path):
+    """N6 : les onglets de la barre d'outils sont des chips soft (QPushButton#chipSoft)
+    checkables et exclusifs, avec le compteur « (n) » dans le libellé ; le clic
+    n'affiche que la section cliquée."""
+    from PySide6.QtWidgets import QPushButton
+
+    lib = _lib(tmp_path)
+    lib.record_play("magnet:a", "Film A", 0.5)  # local:magnet:a -> En cours + Torrents bruts + Historique
+    lib.set_favorite("local:magnet:a", True)  # + Favoris
+    lib.set_tracking("local:magnet:a", True)  # + Suivi (Vus reste vide -> 5 onglets)
+    view = LibraryView(lib)
+    view.show()
+    tabs = view.findChildren(QPushButton, "chipSoft")
+    assert len(tabs) == 5  # En cours/Favoris/Suivi/Torrents bruts/Historique
+    assert all(t.isCheckable() for t in tabs)
+    assert "(" in tabs[0].text()  # le compteur (n) reste dans le label du chip
+    assert {t.property("sectionKey") for t in tabs} == {"ongoing", "favorites", "tracking", "torrents", "history"}
+    clicked = tabs[1]  # Favoris
+    clicked.click()
+    assert clicked.isChecked()
+    assert not any(t.isChecked() for t in tabs if t is not clicked)  # exclusif
+    # le clic change la section affichée : seule la section cliquée reste visible
+    key = clicked.property("sectionKey")
+    assert view._section_blocks[key].isVisibleTo(view)
+    assert not any(view._section_blocks[k].isVisibleTo(view) for k in view.sections if k != key)
     view.close()

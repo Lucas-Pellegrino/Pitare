@@ -3,7 +3,8 @@ Suivi, Vus, Torrents bruts, Historique (groupé par œuvre).
 
 Les entrées sont des œuvres (`works`, clé work_key : media_key TMDB/AniList ou
 `local:<uri>` pour un torrent brut). Cartes poster façon catalogue, vignettes
-mises en cache disque. Filtre par titre + tri (récents/titre) en haut de vue.
+mises en cache disque. Filtre par titre + tri (récents/titre) + onglets de sections
+en chips soft checkables exclusifs en haut de vue.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ class LibraryView(QWidget):
         self.search_edit.setObjectName("librarySearch")
         self.search_edit.setPlaceholderText(tr("library.search.placeholder"))
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setMaximumWidth(320)  # le résumé + 'Tout supprimer' gardent la place à droite
+        self.search_edit.setMaximumWidth(320)  # les onglets + 'Tout supprimer' gardent la place à droite
         self.search_edit.textChanged.connect(lambda _t: self.refresh())
         bar.addWidget(self.search_edit)
         self.sort_box = QComboBox()
@@ -102,10 +103,16 @@ class LibraryView(QWidget):
         self.sort_box.addItem(tr("library.sort.title"), "title")
         self.sort_box.currentIndexChanged.connect(lambda _i: self.refresh())
         bar.addWidget(self.sort_box)
-        self.summary_label = QLabel("")
-        self.summary_label.setObjectName("subtitle")
-        self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        bar.addWidget(self.summary_label, 1)  # le résumé prend la place restante, bouton visible
+        # onglets de sections en chips soft checkables exclusifs (N6) : « En cours (1) »…
+        self.tabs_bar = QWidget()
+        self.tabs_bar.setObjectName("libraryTabs")
+        self.tabs_layout = QHBoxLayout(self.tabs_bar)
+        self.tabs_layout.setContentsMargins(0, 0, 0, 0)
+        self.tabs_layout.setSpacing(6)
+        self._tab_buttons: dict[str, QPushButton] = {}  # clé de section -> chip
+        self._tab_keys: list[str] = []  # sections ayant des entrées (ordre des onglets)
+        self._active_section: str | None = None  # section filtrée (None = toutes affichées)
+        bar.addWidget(self.tabs_bar, 1)  # les onglets prennent la place restante, bouton visible
         self.clear_btn = QPushButton(tr("library.clear_all"))
         self.clear_btn.setObjectName("danger")
         self.clear_btn.setVisible(False)
@@ -225,6 +232,8 @@ class LibraryView(QWidget):
 
     def refresh(self) -> None:
         entries = self._entries()
+        if self._active_section is not None and not entries.get(self._active_section):
+            self._active_section = None  # section active vidée (suppression...) -> tout réafficher
         q = self.search_edit.text().strip().lower()
         sort_mode = self.sort_box.currentData() or "recent"
         total = 0
@@ -242,7 +251,8 @@ class LibraryView(QWidget):
                 self._add_card(grid, w)
             block = self._section_blocks[key]
             visible = bool(items)
-            block.setVisible(bool(entries[key]))  # section affichée si la biblio la contient (même filtrée à 0)
+            # affichée si la biblio la contient (même filtrée à 0) et pas écartée par l'onglet actif
+            block.setVisible(bool(entries[key]) and (self._active_section is None or key == self._active_section))
             if visible:
                 block.set_collapsed(self._collapsed.get(key, False))
                 block.set_grid_mode(self._grid_mode.get(key, False))
@@ -251,9 +261,52 @@ class LibraryView(QWidget):
         self.empty_wrap.setVisible(not has)
         self.scroll.setVisible(has)
         self.clear_btn.setVisible(has)
-        parts = [f"{tr('library.section.' + k)} ({len(entries[k])})" for k in SECTION_KEYS if entries[k]]
-        self.summary_label.setText(" · ".join(parts))
+        self._update_tabs(entries)
         self._adjust_heights()
+
+    # --- onglets de sections (chips soft exclusifs) ---------------------------
+
+    def _update_tabs(self, entries: dict[str, list[dict]]) -> None:
+        """Onglets de la barre d'outils : un chip « Section (n) » par section non vide.
+
+        Les chips ne sont (re)créés que si l'ensemble des sections change ; à chaque
+        refresh, seuls les libellés (compteurs) et l'état coché sont mis à jour en
+        place. L'état coché est exclusif (un seul onglet actif, posé avec
+        blockSignals) et reflète self._active_section.
+        """
+        desired = [k for k in SECTION_KEYS if entries.get(k)]
+        if desired != self._tab_keys:
+            while self.tabs_layout.count():
+                item = self.tabs_layout.takeAt(0)
+                w = item.widget() if item is not None else None
+                if w is not None:
+                    w.setParent(None)
+                    w.deleteLater()
+            self._tab_buttons = {}
+            self._tab_keys = desired
+            for key in desired:
+                btn = QPushButton(self.tabs_bar)
+                btn.setObjectName("chipSoft")
+                btn.setCheckable(True)
+                btn.setProperty("sectionKey", key)
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setToolTip(tr("library.tab.show_only"))
+                btn.clicked.connect(lambda _checked=False, k=key: self._on_tab_clicked(k))
+                self.tabs_layout.addWidget(btn)
+                self._tab_buttons[key] = btn
+            self.tabs_layout.addStretch(1)
+        for key in desired:
+            btn = self._tab_buttons[key]
+            btn.setText(f"{tr('library.section.' + key)} ({len(entries[key])})")
+            btn.blockSignals(True)  # exclusivité manuelle : état posé sans réémettre
+            btn.setChecked(key == self._active_section)
+            btn.blockSignals(False)
+        self.tabs_bar.setVisible(bool(desired))
+
+    def _on_tab_clicked(self, key: str) -> None:
+        """Clic sur un onglet : n'affiche que cette section (re-clic sur l'actif = toutes)."""
+        self._active_section = None if self._active_section == key else key
+        self.refresh()
 
     def _add_card(self, grid: QListWidget, w: dict) -> None:
         item = QListWidgetItem()
