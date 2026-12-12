@@ -254,13 +254,19 @@ class SettingsView(QWidget):
         self.language.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow(tr("settings.language"), self.language)
 
-        bottom = QHBoxLayout()
-        bottom.setContentsMargins(24, 8, 24, 16)
-        bottom.addStretch(1)
+        # Barre d'actions sticky en bas du panneau (F13) : le contenu scrolle
+        # au-dessus, Appliquer reste ancre au panneau (jamais flottant au coin fenetre).
+        action_bar = QFrame()
+        action_bar.setObjectName("settingsActionBar")
+        bar_layout = QHBoxLayout(action_bar)
+        bar_layout.setContentsMargins(24, 10, 24, 12)
+        bar_layout.setSpacing(8)
+        bar_layout.addStretch(1)
         self._apply_btn = QPushButton(tr("settings.apply"))
+        self._apply_btn.setObjectName("applyBtn")
         self._apply_btn.clicked.connect(self._on_apply)
-        bottom.addWidget(self._apply_btn)
-        outer.addLayout(bottom)
+        bar_layout.addWidget(self._apply_btn)
+        outer.addWidget(action_bar)
 
         self._on_accent_changed(self.accent.text())  # etat initial de la validation
 

@@ -6,9 +6,9 @@ import json
 import os
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QFrame, QMessageBox, QPushButton, QScrollArea
 
 
 @pytest.fixture(scope="module")
@@ -193,6 +193,40 @@ def test_restart_button_uses_manager(app):
     assert m.stopped and m.started
     assert fired == [True]
     assert "0.2.0-patch" in view.restart_status.text()
+    view.close()
+
+
+def test_settings_has_sticky_action_bar(app):
+    """F13 : le bouton Appliquer est ancré dans une barre d'actions dédiée en bas DU
+    PANNEAU (QFrame#settingsActionBar enfant du SettingsView), jamais flottant dans
+    le coin de la main window ; le contenu scrolle au-dessus de la barre."""
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    view = SettingsView(Settings(), FakeClient())
+    view.resize(900, 700)
+    view.show()
+    QTest.qWait(50)
+
+    apply_btn = view.findChild(QPushButton, "applyBtn")
+    assert apply_btn is not None, "bouton Appliquer introuvable (objectName 'applyBtn')"
+
+    bar = view.findChild(QFrame, "settingsActionBar")
+    assert bar is not None, "pas de barre d'actions dédiée dans le panneau settings"
+
+    # le bouton vit DANS la barre, et la barre est ancrée au panneau (pas à la main window)
+    assert apply_btn.parentWidget() is bar
+    assert bar.parentWidget() is view
+
+    # visuellement en bas du panneau après show + layout (y dans le repère du panneau)
+    assert bar.y() > view.height() * 0.5
+    btn_y_in_view = apply_btn.mapTo(view, QPoint(0, 0)).y()
+    assert btn_y_in_view > view.height() * 0.5
+
+    # le contenu scrolle AU-DESSUS de la barre (la barre est sticky, pas dans le scroll)
+    scroll = view.findChild(QScrollArea, "settingsScroll")
+    assert scroll is not None
+    assert scroll.y() + scroll.height() <= bar.y() + 1
     view.close()
 
 

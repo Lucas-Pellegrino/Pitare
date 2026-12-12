@@ -446,6 +446,12 @@ QDialogButtonBox {{ spacing: 8px; }}
 
 /* séparateur de dialogue */
 QFrame#separator {{ background: {t['border']}; max-height: 1px; border: none; }}
+
+/* barre d'actions sticky en bas du panneau Paramètres (F13) */
+QFrame#settingsActionBar {{
+    background: {t['surface']};
+    border-top: 1px solid {t['border']};
+}}
 """
 
 
