@@ -86,7 +86,7 @@ BROWSE_QUERY = (
     + _BROWSE_ARGS
     + ") {\n"
     "  Page(page: $page, perPage: $perPage) {\n"
-    "    pageInfo { total hasMore }\n"
+    "    pageInfo { total hasNextPage }\n"
     f"    media(type: ANIME, sort: $sort, search: $search, {_BROWSE_APPLY}) {{\n"
     f"      {_MEDIA_FIELDS}\n"
     "    }\n  }\n}"
@@ -226,8 +226,11 @@ def browse_anime_page(
     page_obj = data.get("Page") or {}
     entries = [parse_media(m) for m in page_obj.get("media") or [] if isinstance(m, dict)]
     page_info = page_obj.get("pageInfo") or {}
-    has_more = bool(page_info.get("hasMore"))
-    total = int(page_info.get("total") or 0)
+    has_more = bool(page_info.get("hasNextPage"))
+    try:
+        total = int(page_info.get("total") or 0)
+    except (TypeError, ValueError):
+        total = 0
     return entries, has_more, total
 
 

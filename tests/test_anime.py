@@ -226,7 +226,7 @@ def test_parse_media_native_title():
 
 
 
-# --- Task 10 : filtres etendus + browse_anime_page (pageInfo hasMore/total) ---
+# --- Task 10 : filtres etendus + browse_anime_page (pageInfo hasNextPage/total) ---
 
 def test_browse_query_declares_new_filter_args_and_pageinfo():
     from pitare.anime import BROWSE_QUERY
@@ -235,14 +235,14 @@ def test_browse_query_declares_new_filter_args_and_pageinfo():
     for arg in ("genre_in", "genre_not_in", "tag_in", "tag_not_in",
                 "startDate_greater", "startDate_lesser", "season"):
         assert ("$" + arg) in q, arg
-    assert "pageInfo" in q and "hasMore" in q and "total" in q
+    assert "pageInfo" in q and "hasNextPage" in q and "total" in q
 
 
 def test_browse_anime_page_returns_entries_has_more_total():
     from pitare.anime import browse_anime_page
 
     media = SAMPLE["data"]["Page"]["media"]
-    payload = {"data": {"Page": {"pageInfo": {"total": 500, "hasMore": True}, "media": media}}}
+    payload = {"data": {"Page": {"pageInfo": {"total": 500, "hasNextPage": True}, "media": media}}}
     fake = FakeSession(payload)
     entries, has_more, total = browse_anime_page(
         filters={"genre_in": ["Action", "Aventure"], "startDate_greater": 20200000},
@@ -262,3 +262,12 @@ def test_browse_anime_keeps_returning_plain_list():
                        filters={"genre": "Action"}, session=fake)
     assert isinstance(out, list)
     assert len(out) == 1 and out[0].anilist_id == 21
+
+
+def test_browse_anime_page_raises_anilist_error_on_graphql_errors():
+    import pitare.anime as anime
+
+    payload = {"errors": [{"message": "GraphQL error from AniList"}]}
+    fake = FakeSession(payload)
+    with pytest.raises(anime.AniListError):
+        anime.browse_anime_page(session=fake)
