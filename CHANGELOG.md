@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 0.4.1 — 2026-12-12
 
 ### Catalogue Films/Séries — exploitation des API daemon TMDB/Trakt
 - Métadonnées TMDB **localisées** (`lang` = langue de l'UI, fr/en) sur tous les appels : titres, synopsis, genres
