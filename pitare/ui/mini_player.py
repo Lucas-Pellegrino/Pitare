@@ -3,7 +3,8 @@ tooltips et noms accessibles sur tous les boutons."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
 from ..i18n import tr
 from . import icons as ui_icons
 from .theme import shadow
+from .thumbnails import placeholder_for, rounded_pixmap
 from .tokens import tokens
 
 
@@ -41,6 +43,13 @@ class MiniPlayer(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(16, 10, 16, 10)
         layout.setSpacing(10)
+
+        # zone media : vignette 56x32 (coins arrondis 6) + titre
+        self.thumb = QLabel()
+        self.thumb.setObjectName("miniThumb")
+        self.thumb.setFixedSize(56, 32)
+        self._placeholder_thumb("")
+        layout.addWidget(self.thumb)
 
         self.title_label = QLabel("")
         self.title_label.setObjectName("subtitle")
@@ -70,14 +79,28 @@ class MiniPlayer(QWidget):
         layout.addWidget(self.play_btn)
         layout.addWidget(self.next_btn)
 
-        self.time_label = QLabel("0%")
-        self.time_label.setObjectName("subtitle")
+        # zone controles + progression : temps aux extremites de la barre, % a droite
+        self.time_cur = QLabel(self._fmt(0))
+        self.time_cur.setObjectName("timeCur")
+        self.time_cur.setMinimumWidth(38)
+        layout.addWidget(self.time_cur)
+
         self.progress = QSlider(Qt.Orientation.Horizontal)
         self.progress.setRange(0, 1000)
         self.progress.setAccessibleName(tr("mini.seek"))
         self.progress.sliderReleased.connect(self._on_seek)
         layout.addWidget(self.progress, 2)
-        layout.addWidget(self.time_label)
+
+        self.time_dur = QLabel("")
+        self.time_dur.setObjectName("timeDur")
+        self.time_dur.setMinimumWidth(38)
+        self.time_dur.setVisible(False)  # cache tant que la duree est inconnue
+        layout.addWidget(self.time_dur)
+
+        self.pct_label = QLabel("0%")
+        self.pct_label.setObjectName("pctLabel")
+        self.pct_label.setFixedWidth(38)
+        layout.addWidget(self.pct_label)
 
         self.vol = QSlider(Qt.Orientation.Horizontal)
         self.vol.setRange(0, 100)
@@ -147,23 +170,48 @@ class MiniPlayer(QWidget):
     def _on_speed(self) -> None:
         self.speed_changed.emit(float(self.speed.currentData()))
 
-    def show_track(self, title: str) -> None:
+    def _placeholder_thumb(self, title: str) -> None:
+        """Vignette par defaut : placeholder degrade + initiales, 56x32 rounded 6."""
+        pix = placeholder_for(title or " ", QSize(112, 64))
+        self.thumb.setPixmap(rounded_pixmap(pix, 56, 32, 6))
+
+    def set_thumb(self, pix: QPixmap | None) -> None:
+        """Vignette du media en cours (poster) : recadree 56x32, coins arrondis 6."""
+        if pix is not None and not pix.isNull():
+            self.thumb.setPixmap(rounded_pixmap(pix, 56, 32, 6))
+        else:
+            self._placeholder_thumb(self.title_label.text())
+
+    def show_track(self, title: str, poster_pixmap: QPixmap | None = None) -> None:
         self.title_label.setText(title)
+        if poster_pixmap is not None:
+            self.set_thumb(poster_pixmap)
+        else:
+            self._placeholder_thumb(title)
         self.progress.setValue(0)
+        self.pct_label.setText("0%")
+        self.time_cur.setText(self._fmt(0))
+        self.time_dur.setVisible(False)
         self.setVisible(True)
 
     def set_progress(self, percent: float) -> None:
-        """Progression du buffer daemon (0..1) : alimente le slider de chargement."""
+        """Progression du buffer daemon (0..1) : slider + % lisible a droite de la barre."""
         self.progress.setValue(int(percent * 10))
+        self.pct_label.setText(f"{int(round(percent * 100))}%")
 
     @staticmethod
     def _fmt(seconds: float) -> str:
         s = int(seconds or 0)
-        return f"{s // 60:02d}:{s % 60:02d}"
+        return f"{s // 60}:{s % 60:02d}"
 
     def set_time(self, pos: float, dur: float) -> None:
-        """Temps absolus de lecture mpv (time-pos / duration)."""
-        self.time_label.setText(f"{self._fmt(pos)} / {self._fmt(dur)}")
+        """Temps absolus de lecture mpv (time-pos / duration) aux extremites de la barre."""
+        self.time_cur.setText(self._fmt(pos))
+        if dur > 0:
+            self.time_dur.setText(self._fmt(dur))
+            self.time_dur.setVisible(True)
+        else:
+            self.time_dur.setVisible(False)  # duree inconnue : label masque
 
     def set_position(self, ratio: float) -> None:
         """Position de lecture (0..1) sans declencher le signal seeked."""

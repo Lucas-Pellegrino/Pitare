@@ -378,6 +378,7 @@ def main() -> int:
     # 10: mini-lecteur en lecture
     window.mini.show_track("Big Buck Bunny (2008)")
     window.mini.set_progress(0.42)
+    window.mini.set_time(83, 1234)
     window.mini.set_playing(True)
     pump(app, 10)
     window.grab().save(str(OUT / "10-mini-player.png"))

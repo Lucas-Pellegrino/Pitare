@@ -438,13 +438,17 @@ def test_catalogue_lists_grid_and_drill_down(app):
 
 
 def test_mini_player_time_and_position(app):
+    from PySide6.QtWidgets import QLabel
+
     from pitare.ui.mini_player import MiniPlayer
 
     mini = MiniPlayer()
     mini.set_time(75, 2700)
-    assert mini.time_label.text() == "01:15 / 45:00"
+    assert mini.findChild(QLabel, "timeCur").text() == "1:15"
+    assert mini.findChild(QLabel, "timeDur").text() == "45:00"
     mini.set_time(0, 0)
-    assert mini.time_label.text() == "00:00 / 00:00"
+    assert mini.findChild(QLabel, "timeCur").text() == "0:00"
+    assert mini.findChild(QLabel, "timeDur").isHidden()  # duree inconnue : masque
     seeked = []
     mini.seeked.connect(lambda p: seeked.append(p))
     mini.set_position(0.5)

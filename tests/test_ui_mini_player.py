@@ -69,3 +69,33 @@ def test_volume_percent_label(app):
     mini.vol.setValue(42)
     assert mini.vol_label.text() == "42%"
     mini.deleteLater()
+
+
+def test_mini_player_has_thumb_and_time_labels(app):
+    """F9 : vignette 56x32 + labels temps aux extremites de la barre + % lisible."""
+    from PySide6.QtWidgets import QLabel
+
+    mp = MiniPlayer()
+    thumb = mp.findChild(QLabel, "miniThumb")
+    assert thumb is not None and thumb.width() == 56 and thumb.height() == 32
+    mp.show_track("Titre")
+    mp.set_time(83, 1234)  # 1:23 / 20:34
+    assert mp.findChild(QLabel, "timeCur").text() == "1:23"
+    assert mp.findChild(QLabel, "timeDur").text() == "20:34"
+    # barre: le % reste lisible a droite, label muted
+    mp.set_progress(0.42)
+    assert mp.findChild(QLabel, "pctLabel").text() == "42%"
+    mp.deleteLater()
+
+
+def test_time_dur_hidden_when_duration_unknown(app):
+    """F9 : pas de label duree quand la duree est inconnue (0)."""
+    from PySide6.QtWidgets import QLabel
+
+    mp = MiniPlayer()
+    mp.set_time(12, 0)
+    assert mp.findChild(QLabel, "timeCur").text() == "0:12"
+    assert mp.findChild(QLabel, "timeDur").isHidden()
+    mp.set_time(12, 60)
+    assert not mp.findChild(QLabel, "timeDur").isHidden()
+    mp.deleteLater()

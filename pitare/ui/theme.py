@@ -279,6 +279,14 @@ QWidget#miniPlayer {{
     background: {t['bg_rail']};
     border-top: 1px solid {t['border']};
 }}
+QLabel#miniThumb {{
+    background: {t['surface_2']};
+    border-radius: {r['sm']}px;
+}}
+QLabel#timeCur, QLabel#timeDur, QLabel#pctLabel {{
+    color: {t['muted']};
+    font-size: {ty['caption']}px;
+}}
 
 /* --- grilles de cartes --- */
 QListWidget#cardGrid {{ background: transparent; border: none; outline: none; }}

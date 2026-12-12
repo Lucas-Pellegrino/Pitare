@@ -47,6 +47,7 @@ from .queue_panel import QueuePanel
 from .search_tab import SearchTab
 from .sidebar import NavSidebar
 from .theme import shadow
+from .thumbnails import ThumbnailLoader
 from .tokens import tokens
 
 
@@ -235,6 +236,11 @@ class MainWindow(QMainWindow):
         self.mini.fullscreen_clicked.connect(self._on_fullscreen)
         self.mini.queue_clicked.connect(self._toggle_queue_panel)
         root.addWidget(self.mini)
+
+        # vignette du mini-lecteur : loader dedie (cache disque partage "thumbs")
+        self._mini_thumbs = ThumbnailLoader(default_config_dir() / "thumbs")
+        self._mini_thumb_key = ""
+        self._mini_thumbs.loaded.connect(self._on_mini_thumb)
 
         # panneau file d'attente flottant (bas droite, au-dessus du mini-lecteur)
         self.queue_panel = QueuePanel(self.centralWidget() or central)
@@ -490,9 +496,15 @@ class MainWindow(QMainWindow):
             setattr(self, attr, None)
             cancel_worker(worker, self._graveyard)
 
+    def _on_mini_thumb(self, key: str, pix) -> None:
+        """Reçoit la vignette du média en cours (thread GUI) et l'affiche."""
+        if key == self._mini_thumb_key and pix is not None:
+            self.mini.set_thumb(pix)
+
     def closeEvent(self, event) -> None:
         """Arrete les workers en vol avant teardown (un QThread detruit en cours
         d'execution fait avorter le process avec 'QThread: Destroyed while...')."""
+        self._mini_thumbs.stop()
         self.anime_tab.stop()
         self.films.stop()
         self.series.stop()
@@ -839,6 +851,12 @@ class MainWindow(QMainWindow):
         if sub_path:
             self.notify(tr("toast.subtitle").format(lang=self.settings.subtitle_language), "success")
         self.mini.show_track(result.title)
+        # vignette du mini-lecteur : poster de la fiche si dispo, placeholder sinon
+        extra = result.extra if isinstance(getattr(result, "extra", None), dict) else {}
+        poster_url = extra.get("poster") or extra.get("image") or extra.get("backdrop")
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        self._mini_thumb_key = f"poster:{tmdb_id}" if tmdb_id else f"mini:{result.title}"
+        self._mini_thumbs.request(self._mini_thumb_key, poster_url, result.title)
         self.mini.set_playing(True)
         self.statusBar().showMessage(f"Lecture : {result.title}")
         self.notify(tr("toast.play_started").format(title=result.title), "success")
