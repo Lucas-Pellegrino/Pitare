@@ -381,6 +381,16 @@ QLabel#heroCast {{ color: rgba(255,255,255,0.6); font-size: 12px; }}
 QLabel#heroBreadcrumb {{ color: rgba(255,255,255,0.6); font-size: 11px; font-weight: 700; text-transform: uppercase; }}
 QLabel#heroLibBadge {{ color: rgba(255,255,255,0.9); background: rgba(108,140,255,0.25); border: 1px solid rgba(108,140,255,0.5); border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}
 QLabel#heroPoster {{ border-radius: 10px; border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.35); }}
+/* F6 : barre de progression fine du hero « Reprendre » — le scrim du hero reste
+   toujours sombre (même en thème clair), donc piste claire fixe dans les 2 thèmes */
+QProgressBar#heroProgress {{
+    background: rgba(255,255,255,0.12);
+    border: none;
+    border-radius: 3px;
+    height: 6px;
+}}
+QProgressBar#heroProgress::chunk {{ background: {t['accent']}; border-radius: 3px; }}
+QLabel#heroProgressLabel {{ color: rgba(255,255,255,0.7); font-size: 11px; font-weight: 600; }}
 
 /* --- command palette --- */
 QDialog#commandPalette {{ background: {t['surface']}; border: 1px solid {t['border_strong']}; border-radius: 14px; }}

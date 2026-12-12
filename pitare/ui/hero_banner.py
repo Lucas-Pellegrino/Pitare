@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
 from .thumbnails import placeholder_pixmap
 
@@ -56,6 +56,24 @@ class HeroBanner(QWidget):
         self.title_label.setObjectName("heroTitle")
         self.title_label.setWordWrap(True)
         right.addWidget(self.title_label)
+        # F6 : ligne « barre de progression fine + % » sous le titre (hero « Reprendre »)
+        self.progress_row = QWidget()
+        self.progress_row.setObjectName("heroProgressRow")
+        progress_layout = QHBoxLayout(self.progress_row)
+        progress_layout.setContentsMargins(0, 0, 0, 0)
+        progress_layout.setSpacing(8)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("heroProgress")
+        self.progress_bar.setRange(0, 100)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setFixedHeight(6)
+        progress_layout.addWidget(self.progress_bar, 1)
+        self.progress_label = QLabel("")
+        self.progress_label.setObjectName("heroProgressLabel")
+        progress_layout.addWidget(self.progress_label)
+        right.addWidget(self.progress_row)
+        self.progress_row.setVisible(False)  # visible seulement via set_progress(ratio >= 0)
         self.meta_label = QLabel("")
         self.meta_label.setObjectName("heroMeta")
         self.meta_label.setWordWrap(True)
@@ -88,6 +106,19 @@ class HeroBanner(QWidget):
         self._backdrop = pix if (pix is not None and not pix.isNull()) else None
         self._apply_placeholder()
         self.update()
+
+    def set_progress(self, ratio: float) -> None:
+        """F6 : fine barre de progression + « 42% » sous le titre (hero « Reprendre »).
+
+        ratio < 0 -> ligne cachée (pas de reprise en cours).
+        """
+        if ratio < 0:
+            self.progress_row.setVisible(False)
+            return
+        v = max(0, min(100, int(round(ratio * 100))))
+        self.progress_bar.setValue(v)
+        self.progress_label.setText(f"{v}%")
+        self.progress_row.setVisible(True)
 
     def set_poster(self, pix: QPixmap | None) -> None:
         if pix is not None and not pix.isNull():

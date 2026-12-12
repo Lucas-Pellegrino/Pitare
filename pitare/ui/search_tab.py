@@ -1020,9 +1020,10 @@ class SearchTab(QWidget):
         self._resume_entry = entry
         self.resume_hero.setVisible(True)
         title = entry.get("title") or entry.get("uri", "")
-        pct = int(round(float(entry.get("progress") or 0) * 100))
+        progress = float(entry.get("progress") or 0)
         self.resume_hero.title_label.setText(title)
-        self.resume_hero.meta_label.setText(tr("home.resume_item").format(title="", pct=pct).strip(" —"))
+        self.resume_hero.meta_label.setText("")
+        self.resume_hero.set_progress(progress)  # F6 : barre fine + % (plus de texte brut « 42% »)
         self.resume_hero.overview_label.setText("")
         self.resume_hero.set_backdrop(None)
         url = entry.get("poster") or entry.get("backdrop")

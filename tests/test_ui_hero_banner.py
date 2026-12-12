@@ -8,7 +8,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QColor, QImage, QPixmap  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QProgressBar, QWidget  # noqa: E402
 
 from pitare.ui.hero_banner import HeroBanner  # noqa: E402
 
@@ -94,3 +94,31 @@ def test_hero_no_title_no_placeholder_no_crash(app):
     assert getattr(hero, "_fallback", None) is None
     hero.close()
     hero.deleteLater()
+
+
+def test_hero_shows_progress_bar_and_percent(app):
+    """F6 : le hero « Reprendre » affiche une fine barre de progression + le %,
+    au lieu du texte brut « 42% »."""
+    h = HeroBanner()
+    h.set_progress(0.42)  # nouvelle méthode
+    bar = h.findChild(QProgressBar, "heroProgress")
+    assert bar is not None and bar.value() == 42
+    assert not bar.isTextVisible()
+    lbl = h.findChild(QLabel, "heroProgressLabel")
+    assert lbl is not None and lbl.text() == "42%"
+    assert not h.findChild(QLabel, "heroProgressText")  # plus de texte brut
+    h.close()
+    h.deleteLater()
+
+
+def test_hero_progress_row_hidden_when_no_resume(app):
+    """F6 : ratio < 0 (pas de reprise) -> la ligne de progression est cachée."""
+    h = HeroBanner()
+    row = h.findChild(QWidget, "heroProgressRow")
+    assert row is not None and not row.isVisibleTo(h)  # cachée par défaut
+    h.set_progress(0.42)
+    assert row.isVisibleTo(h)
+    h.set_progress(-1)
+    assert not row.isVisibleTo(h)
+    h.close()
+    h.deleteLater()
