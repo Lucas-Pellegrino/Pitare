@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -276,7 +276,7 @@ class SearchTab(QWidget):
         self.raw_warning.setWordWrap(True)
         raw_v.addWidget(self.raw_warning)
 
-        # filtres client-side de la section Torrents (qualite, seeders min)
+        # filtres client-side de la section Torrents (qualite, seeders min, source, taille min, exclusions)
         raw_filters = QHBoxLayout()
         raw_filters.addWidget(QLabel(tr("filter.quality") + " :"))
         self.quality_box = QComboBox()
@@ -289,8 +289,36 @@ class SearchTab(QWidget):
         self.seeders_box.setSpecialValueText(tr("filter.quality.all"))
         self.seeders_box.valueChanged.connect(self._render)
         raw_filters.addWidget(self.seeders_box)
+        raw_filters.addWidget(QLabel(tr("raw.filter.source") + " :"))
+        self.source_filter = QComboBox()
+        self.source_filter.addItem(tr("raw.filter.all"), None)  # repeuplee a chaque rendu depuis les resultats
+        self.source_filter.currentIndexChanged.connect(self._render)
+        raw_filters.addWidget(self.source_filter)
         raw_filters.addStretch(1)
         raw_v.addLayout(raw_filters)
+
+        # 2e ligne de filtres (une seule ligne depasserait la largeur de la fenetre)
+        raw_filters2 = QHBoxLayout()
+        raw_filters2.addWidget(QLabel(tr("raw.filter.size") + " :"))
+        self.size_min_filter = QSpinBox()
+        self.size_min_filter.setRange(0, 100000)
+        self.size_min_filter.setSpecialValueText(tr("raw.filter.all"))  # 0 = toutes tailles
+        self.size_min_filter.valueChanged.connect(self._render)
+        raw_filters2.addWidget(self.size_min_filter)
+        raw_filters2.addWidget(QLabel(tr("raw.filter.exclude") + " :"))
+        self.excl_edit = QLineEdit()
+        self.excl_edit.setPlaceholderText(tr("raw.filter.exclude.placeholder"))
+        self.excl_edit.setClearButtonEnabled(True)
+        self.excl_edit.setMinimumWidth(120)  # ne pas s'effondrer quand la barre est pleine
+        self.excl_edit.setMaximumWidth(200)
+        self._raw_filter_timer = QTimer(self)  # debounce 300 ms comme anime_tab._filter_timer
+        self._raw_filter_timer.setSingleShot(True)
+        self._raw_filter_timer.setInterval(300)
+        self._raw_filter_timer.timeout.connect(self._render)
+        self.excl_edit.textChanged.connect(lambda _=None: self._raw_filter_timer.start())
+        raw_filters2.addWidget(self.excl_edit)
+        raw_filters2.addStretch(1)
+        raw_v.addLayout(raw_filters2)
 
         self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
         self.table.setObjectName("rawTable")
@@ -990,6 +1018,15 @@ class SearchTab(QWidget):
         min_seeds = self.seeders_box.value()
         if min_seeds:
             items = [r for r in items if (r.seeders or 0) >= min_seeds]
+        src = self.source_filter.currentData()
+        if src:
+            items = [r for r in items if r.source == src]
+        min_go = self.size_min_filter.value()
+        if min_go:
+            items = [r for r in items if (r.size or 0) >= min_go * 1_000_000_000]
+        words = self.excl_edit.text().lower().split()
+        if words:
+            items = [r for r in items if not any(w in (r.title or "").lower() for w in words)]
         if self._sort_col in RAW_SORT_KEYS:
             key = RAW_SORT_KEYS[self._sort_col][0]
             items.sort(key=lambda r: (getattr(r, key) or "").lower() if isinstance(getattr(r, key), str) else (getattr(r, key) or 0), reverse=self._sort_desc)
@@ -1086,7 +1123,22 @@ class SearchTab(QWidget):
                 self._card_hover[id(item)] = (item, bd_key)
                 self.loader.request(bd_key, bd, r.title)  # précharge le backdrop pour le hover
 
+    def _repopulate_source_filter(self) -> None:
+        """Combo source = « Toutes » (None) + sources distinctes des résultats, triées.
+        La sélection courante est conservée si elle est toujours présente."""
+        sources = sorted({r.source for r in self.results if r.source})
+        current = self.source_filter.currentData()
+        self.source_filter.blockSignals(True)
+        self.source_filter.clear()
+        self.source_filter.addItem(tr("raw.filter.all"), None)
+        for s in sources:
+            self.source_filter.addItem(s, s)
+        idx = self.source_filter.findData(current) if current else 0
+        self.source_filter.setCurrentIndex(idx if idx >= 0 else 0)
+        self.source_filter.blockSignals(False)
+
     def _render_raw(self) -> None:
+        self._repopulate_source_filter()
         has = bool(self.results)
         self.sec_raw.setVisible(has)
         if not has:

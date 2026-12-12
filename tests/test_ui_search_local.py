@@ -8,6 +8,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from pitare.daemon.client import TorrentResult
+from pitare.i18n import tr
 from pitare.ui.search_tab import SearchTab
 
 
@@ -152,6 +153,80 @@ def test_raw_filters_quality_and_seeders(app, tmp_path, monkeypatch):
     assert [r.title for r in tab._sorted()] == ["A", "B", "C"]
     tab.seeders_box.setValue(100)
     assert [r.title for r in tab._sorted()] == ["B"]
+    tab.close()
+    tab.deleteLater()
+
+
+def _make_raw(title, source="", size=0, seeders=0, quality=""):
+    return TorrentResult(title=title, uri="magnet:?xt=urn:btih:" + title,
+                         quality=quality, size=size, seeders=seeders, source=source)
+
+
+def test_raw_filters_source_size_exclusions(app, tmp_path, monkeypatch):
+    """R1 : filtres torrents — source (provider), taille min (Go), exclusions de mots dans le titre."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    tab.results = [
+        TorrentResult(title="Movie.2020.1080p.WEB-DL.x264", uri="m1", quality="1080p", size=2_000_000_000, seeders=50, source="YTS"),
+        TorrentResult(title="Movie.2020.1080p.CAM.x264", uri="m2", quality="1080p", size=700_000_000, seeders=12, source="1337x"),
+        TorrentResult(title="Movie.2020.720p.WEB-DL", uri="m3", quality="720p", size=900_000_000, seeders=30, source="YTS"),
+    ]
+    tab._render()  # peuple la combo source depuis les résultats
+    assert len(tab._sorted()) == 3
+    tab.excl_edit.setText("cam")          # exclusion insensible à la casse sur le titre
+    assert sorted(r.title for r in tab._sorted()) == ["Movie.2020.1080p.WEB-DL.x264", "Movie.2020.720p.WEB-DL"]
+    tab.size_min_filter.setValue(1)       # 1 Go min
+    assert [r.title for r in tab._sorted()] == ["Movie.2020.1080p.WEB-DL.x264"]
+    tab.excl_edit.setText("")
+    tab.size_min_filter.setValue(0)
+    tab.source_filter.setCurrentText("YTS")  # combo peuplée dynamiquement depuis les résultats
+    assert sorted(r.title for r in tab._sorted()) == ["Movie.2020.1080p.WEB-DL.x264", "Movie.2020.720p.WEB-DL"]
+    tab.close()
+    tab.deleteLater()
+
+
+def test_source_filter_combo_repopulated_from_results(app, tmp_path, monkeypatch):
+    """La combo source vaut « Toutes » + sources triées ; la sélection est conservée
+    si la source est toujours présente après un nouveau rendu."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    tab.results = [_make_raw("A", source="YTS"), _make_raw("B", source="1337x"), _make_raw("C", source="")]
+    tab._render()
+    assert [tab.source_filter.itemText(i) for i in range(tab.source_filter.count())] == [tr("raw.filter.all"), "1337x", "YTS"]
+    assert tab.source_filter.currentData() is None
+    tab.source_filter.setCurrentText("YTS")
+    assert tab.source_filter.currentData() == "YTS"
+    # nouveau rendu avec d'autres sources : « Toutes » + sources triées, sélection conservée
+    tab.results = [_make_raw("D", source="RARBG"), _make_raw("E", source="YTS")]
+    tab._render()
+    items = [tab.source_filter.itemText(i) for i in range(tab.source_filter.count())]
+    assert items == [tr("raw.filter.all"), "RARBG", "YTS"]
+    assert tab.source_filter.currentText() == "YTS"
+    # si la source sélectionnée disparaît, retour à « Toutes »
+    tab.results = [_make_raw("F", source="RARBG")]
+    tab._render()
+    assert tab.source_filter.currentData() is None
+    tab.close()
+    tab.deleteLater()
+
+
+def test_excl_edit_debounced(app, tmp_path, monkeypatch):
+    """Le filtre d'exclusion passe par un debounce 300 ms : pas de re-rendu à chaque frappe."""
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    assert tab._raw_filter_timer.isSingleShot() and tab._raw_filter_timer.interval() == 300
+    tab.results = [_make_raw("Movie.CAM.x264", source="YTS"), _make_raw("Movie.WEB-DL.x264", source="YTS")]
+    tab._render()
+    assert tab.table.rowCount() == 2
+    tab.excl_edit.setText("cam")
+    assert tab._raw_filter_timer.isActive()   # debounce armé
+    assert tab.table.rowCount() == 2          # pas de re-rendu immédiat
+    QTest.qWait(400)                           # le timer expire -> re-rendu
+    assert not tab._raw_filter_timer.isActive()
+    assert tab.table.rowCount() == 1
     tab.close()
     tab.deleteLater()
 
