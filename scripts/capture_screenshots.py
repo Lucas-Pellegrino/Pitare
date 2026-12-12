@@ -401,8 +401,9 @@ def main() -> int:
     window.grab().save(str(OUT / "10-mini-player.png"))
     window.mini.setVisible(False)
 
-    # 11: telechargements
+    # 11: telechargements (wait_worker sur le poll pour des lignes presentes, capture deterministe)
     window.sidebar.set_current(4)
+    wait_worker(getattr(window.downloads, "_poll_worker", None), 8000)
     pump(app, 10)
     window.grab().save(str(OUT / "11-downloads.png"))
 

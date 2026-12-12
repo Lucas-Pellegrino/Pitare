@@ -159,3 +159,39 @@ def test_progress_bar_and_label_share_rounded_pct(app):
     assert bar.value() == 43
     assert lbl.text() == f"{bar.value()}%"
     view.deleteLater()
+
+
+def test_progress_header_not_truncated(app):
+    """N3 : l'en-tête « Progression » tient entier dans sa colonne (plus de "'ROGRESSION" tronqué),
+    et la cellule progression (barre 8px + label %) tient aussi dans la colonne."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QLabel
+
+    from pitare.i18n import tr
+    from pitare.ui.downloads_view import HEADER_KEYS
+
+    view = _one_torrent_view(app)
+    view.show()
+    QTest.qWait(50)
+    header = view.table.horizontalHeader()
+    progress_text = tr("downloads.col.progress")
+    col = next(
+        i for i, key in enumerate(HEADER_KEYS)
+        if (header.model().headerData(i, Qt.Orientation.Horizontal) or "") == progress_text
+    )
+    item = view.table.horizontalHeaderItem(col)
+    assert item is not None and item.text() == progress_text
+    fm = header.fontMetrics()
+    header_need = fm.horizontalAdvance(item.text()) + 24  # marge padding + indicateur de tri
+    assert header.sectionSize(col) >= header_need, (
+        f"header tronqué: sectionSize({col})={header.sectionSize(col)} < {header_need}"
+    )
+    cell = view.table.cellWidget(0, col)
+    assert cell is not None
+    lbl = cell.findChild(QLabel)
+    assert lbl is not None and lbl.minimumWidth() > 0
+    cell_need = cell.minimumSizeHint().width()
+    assert header.sectionSize(col) >= cell_need, (
+        f"cellule progression comprimée: sectionSize({col})={header.sectionSize(col)} < {cell_need}"
+    )
+    view.deleteLater()

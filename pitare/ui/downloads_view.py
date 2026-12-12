@@ -21,6 +21,8 @@ from ..i18n import tr, tr_plural
 HEADER_KEYS = ["downloads.col.name", "downloads.col.progress", "downloads.col.dl",
                "downloads.col.up", "downloads.col.eta", "downloads.col.state"]
 
+PROGRESS_COL = HEADER_KEYS.index("downloads.col.progress")
+
 
 def format_eta(seconds: float) -> str:
     """ETA lisible : '45s', '2min05s', '1h02'."""
@@ -63,9 +65,14 @@ class DownloadsView(QWidget):
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
-        # dernière colonne (état) à sa taille de contenu, pas étirée sur toute la largeur
-        self.table.horizontalHeader().setStretchLastSection(False)
-        self.table.horizontalHeader().setSectionResizeMode(len(HEADER_KEYS) - 1, QHeaderView.ResizeMode.ResizeToContents)
+        # N3 : aucune colonne ne tronque son en-tête (« Progression » tient entier).
+        # Colonne NOM en Stretch, les autres à leur taille de contenu (ResizeToContents),
+        # la dernière (état) non étirée sur toute la largeur.
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for col in range(1, len(HEADER_KEYS)):
+            header.setSectionResizeMode(col, QHeaderView.ResizeMode.ResizeToContents)
         layout.addWidget(self.table, 1)
         btn_row = QHBoxLayout()
         self.pause_btn = QPushButton(tr("downloads.pause"))
@@ -158,6 +165,19 @@ class DownloadsView(QWidget):
         self.table.setVisible(bool(torrents))
         self.empty_wrap.setVisible(not torrents)
         self.status_label.setText(tr_plural("downloads.count", len(torrents)))
+        self._fit_progress_column()
+
+    def _fit_progress_column(self) -> None:
+        """N3 : colonne Progression assez large pour son en-tête ET la cellule (barre 8px + %)."""
+        header = self.table.horizontalHeader()
+        fm = header.fontMetrics()
+        need = fm.horizontalAdvance(tr("downloads.col.progress")) + 24  # marge padding + indicateur de tri
+        for row in range(self.table.rowCount()):
+            cell = self.table.cellWidget(row, PROGRESS_COL)
+            if cell is not None:
+                need = max(need, cell.minimumSizeHint().width())
+        if header.sectionSize(PROGRESS_COL) < need:
+            header.resizeSection(PROGRESS_COL, need)
 
     @staticmethod
     def _state_label(state: str) -> str:
