@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Supprimé
+- **Toast « Reprendre » au lancement** : supprimé — la section **Reprendre** de l'accueil (affichée au démarrage) suffit pour relancer une lecture en cours.
+
 ### Correctifs
 - **Toast de reprise au lancement affiché comme une barre vide** : le fondu (`QGraphicsOpacityEffect`) était créé même fenêtre cachée (splash) → la carte se rendait sans ses enfants. Désormais, pas d'effet/anim tant que la pile n'est pas visible. Second bug révélé au passage : la hauteur de la pile de toasts avait un push de retard (`adjustSize` synchrone sur un sizeHint périmé) → les toasts étaient écrasés à hauteur ~0 ; la hauteur est désormais ajustée au cycle d'events suivant. Captures `17-toasts.png` à jour.
 - **Catalogue/Anime : vraies grilles de cards** — les listes de cards (onglets Films/Séries/Anime, mode grille des sections recherche et bibliothèque, filmographie d'une personne) wrappent désormais en lignes avec scroll vertical (`LeftToRight` + wrap), au lieu d'un slider horizontal (`TopToBottom` + wrap rendait une ligne qui déborde en largeur).

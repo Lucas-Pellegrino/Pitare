@@ -158,8 +158,8 @@ def test_toast_stack_never_overflows_parent(app):
 
 
 def test_push_while_hidden_renders_content(app):
-    """Régression : un toast poussé pendant que la fenêtre est CACHÉE (splash au
-    lancement, _offer_resume à 1200 ms) ne doit PAS s'afficher comme une barre vide.
+    """Régression : un toast poussé pendant que la fenêtre est CACHÉE (ex. splash au
+    lancement) ne doit PAS s'afficher comme une barre vide.
 
     Cause : le QGraphicsOpacityEffect du fondu créé fenêtre cachée laisse la carte
     se rendre sans ses enfants au premier affichage. Fix attendu : pas d'effet/anim
