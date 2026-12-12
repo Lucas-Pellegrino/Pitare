@@ -362,8 +362,16 @@ def test_elide_title_lines_tronque_proprement_avec_ellipsis(app):
 
     from pitare.ui.thumbnails import elide_title_lines
 
-    font = QFont()
-    lines = elide_title_lines("Debian 13.2.0 amd64 netinst ISO 12.5", font, 120, 2)
+    # Police épinglée = celle de la carte (compose_card) + titre assez long pour
+    # ne PAS tenir en 2 lignes à 120 px dans tous les environnements de polices
+    # (bare QFont() dépend de QT_QPA_FONTDIR et pouvait tenir en 2 lignes).
+    font = QFont("DejaVu Sans", 12, QFont.Weight.Bold)
+    lines = elide_title_lines(
+        "Debian 13.2.0 amd64 netinst ISO 12.5 live non-free firmware contrib build",
+        font,
+        120,
+        2,
+    )
     assert 1 <= len(lines) <= 2
     fm = QFontMetrics(font)
     for ln in lines:
