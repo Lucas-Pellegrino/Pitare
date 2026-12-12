@@ -19,7 +19,7 @@ class FilterChips(QWidget):
     """Ligne de chips pour les filtres actifs d'une barre de filtres.
 
     set_chips([(key, label, reset_fn), ...]) : un QPushButton « label × » par chip
-    (objectName "filterChip", tooltip i18n) ; clic -> reset_fn(). Le bouton
+    (objectName "chipSoft", property "chipKey", tooltip i18n) ; clic -> reset_fn(). Le bouton
     « Tout effacer » (objectName "secondary") n'est visible que s'il y a au moins
     un chip ; clic -> chaque reset_fn() appelé une fois, puis repli immédiat.
     """
@@ -51,7 +51,7 @@ class FilterChips(QWidget):
         self._chips = [(key, label, fn) for key, label, fn in chips]
         for key, label, fn in self._chips:
             btn = QPushButton(f"{label} ×", self)
-            btn.setObjectName("filterChip")
+            btn.setObjectName("chipSoft")
             btn.setProperty("chipKey", key)
             btn.setToolTip(tr("filters.chip.remove"))
             btn.clicked.connect(lambda _checked=False, f=fn: f())

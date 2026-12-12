@@ -124,6 +124,25 @@ QPushButton#ghost {{ background: transparent; color: {t['muted']}; border: none;
 QPushButton#ghost:hover {{ background: {t['surface_2']}; color: {t['text']}; }}
 QPushButton#danger {{ background: {t['danger']}; color: #ffffff; }}
 QPushButton#danger:hover {{ background: {t['danger_hover']}; }}
+QPushButton#chipSoft {{
+    transition: 150ms;
+    background: {t['accent_soft']};
+    color: {t['accent_text']};
+    border: 1px solid transparent;
+    border-radius: {r['sm']}px;
+    padding: 6px 12px;
+    font-weight: 600;
+}}
+QPushButton#chipSoft:hover {{ background: {t['accent_soft']}; border-color: {t['border_strong']}; }}
+QPushButton#chipSoft:focus {{ border: 2px solid {t['accent_text']}; }}
+QPushButton#chipSoft:checked {{
+    background: {t['accent']};
+    color: #ffffff;
+    border-color: {t['accent']};
+}}
+QPushButton#chipSoft:checked:hover {{ background: {t['accent_hover']}; }}
+QPushButton#chipSoft:disabled {{ background: {t['surface_2']}; color: {t['faint']}; }}
+
 
 /* --- tables --- */
 QTableWidget {{

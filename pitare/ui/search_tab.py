@@ -884,7 +884,7 @@ class SearchTab(QWidget):
         self._chip_buttons = []
         for key, qkey in self.HOME_CHIPS:
             b = QPushButton(tr(key))
-            b.setObjectName("chip")
+            b.setObjectName("chipSoft")
             q = tr(qkey)
             b.clicked.connect(lambda _checked=False, q=q: self.run_search(q))
             chips_row.addWidget(b)

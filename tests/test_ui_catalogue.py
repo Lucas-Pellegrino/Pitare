@@ -584,14 +584,14 @@ def test_filter_chips_reflect_active_filters_and_reset(app, catalogue):
                 if catalogue.genre_filter.itemData(i) == 28)
     catalogue.genre_filter.setCurrentIndex(gidx)
     catalogue.rating_filter.setCurrentIndex(_combo_index(catalogue.rating_filter, 8.0))
-    chips = catalogue.chips.findChildren(QPushButton, "filterChip")
+    chips = catalogue.chips.findChildren(QPushButton, "chipSoft")
     assert len(chips) == 2
     assert not catalogue.chips.isHidden()
     # clic sur le chip « genre » -> genre_filter retour à l'index 0 (« Tous »), 1 chip restant
     genre_chip = next(b for b in chips if b.property("chipKey") == "genre")
     genre_chip.click()
     assert catalogue.genre_filter.currentIndex() == 0
-    assert len(catalogue.chips.findChildren(QPushButton, "filterChip")) == 1
+    assert len(catalogue.chips.findChildren(QPushButton, "chipSoft")) == 1
     # « Tout effacer » -> tous les filtres par défaut, widget caché
     clear = catalogue.chips.findChild(QPushButton, "secondary")
     assert clear is not None
@@ -599,7 +599,7 @@ def test_filter_chips_reflect_active_filters_and_reset(app, catalogue):
     assert catalogue.genre_filter.currentIndex() == 0
     assert catalogue.rating_filter.currentIndex() == 0
     assert catalogue.chips.isHidden()
-    assert catalogue.chips.findChildren(QPushButton, "filterChip") == []
+    assert catalogue.chips.findChildren(QPushButton, "chipSoft") == []
 
 
 def test_retry_btn_visible_on_list_failure(app, tmp_path, monkeypatch):

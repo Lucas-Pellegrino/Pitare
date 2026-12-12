@@ -24,7 +24,7 @@ def app():
 
 
 def _chip_buttons(w):
-    return w.findChildren(QPushButton, "filterChip")
+    return w.findChildren(QPushButton, "chipSoft")
 
 
 def test_no_chips_widget_hidden(app):

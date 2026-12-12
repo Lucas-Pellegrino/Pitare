@@ -273,18 +273,18 @@ def test_raw_chips_appear_for_active_filters_and_reset(app, tmp_path, monkeypatc
     assert tab.raw_chips.isHidden()  # aucun filtre actif
     tab.quality_box.setCurrentText("1080p")
     tab.size_min_filter.setValue(1)
-    btns = tab.raw_chips.findChildren(QPushButton, "filterChip")
+    btns = tab.raw_chips.findChildren(QPushButton, "chipSoft")
     assert len(btns) == 2
     qchip = next(b for b in btns if b.property("chipKey") == "quality")
     qchip.click()
     assert tab.quality_box.currentIndex() == 0
-    assert len(tab.raw_chips.findChildren(QPushButton, "filterChip")) == 1
+    assert len(tab.raw_chips.findChildren(QPushButton, "chipSoft")) == 1
     clear = tab.raw_chips.findChild(QPushButton, "secondary")
     assert clear is not None
     clear.click()
     assert tab.size_min_filter.value() == 0
     assert tab.quality_box.currentIndex() == 0
     assert tab.raw_chips.isHidden()
-    assert tab.raw_chips.findChildren(QPushButton, "filterChip") == []
+    assert tab.raw_chips.findChildren(QPushButton, "chipSoft") == []
     tab.close()
     tab.deleteLater()

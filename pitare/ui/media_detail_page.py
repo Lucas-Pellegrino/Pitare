@@ -224,14 +224,14 @@ class MediaDetailPage(QWidget):
         self._quality_chips: dict[str, QPushButton] = {}
         for label, q in ((tr("filter.quality.all"), ""), ("4K", "4k"), ("1080p", "1080p"), ("720p", "720p")):
             b = QPushButton(label)
-            b.setObjectName("chip")
+            b.setObjectName("chipSoft")
             b.setCheckable(True)
             b.clicked.connect(lambda _c, q=q: self._set_quality_filter(q))
             sf.addWidget(b)
             self._quality_chips[q] = b
         self._quality_chips[""].setChecked(True)
         self.seeds_chip = QPushButton(tr("streams.chip.seeds"))
-        self.seeds_chip.setObjectName("chip")
+        self.seeds_chip.setObjectName("chipSoft")
         self.seeds_chip.setCheckable(True)
         self.seeds_chip.clicked.connect(lambda _c: self._render_streams_table())
         sf.addWidget(self.seeds_chip)
@@ -1025,9 +1025,13 @@ class MediaDetailPage(QWidget):
                     self.loader.request(r.title, url, r.title)
 
     def _set_quality_filter(self, q: str) -> None:
+        """Filtre qualité exclusif : un seul chip :checked à la fois
+        (blockSignals pendant le réajustement pour ne rien réémettre)."""
         self._quality_filter = q
         for k, b in self._quality_chips.items():
+            b.blockSignals(True)
             b.setChecked(k == q)
+            b.blockSignals(False)
         self._render_streams_table()
 
     def _filtered_streams(self) -> list:

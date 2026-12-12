@@ -500,7 +500,7 @@ def test_filter_chips_appear_when_filter_active_and_reset(app, browse_calls, tmp
     assert w.chips.isHidden() or w.chips.count() == 0  # aucun filtre actif
     w.format_filter.setCurrentIndex(w.format_filter.findData("TV"))
     assert _wait_worker(w)
-    btns = w.chips.findChildren(QPushButton, "filterChip")
+    btns = w.chips.findChildren(QPushButton, "chipSoft")
     assert len(btns) == 1
     assert btns[0].property("chipKey") == "format"
     btns[0].click()  # reset -> format_filter index 0 -> reload() (filtre serveur)

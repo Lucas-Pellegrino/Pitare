@@ -390,12 +390,12 @@ def test_media_chips_appear_when_type_filter_set_and_reset(app):
     tab = make_tab()
     assert tab.media_chips.isHidden()  # aucun filtre actif
     tab.media_type_filter.setCurrentIndex(tab.media_type_filter.findData("movie"))
-    btns = tab.media_chips.findChildren(QPushButton, "filterChip")
+    btns = tab.media_chips.findChildren(QPushButton, "chipSoft")
     assert len(btns) == 1
     assert btns[0].property("chipKey") == "type"
     btns[0].click()
     assert tab.media_type_filter.currentIndex() == 0
-    assert tab.media_chips.findChildren(QPushButton, "filterChip") == []
+    assert tab.media_chips.findChildren(QPushButton, "chipSoft") == []
     assert tab.media_chips.isHidden()
     tab.close()
 

@@ -316,3 +316,26 @@ def test_library_button_reflects_in_library_from_daemon(app, tmp_path, monkeypat
     assert page.lib_daemon_btn.isChecked()
     page.close()
     page.deleteLater()
+
+
+def test_quality_chips_are_chipsoft_and_exclusive(app, tmp_path, monkeypatch):
+    """ui-polish F1 : boutons qualité/seeders = QPushButton#chipSoft checkables,
+    exactement un seul :checked à la fois (« Toutes qualités » par défaut)."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    chips = page._quality_chips
+    assert set(chips) == {"", "4k", "1080p", "720p"}
+    assert all(b.objectName() == "chipSoft" for b in chips.values())
+    assert all(b.isCheckable() for b in chips.values())
+    assert page.seeds_chip.objectName() == "chipSoft"
+    assert page.seeds_chip.isCheckable()
+    # « Toutes qualités » coché par défaut
+    assert [k for k, b in chips.items() if b.isChecked()] == [""]
+    chips["1080p"].click()
+    assert [k for k, b in chips.items() if b.isChecked()] == ["1080p"]
+    chips["720p"].click()
+    assert [k for k, b in chips.items() if b.isChecked()] == ["720p"]
+    chips[""].click()
+    assert [k for k, b in chips.items() if b.isChecked()] == [""]
+    page.close()
+    page.deleteLater()

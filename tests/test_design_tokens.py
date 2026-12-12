@@ -126,3 +126,35 @@ def test_qss_has_transitions_on_interactive_selectors():
     for sel in ("QPushButton {", "QListWidget#sidebar::item {", "QListWidget#cardGrid::item {", "QTabBar::tab {"):
         block = qss.split(sel, 1)[1].split("}")[0]
         assert "transition:" in block, sel
+
+
+def _composite_over(rgba_str: str, base_hex: str) -> str:
+    """Aplatit un rgba sur une couleur de fond -> hex opaque (calcul de contraste)."""
+    m = re.match(r"rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)", rgba_str.strip())
+    r, g, b, a = int(m.group(1)), int(m.group(2)), int(m.group(3)), float(m.group(4))
+    br, bg, bb = _rgb(base_hex)
+    eff = tuple(int(round(c * a + bc * (1 - a))) for c, bc in zip((r, g, b), (br, bg, bb)))
+    return "#" + "".join(f"{c:02X}" for c in eff)
+
+
+def test_chipsoft_accent_text_on_accent_soft_aa_both_themes():
+    """chipSoft (ui-polish F1) : accent_text sur accent_soft >= 4.5:1 en dark ET light,
+    que l'aplat semi-transparent soit posé sur surface ou sur bg (WCAG AA)."""
+    for theme in ("dark", "light"):
+        t = tokens(theme)
+        for base_key in ("surface", "bg"):
+            eff = _composite_over(t["accent_soft"], t[base_key])
+            ratio = contrast(t["accent_text"], eff)
+            assert ratio >= 4.5, f"{theme}/{base_key}: {ratio:.2f}:1 < 4.5:1"
+        # état actif du chip : blanc sur accent plein
+        assert contrast("#ffffff", t["accent"]) >= 4.5, f"{theme} :checked"
+
+
+def test_qss_chipsoft_selector_and_states():
+    """Le QSS définit QPushButton#chipSoft + :hover / :checked / :disabled (état actif visible)."""
+    for theme in ("dark", "light"):
+        qss = stylesheet(theme)
+        assert "QPushButton#chipSoft" in qss, theme
+        assert "#chipSoft:hover" in qss, theme
+        assert "#chipSoft:checked" in qss, theme
+        assert "#chipSoft:disabled" in qss, theme
