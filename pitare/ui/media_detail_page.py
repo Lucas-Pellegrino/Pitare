@@ -40,7 +40,7 @@ from ..i18n import tr, tr_plural
 from ..media import format_size
 from .carousel import CarouselList
 from .rows import NumericTableItem
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_for, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
 LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
@@ -321,12 +321,9 @@ class MediaDetailPage(QWidget):
         backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
         self.loader.request(f"poster:{tmdb_id}", poster, result.title)
         self.loader.request(f"banner:{tmdb_id}", backdrop, result.title)
-        # hero en fallback (dégradé sobre) tant que le backdrop n'est pas arrivé
-        from .thumbnails import rounded_pixmap
-        from .hero_banner import POSTER_W, POSTER_H
-
+        # hero en fallback (placeholder dégradé + initiales, comme les cartes) tant que le backdrop n'est pas arrivé
         self.hero.set_backdrop(None)
-        self.hero.set_poster(rounded_pixmap(placeholder_pixmap(result.title, CARD_SIZE), POSTER_W, POSTER_H, 10))
+        self.hero.set_poster(placeholder_for(result.title, self.poster_label.size()))
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
@@ -913,9 +910,7 @@ class MediaDetailPage(QWidget):
             extra = dict(result.extra) if isinstance(result.extra, dict) else {}
             extra.setdefault("media_type", result.media_type)
             self._populate_header(extra)
-            from .thumbnails import rounded_pixmap
-
-            self.poster_label.setPixmap(rounded_pixmap(placeholder_pixmap(result.title, CARD_SIZE), CARD_SIZE.width(), CARD_SIZE.height(), 12))
+            self.poster_label.setPixmap(placeholder_for(result.title, self.poster_label.size()))
         elif name == "seasons":
             # le header garde les infos du média, enrichies avec la fiche daemon (genres, casting...)
             from .rows import RowWidget
@@ -998,14 +993,11 @@ class MediaDetailPage(QWidget):
             self.cast_label.setText("")
             self.trailer_btn.setVisible(False)
             self.hero.set_backdrop(None)
-            from .thumbnails import rounded_pixmap
-            from .hero_banner import POSTER_W, POSTER_H
-
             pid = int(person.get("tmdb_id") or 0)
             profile = person.get("profile")
             if pid and profile:
                 self.loader.request(f"person:{pid}", profile, name_txt)
-            self.hero.set_poster(rounded_pixmap(placeholder_pixmap(name_txt or "?", CARD_SIZE), POSTER_W, POSTER_H, 10))
+            self.hero.set_poster(placeholder_for(name_txt or "?", self.poster_label.size()))
             # filmographie : films + séries en cartes cliquables
             self.person_grid.clear()
             self._person_thumb_items.clear()

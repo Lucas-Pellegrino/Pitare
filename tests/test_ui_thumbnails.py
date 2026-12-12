@@ -169,3 +169,37 @@ def test_card_flags_includes_in_library():
     assert card_flags(r)["in_library"] is True
     r2 = TorrentResult(title="B", uri="", extra={})
     assert card_flags(r2)["in_library"] is False
+
+
+def test_placeholder_portrait_size_not_flat(app):
+    """F4 : placeholder en taille portrait (poster fiche / hero) = degrade 2 couleurs, pas a-plat."""
+    from PySide6.QtCore import QSize
+
+    pix = placeholder_pixmap("Big Buck", QSize(120, 180))
+    assert pix.size() == QSize(120, 180)
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    corners = [
+        img.pixelColor(0, 0),
+        img.pixelColor(img.width() - 1, 0),
+        img.pixelColor(0, img.height() - 1),
+        img.pixelColor(img.width() - 1, img.height() - 1),
+    ]
+    corner_rgb = {(c.red(), c.green(), c.blue()) for c in corners}
+    assert len(corner_rgb) >= 2  # coin haut-gauche vs coin bas-droite differents
+    unique = {
+        (img.pixelColor(x, y).red(), img.pixelColor(x, y).green(), img.pixelColor(x, y).blue(), img.pixelColor(x, y).alpha())
+        for y in range(0, img.height(), 3)
+        for x in range(0, img.width(), 3)
+    }
+    assert len(unique) > 2
+
+
+def test_placeholder_for_is_the_unified_placeholder(app):
+    """F4 : placeholder_for(title, size) = placeholder_pixmap (utilitaire unifie cartes/fiche/hero)."""
+    from PySide6.QtCore import QSize
+
+    from pitare.ui.thumbnails import placeholder_for
+
+    a = placeholder_for("Dune", QSize(120, 180))
+    b = placeholder_pixmap("Dune", QSize(120, 180))
+    assert a.toImage() == b.toImage()

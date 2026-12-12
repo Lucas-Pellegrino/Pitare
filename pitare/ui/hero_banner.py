@@ -3,14 +3,17 @@
 Hauteur fixe 340 px. paintEvent peint le backdrop (KeepAspectRatioByExpanding) puis un
 scrim linéaire (transparent en haut -> couleur de fond opaque en bas) pour la lisibilité
 du texte. Les widgets (poster, titre, meta, chips, synopsis, actions) sont des enfants
-positionnés par-dessus. Sans backdrop : dégradé uni sobre + même scrim.
+positionnés par-dessus. Sans backdrop ni poster : placeholder dégradé + initiales
+(placeholder_pixmap, comme les cartes) + même scrim.
 """
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRect, Qt
+from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from .thumbnails import placeholder_pixmap
 
 HERO_HEIGHT = 340
 POSTER_W, POSTER_H = 120, 180
@@ -20,6 +23,9 @@ class HeroBanner(QWidget):
     def __init__(self, parent=None, height: int = HERO_HEIGHT) -> None:
         super().__init__(parent)
         self._backdrop: QPixmap | None = None
+        self._fallback: QPixmap | None = None  # placeholder dégradé quand pas de backdrop
+        self._fallback_key = None  # (titre, w, h) du dernier placeholder de fond
+        self._poster_is_placeholder = False
         self.setFixedHeight(height)
         self.setObjectName("heroBanner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -80,11 +86,34 @@ class HeroBanner(QWidget):
 
     def set_backdrop(self, pix: QPixmap | None) -> None:
         self._backdrop = pix if (pix is not None and not pix.isNull()) else None
+        self._apply_placeholder()
         self.update()
 
     def set_poster(self, pix: QPixmap | None) -> None:
         if pix is not None and not pix.isNull():
             self.poster.setPixmap(pix)
+            self._poster_is_placeholder = False
+        else:
+            self._apply_placeholder()
+
+    def _apply_placeholder(self) -> None:
+        """Sans backdrop/poster (et un titre connu) : placeholder dégradé + initiales,
+        identique aux cartes (placeholder_pixmap)."""
+        title = self.title_label.text().strip()
+        if not title:
+            return
+        if self._backdrop is None:
+            w, h = self.width(), self.height()
+            if w < 8 or h < 8:
+                w, h = 1200, h or HERO_HEIGHT
+            key = (title, w, h)
+            if self._fallback_key != key:
+                self._fallback = placeholder_pixmap(title, QSize(w, h))
+                self._fallback_key = key
+        current = self.poster.pixmap()
+        if current is None or current.isNull() or self._poster_is_placeholder:
+            self.poster.setPixmap(placeholder_pixmap(title, self.poster.size()))
+            self._poster_is_placeholder = True
 
     def paintEvent(self, event) -> None:
         # la police du QSS n'est appliquée qu'après le premier paint : on
@@ -92,10 +121,12 @@ class HeroBanner(QWidget):
         h = 2 * self.overview_label.fontMetrics().lineSpacing() + 6
         if self.overview_label.maximumHeight() != h:
             self.overview_label.setMaximumHeight(h)
+        self._apply_placeholder()  # le titre peut arriver après set_backdrop(None)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        if self._backdrop is not None:
-            p.drawPixmap(self.rect(), self._backdrop.scaled(
+        backdrop = self._backdrop if self._backdrop is not None else self._fallback
+        if backdrop is not None:
+            p.drawPixmap(self.rect(), backdrop.scaled(
                 self.size(), Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                 Qt.TransformationMode.SmoothTransformation))
         else:

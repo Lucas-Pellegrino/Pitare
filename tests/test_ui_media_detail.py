@@ -339,3 +339,36 @@ def test_quality_chips_are_chipsoft_and_exclusive(app, tmp_path, monkeypatch):
     assert [k for k, b in chips.items() if b.isChecked()] == [""]
     page.close()
     page.deleteLater()
+
+
+def _unique_colors(img):
+    colors = set()
+    for y in range(0, img.height(), 2):
+        for x in range(0, img.width(), 2):
+            c = img.pixelColor(x, y)
+            colors.add((c.red(), c.green(), c.blue(), c.alpha()))
+    return colors
+
+
+def test_detail_poster_placeholder_is_gradient_not_flat(app, tmp_path, monkeypatch):
+    """F4 : fiche sans poster -> le QLabel poster a un pixmap degrade (couleurs uniques > 2,
+    coins distincts), comme les cartes — pas un a-plat."""
+    from PySide6.QtGui import QImage
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page.show_media(_movie_result())  # extra: poster None, backdrop None
+    _wait_workers(page)
+    pix = page.poster_label.pixmap()
+    assert pix is not None and not pix.isNull()
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert len(_unique_colors(img)) > 2
+    corners = [
+        img.pixelColor(0, 0),
+        img.pixelColor(img.width() - 1, 0),
+        img.pixelColor(0, img.height() - 1),
+        img.pixelColor(img.width() - 1, img.height() - 1),
+    ]
+    assert len({(c.red(), c.green(), c.blue(), c.alpha()) for c in corners}) >= 2
+    page.close()
+    page.deleteLater()

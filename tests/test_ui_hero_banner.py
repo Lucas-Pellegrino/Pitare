@@ -1,0 +1,96 @@
+"""Hero banner : sans backdrop ni poster -> placeholder degrade + initiales (F4),
+comme les cartes (placeholder_pixmap)."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtGui import QColor, QImage, QPixmap  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from pitare.ui.hero_banner import HeroBanner  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def _unique_colors(img):
+    colors = set()
+    for y in range(0, img.height(), 2):
+        for x in range(0, img.width(), 2):
+            c = img.pixelColor(x, y)
+            colors.add((c.red(), c.green(), c.blue(), c.alpha()))
+    return colors
+
+
+def _corners(img):
+    return [
+        img.pixelColor(0, 0),
+        img.pixelColor(img.width() - 1, 0),
+        img.pixelColor(0, img.height() - 1),
+        img.pixelColor(img.width() - 1, img.height() - 1),
+    ]
+
+
+def test_hero_poster_placeholder_when_no_poster(app):
+    """F4 : set_backdrop(None) avec un titre -> la zone poster du hero a un pixmap
+    non vide, degrade (>= 2 couleurs, coins distincts)."""
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    hero.title_label.setText("Big Buck")
+    hero.set_backdrop(None)
+    pix = hero.poster.pixmap()
+    assert pix is not None and not pix.isNull()
+    img = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert len(_unique_colors(img)) >= 2
+    assert len({(c.red(), c.green(), c.blue(), c.alpha()) for c in _corners(img)}) >= 2
+    hero.close()
+    hero.deleteLater()
+
+
+def test_hero_backdrop_placeholder_when_no_backdrop(app):
+    """F4 : sans backdrop, le hero peint un placeholder degrade (plus de rectangle sombre uni)."""
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    hero.title_label.setText("Big Buck")
+    hero.set_backdrop(None)
+    fallback = getattr(hero, "_fallback", None)
+    assert fallback is not None and not fallback.isNull()
+    img = fallback.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert len(_unique_colors(img)) >= 2
+    hero.close()
+    hero.deleteLater()
+
+
+def test_hero_real_backdrop_and_poster_win_over_placeholder(app):
+    """Un vrai backdrop/poster remplace le placeholder (pas de regression)."""
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    hero.title_label.setText("Big Buck")
+    hero.set_backdrop(None)
+    real = QPixmap(64, 64)
+    real.fill(QColor(200, 30, 30))
+    hero.set_backdrop(real)
+    assert hero._backdrop is not None and not hero._backdrop.isNull()
+    hero.set_poster(real)
+    pix = hero.poster.pixmap()
+    assert pix is not None and pix.toImage() == real.toImage()
+    hero.close()
+    hero.deleteLater()
+
+
+def test_hero_no_title_no_placeholder_no_crash(app):
+    """Sans titre connu, pas de placeholder (rien a afficher) mais pas de crash."""
+    hero = HeroBanner()
+    hero.resize(800, 340)
+    hero.set_backdrop(None)
+    hero.set_poster(None)
+    pix = hero.poster.pixmap()
+    assert pix is None or pix.isNull()
+    assert getattr(hero, "_fallback", None) is None
+    hero.close()
+    hero.deleteLater()

@@ -62,6 +62,12 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE) -> QPixmap:
     return pix
 
 
+def placeholder_for(title: str, size: QSize = CARD_SIZE) -> QPixmap:
+    """Placeholder unifié (dégradé 2 couleurs + initiales) pour TOUTES les surfaces :
+    cartes, poster de la fiche détail, hero. Alias sémantique de placeholder_pixmap."""
+    return placeholder_pixmap(title, size)
+
+
 class _FetchSignals(QObject):
     done = Signal(str, bytes)  # bytes bruts : AUCUN QPixmap dans le thread pool (crash natif sinon)
 
