@@ -132,3 +132,26 @@ def test_toast_with_action_never_auto_dismisses(app):
     assert stack.findChildren(QPushButton, "toastAction"), "le toast action doit rester visible"
     host.close()
     host.deleteLater()
+
+
+def test_toast_stack_never_overflows_parent(app):
+    """F2 : la pile de toasts ne déborde jamais du parent (fenêtre étroite :
+    x clampé >= 12, largeur max parent-24) et après resize du parent."""
+    parent = QWidget()
+    parent.resize(210, 200)  # fenêtre étroite : code actuel -> x = 210-200-12 = -2
+    parent.show()
+    stack = ToastStack(parent)
+    stack.push("Un message long qui pourrait déborder", "info", timeout_ms=0,
+               action=lambda: None, action_label="Reprendre")
+    app.processEvents()
+    assert stack.x() >= 12, f"x négatif, toast hors fenêtre à gauche: x={stack.x()}"
+    assert stack.x() + stack.width() <= parent.width() - 12 + 1  # tolérance 1px
+    parent.resize(1264, 800)
+    app.processEvents()  # resize -> repositionné via eventFilter
+    assert stack.x() >= 12
+    assert stack.x() + stack.width() <= parent.width() - 12 + 1
+    # la carte interne (ombre comprise) ne dépasse pas la stack
+    outer = stack.findChild(QWidget, "toast").parentWidget()
+    assert outer is not None and outer.width() <= stack.width()
+    parent.close()
+    parent.deleteLater()

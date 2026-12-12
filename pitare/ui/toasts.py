@@ -155,8 +155,12 @@ class ToastStack(QWidget):
         parent = self.parentWidget()
         if parent is None:
             return
-        w = min(380, max(200, parent.width() - 24))
+        avail = max(0, parent.width() - 24)
+        w = min(380, max(160, avail))  # jamais plus large que parent-24
+        w = min(w, avail)  # clamp dur : même un parent très étroit ne déborde pas
+        self.setMaximumWidth(avail)  # setFixedWidth ci-dessous pose min=max=w
         self.setFixedWidth(w)
         self.adjustSize()
-        self.move(parent.width() - w - 12, 56)  # sous la top bar
+        x = parent.width() - w - 12
+        self.move(max(12, x), 56)  # clamp à gauche, sous la top bar
         self.raise_()
