@@ -29,6 +29,7 @@
 
 ### Ajouté (suite 2026-12-13, thème + fond)
 - **Fond de fenêtre en dégradé (2026-12-13)** — spec : `docs/superpowers/specs/2026-12-13-dark-only-gradient-bg-design.md`, plan : `docs/superpowers/plans/2026-12-13-dark-only-gradient-bg.md` : plus de fond gris uni, mais un **dégradé linéaire vertical** `qlineargradient` (haut → bas) — stop haut = gris sombre `GRAY_DARK[900]` **teinté à 14 % avec la couleur d'accent** (indigo par défaut, ou l'accent custom des paramètres), stop bas = quasi-noir `GRAY_DARK[950]`. Peint dans le QSS (`QMainWindow`) ET dans `MainWindow.paintEvent` (c'est lui qui est visible en Mica, le QSS ne peint pas une top-level translucide). **Légère transparence** : alpha **0.92** sur les stops quand Mica est actif (le matériau DWM transparaît à 8 %), fenêtre opaque sinon — alpha jamais 0 (anti click-through DWM). Tokens `win_grad_top`/`win_grad_bottom` ; tests : stops qui suivent l'accent, alpha 0.92/opaque, paintEvent peint le dégradé avec alpha ≥ 1 partout.
+- **Colorpicker pour la couleur d'accent (2026-12-13)** : bouton « goutte » (nouvelle icône `drop`) à côté du champ hex + de la pastille d'aperçu dans les paramètres → `QColorDialog` avec la couleur courante présélectionnée ; la hex choisie est écrite dans le champ et suit le circuit existant (pastille + bouton Appliquer via `_on_accent_changed`). Annulation = aucun changement. Champ hex manuel conservé. Test : `test_accent_colorpicker_writes_hex_and_cancel_keeps` (QColorDialog monkeypatché).
 
 ### Correctifs
 ### Correctifs (suite 2026-12-13)

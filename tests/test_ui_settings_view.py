@@ -153,6 +153,29 @@ def test_accent_validation_disables_apply(app):
     view.close()
 
 
+def test_accent_colorpicker_writes_hex_and_cancel_keeps(app, monkeypatch):
+    """Colorpicker (bouton goutte) : QColorDialog -> hex écrite dans le champ, pastille
+    + bouton Appliquer mis à jour via _on_accent_changed ; annulation = aucun changement."""
+    from PySide6.QtGui import QColor
+    from PySide6.QtWidgets import QColorDialog
+
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    view = SettingsView(Settings(), FakeClient())
+    assert view.accent_pick_btn.toolTip()  # clé i18n résolue
+    monkeypatch.setattr(QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#FF8800")))
+    view.accent_pick_btn.click()
+    assert view.accent.text() == "#FF8800"
+    assert view._apply_btn.isEnabled()
+    assert "#FF8800" in view.accent_swatch.styleSheet()
+    # annulation : QColor invalide -> le champ ne bouge pas
+    monkeypatch.setattr(QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor()))
+    view.accent_pick_btn.click()
+    assert view.accent.text() == "#FF8800"
+    view.close()
+
+
 def test_path_browse_buttons(app):
     from pitare.config import Settings
     from pitare.ui.settings_view import SettingsView

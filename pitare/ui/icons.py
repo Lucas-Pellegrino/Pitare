@@ -46,6 +46,7 @@ ICONS: dict[str, tuple[bool, str]] = {
     "grid": (False, '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
     "filter": (False, '<path d="M4 5h16l-6.2 7.3v5.2L10.2 20v-7.7Z"/>'),
     "loader": (False, '<path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/>'),
+    "drop": (False, '<path d="M12 3.5s6 6.8 6 11a6 6 0 0 1-12 0c0-4.2 6-11 6-11Z"/>'),
 }
 
 

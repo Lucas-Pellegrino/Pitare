@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
 
 from ..config import Settings, app_cache_size, clear_app_cache, default_config_dir, save_settings
 from ..i18n import tr
+from . import icons as ui_icons
+from .tokens import tokens
 
 def load_legal_providers() -> list[dict]:
     ref = resources.files("pitare.providers").joinpath("legal_providers.json")
@@ -252,6 +254,15 @@ class SettingsView(QWidget):
         self.accent_swatch = QLabel()  # pastille d'aperçu de la couleur
         self.accent_swatch.setFixedSize(18, 18)
         ah.addWidget(self.accent_swatch)
+        # colorpicker : bouton goutte -> QColorDialog, écrit la hex dans le champ
+        self.accent_pick_btn = QPushButton(ui_icons.icon("drop", 14, tokens()["text"]), "")
+        self.accent_pick_btn.setObjectName("secondary")
+        self.accent_pick_btn.setProperty("iconOnly", True)  # QSS : padding 0 pour les icônes
+        self.accent_pick_btn.setFixedSize(26, 26)
+        self.accent_pick_btn.setToolTip(tr("settings.accent.pick"))
+        self.accent_pick_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.accent_pick_btn.clicked.connect(self._pick_accent_color)
+        ah.addWidget(self.accent_pick_btn)
         form.addRow(tr("settings.accent"), accent_row)
         self.accent.textChanged.connect(self._on_accent_changed)
 
@@ -337,6 +348,21 @@ class SettingsView(QWidget):
         self.accent_swatch.setStyleSheet(
             f"background: {color}; border-radius: 4px; border: 1px solid rgba(128,128,128,0.4);"
         )
+
+    def _pick_accent_color(self) -> None:
+        """Colorpicker : QColorDialog avec la couleur courante présélectionnée ; la hex
+        choisie est écrite dans le champ (setText -> _on_accent_changed met à jour la
+        pastille + le bouton Appliquer). Annulation (QColor invalide) = aucun changement."""
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+
+        text = self.accent.text().strip()
+        current = QColor(text) if self._valid_accent(text) else QColor(self.settings.accent_color)
+        if not current.isValid():
+            current = QColor("#4F46E5")
+        color = QColorDialog.getColor(current, self, tr("settings.accent.pick"))
+        if color.isValid():
+            self.accent.setText(color.name().upper())
 
     def _section(self, text: str) -> QLabel:
         """Titre de section ; enregistré pour la recherche (filtrage des lignes)."""
