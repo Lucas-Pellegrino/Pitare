@@ -14,7 +14,7 @@ Faits mesurés 2026-12-13 (API TMDB live) : `keyword/210024` = « anime » ; `di
 
 ---
 
-## Task 1 — Patch daemon `0004-api-discover-keywords-airdate.patch`
+## Task 1 — [FAIT] (patch 0004 commit bebb759, artefact CI run 49108022027 pullé, vérif live OK) — Patch daemon `0004-api-discover-keywords-airdate.patch`
 
 **Files:**
 - Create: `patches/elementum/0004-api-discover-keywords-airdate.patch`
@@ -192,11 +192,11 @@ diff --git a/api/json/discover_test.go b/api/json/discover_test.go
 - [ ] Lancer le build CI en background : `nohup py -3.12 scripts/ensure_daemon.py --sync > C:\Users\hz230\.vibe\tmp\sync0004.log 2>&1 &` (branche pushée requise ; attend le run ~20 min, pull l'artefact). Verdict attendu dans le log : `OK: ... pullé de la CI et patché` et `discover/params` dans les markers.
 - [ ] Vérif live (daemon local, voir Task 0 ci-dessous) : `curl "http://127.0.0.1:65220/api/discover/params"` → `with_keywords` présent ; `curl "http://127.0.0.1:65220/api/shows/discover?with_genres=16&with_keywords=210024&limit=5&lang=fr-FR"` → résultats 100 % ja (Doraemon…) et DIFFÉRENTS de `with_genres=16` seul (Simpsons…). Preuve que le forward marche.
 
-## Task 0 (prérequis, 2 min) — Lancer/arrêter le daemon local pour les vérifs curl
+## Task 0 [FAIT] (prérequis, 2 min) — Lancer/arrêter le daemon local pour les vérifs curl
 
 Script de probe déjà écrit et validé : `C:\Users\hz230\.vibe\tmp\probe_daemon.py` (génère le settings via `DaemonManager._ensure_settings_file`, lance `build/bin/elementum.exe`, sonde, tue par PID). Le relancer après le re-pull du Task 1.
 
-## Task 2 — Client Python : `discover_params()` + `anime_tmdb_params()` + tests
+## Task 2 — [FAIT] (fe190c8, 97 tests OK) — Client Python : `discover_params()` + `anime_tmdb_params()` + tests
 
 **Files:**
 - Modify: `pitare/daemon/client.py` (ajouter méthode après `discover_page`, ~ligne 571)
@@ -241,7 +241,7 @@ def anime_tmdb_params(air_days: int = 0, sort: str = "popularity.desc", min_vote
 ```
 - [ ] Run tests → PASS. Commit : `feat(client): discover_params() + anime_tmdb_params() (with_keywords/air_date)` + push.
 
-## Task 3 — UI `anime_tab.py` (A1) + i18n + tests
+## Task 3 — [FAIT] (2fad682, 39 tests OK) — UI `anime_tab.py` (A1) + i18n + tests
 
 **Files:**
 - Modify: `pitare/ui/anime_tab.py`
@@ -420,7 +420,7 @@ LISTS = [
 - [ ] Run tests chunkés background : `nohup py -3.12 -m pytest tests/test_ui_anime_tab.py tests/test_anime.py tests/test_daemon_client.py tests/test_i18n.py -q > C:\Users\hz230\.vibe\tmp\t3.log 2>&1 &` → verdict « N passed ». Corriger jusqu'au vert.
 - [ ] Commit : `feat(ui): onglet Anime — listes TMDB (A1, sources jamais mélangées, filtres AniList grisés en TMDB)` + push.
 
-## Task 4 — Captures d'écran
+## Task 4 — [FAIT] (bde171f, 30 captures dont 07j-anime-tmdb.png vérifiée) — Captures d'écran
 
 **Files:** `scripts/capture_screenshots.py`, `docs/screenshots/*.png`
 
@@ -428,7 +428,7 @@ LISTS = [
 - [ ] Run en background : `nohup env QT_QPA_PLATFORM=offscreen QT_QPA_FONTDIR=/c/Windows/Fonts PYTHONPATH=/c/Users/hz230/dev/Pitare py -3.12 scripts/capture_screenshots.py > C:\Users\hz230\.vibe\tmp\caps.log 2>&1 &` → lire le log, vérifier les PNG générés.
 - [ ] Commit des PNG + modif du script.
 
-## Task 5 — CHANGELOG + rebuild exe + push final
+## Task 5 — [EN COURS] (CHANGELOG a16064d, rebuild TOUT EST VERT ; run CI 49111724299 en attente pour valider le fix build_windows.bat 5b349a5) — CHANGELOG + rebuild exe + push final
 
 - [ ] `CHANGELOG.md` : entrée (listes TMDB anime dans l'onglet Animés, sorties récentes via air_date, patch daemon 0004, fallback daemon ancien).
 - [ ] Rebuild exe en background : `nohup py -3.12 scripts/rebuild_all.py > C:\Users\hz230\.vibe\tmp\rebuild.log 2>&1 &` → verdict « TOUT EST VERT ».
