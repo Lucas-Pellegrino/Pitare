@@ -63,7 +63,7 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE, theme: str = "dark",
     if initials:
         # initiales centrées (cartes, poster) ; un backdrop n'en a pas (N1 : initials=False)
         text = "".join(w[0] for w in title.split()[:2]).upper() or "?"
-        font = QFont("DejaVu Sans", 28, QFont.Weight.Bold)
+        font = QFont("DejaVu Sans", max(10, round(size.height() * 0.105)), QFont.Weight.Bold)
         painter.setFont(font)
         painter.setPen(QColor(255, 255, 255, 220))
         painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, text)
@@ -88,7 +88,7 @@ def scale_card(data: bytes):
     pix.loadFromData(data)
     if pix.isNull():
         return None
-    return pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
+    return pix  # résolution originale en cache : c'est compose_card qui scale à la taille de card
 
 
 class _FetchTask(QRunnable):
@@ -155,13 +155,12 @@ class ThumbnailLoader(QObject):
         if cache_file.exists():
             pix = QPixmap(str(cache_file))
             if not pix.isNull():
-                pix = pix.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation)
                 self.mem[key] = pix
                 self.loaded.emit(key, pix)
                 return
         if not url or not allowed_thumb_url(url):
             # initials=False pour un backdrop de hero (N1 : un fond n'a pas d'initiales)
-            self.loaded.emit(key, placeholder_pixmap(title, theme=self._theme, initials=initials))
+            self.loaded.emit(key, placeholder_pixmap(title, QSize(400, 533), theme=self._theme, initials=initials))
             return
         self._pending.add(key)
         self._pool.start(_FetchTask(key, url, cache_file, self._signals))
@@ -302,7 +301,7 @@ def elide_title_lines(title: str, font: QFont, max_width: int, max_lines: int = 
 
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None = None, progress: float = -1.0,
                  watched: bool = False, in_library: bool = False, year: str | None = None,
-                 theme: str = "dark", radius: int = 0, hover: bool = False, meta: str = "") -> QPixmap:
+                 theme: str = "dark", radius: int = 0, hover: bool = False, meta: str = "", size: QSize = CARD_SIZE) -> QPixmap:
     """Carte média v2 (Nocturne) : poster 2:3 PLEIN CADRE (radius=0 par défaut, arrondis
     retires), overlay dégradé, chip qualité en pilule sombre translucide, titre 12px/600
     avec ombre portée texte.
@@ -315,7 +314,7 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None =
     ligne `meta` ('★ 7.8 · 2021 · Science-Fiction, Aventure', voir card_meta) s'affiche
     en 10px au-dessus du titre — pattern Jellyfin/Overseerr en grille, sans scale."""
     accent = accent or ACCENT[600]  # défaut = accent de la palette (plus de hex en dur)
-    card = QPixmap(CARD_SIZE)
+    card = QPixmap(size)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -328,19 +327,19 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None =
     path.addRoundedRect(path_rect, radius, radius)  # radius=0 -> rect plein cadre
     p.setClipPath(path)
     if poster.isNull():
-        poster = placeholder_pixmap(title, CARD_SIZE, theme=theme)
-    p.drawPixmap(card.rect(), poster.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
+        poster = placeholder_pixmap(title, size, theme=theme)
+    p.drawPixmap(card.rect(), poster.scaled(size, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
     # overlay du bas : au repos, fondu doux depuis 55% de hauteur (190/255 en bas) pour
     # que le titre blanc reste >= 4.5:1 même sur un poster/placeholder clair (WCAG AA) ;
     # au hover, l'overlay remonte à 30% et monte en opacité pour révéler la ligne meta.
     # Dark seul depuis 2026-12-13.
     if hover:
-        start = CARD_SIZE.height() * 0.30
-        overlay = QLinearGradient(0, start, 0, CARD_SIZE.height())
+        start = size.height() * 0.30
+        overlay = QLinearGradient(0, start, 0, size.height())
         overlay.setColorAt(0.0, QColor(0, 0, 0, 40))
         overlay.setColorAt(1.0, QColor(0, 0, 0, 235))
     else:
-        overlay = QLinearGradient(0, CARD_SIZE.height() * 0.55, 0, CARD_SIZE.height())
+        overlay = QLinearGradient(0, size.height() * 0.55, 0, size.height())
         overlay.setColorAt(0.0, QColor(0, 0, 0, 0))
         overlay.setColorAt(1.0, QColor(0, 0, 0, 190))
     p.fillRect(card.rect(), overlay)
@@ -368,13 +367,13 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None =
     title_font = QFont("DejaVu Sans", 12, QFont.Weight.Bold)
     p.setFont(title_font)
     metrics = p.fontMetrics()
-    max_w = CARD_SIZE.width() - 20
+    max_w = size.width() - 20
     line_h = metrics.height() + 2
     title_lines = elide_title_lines(title, title_font, max_w, 2)
     flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom
     text = "\n".join(title_lines)
     n_lines = max(1, len(title_lines))
-    rect = QRect(10, CARD_SIZE.height() - 22 - n_lines * line_h, max_w, n_lines * line_h)  # marge sous le titre (barre de progression)
+    rect = QRect(10, size.height() - 22 - n_lines * line_h, max_w, n_lines * line_h)  # marge sous le titre (barre de progression)
     # ligne meta au hover (★ note · année · genres), 1 ligne elidée, juste au-dessus du titre
     if hover and meta:
         meta_font = QFont("DejaVu Sans", 10)
@@ -396,12 +395,12 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None =
     # barre de progression (reprise) : piste sombre + remplissage accent en bas de carte
     if 0.0 <= progress < 1.0:
         bar_h = 5
-        by = CARD_SIZE.height() - bar_h
+        by = size.height() - bar_h
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(10, 12, 16, 140))
-        p.drawRect(0, by, CARD_SIZE.width(), bar_h)
+        p.drawRect(0, by, size.width(), bar_h)
         p.setBrush(QColor(accent))
-        p.drawRect(0, by, int(CARD_SIZE.width() * max(0.0, min(1.0, progress))), bar_h)
+        p.drawRect(0, by, int(size.width() * max(0.0, min(1.0, progress))), bar_h)
     if in_library:
         # badge bibliothèque : bookmark plein en bas à droite (au-dessus de la barre de progression)
         bw, bh = 14, 18

@@ -450,3 +450,25 @@ def test_card_meta_raw_torrent_vide(app):
     from pitare.daemon.client import TorrentResult
     r = TorrentResult(title="Some.Torrent.1080p", uri="magnet:?xt=urn:btih:" + "0" * 40, quality="1080p")
     assert card_meta(r) == ""
+
+
+def test_compose_card_custom_size(app):
+    from PySide6.QtCore import QSize
+    from pitare.ui.thumbnails import compose_card
+    card = compose_card(QPixmap(), "Titre", "1080p", size=QSize(240, 320))
+    assert card.size() == QSize(240, 320)
+    default = compose_card(QPixmap(), "Titre", "1080p")
+    assert default.size() == CARD_SIZE
+
+
+def test_scale_card_keeps_original_resolution(app):
+    from PySide6.QtCore import QBuffer, QByteArray
+    from pitare.ui.thumbnails import scale_card
+    img = QImage(8, 12, QImage.Format.Format_ARGB32)
+    img.fill(0xFF112233)
+    buf = QBuffer()
+    buf.open(QBuffer.OpenModeFlag.ReadWrite)
+    assert img.save(buf, "PNG")
+    pix = scale_card(bytes(buf.data()))
+    assert pix is not None and not pix.isNull()
+    assert pix.size().width() == 8 and pix.size().height() == 12  # PAS scalé à CARD_SIZE
