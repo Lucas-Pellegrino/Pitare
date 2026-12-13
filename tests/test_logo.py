@@ -66,3 +66,15 @@ def test_spinner_module_supprime():
     import importlib
     with pytest.raises(ImportError):
         importlib.import_module("pitare.ui.spinner")
+
+
+def test_apply_settings_propage_accent_au_logo_et_au_loader(app, monkeypatch):
+    from test_ui_tabs import _close_window, _make_main_window
+    from pitare.ui.tokens import tokens
+    monkeypatch.setattr("pitare.ui.main_window.save_settings", lambda *a, **k: None)
+    window = _make_main_window()
+    window.settings.accent_color = "#00AA00"
+    window._apply_settings()
+    assert window.titlebar.logo.accent() == "#00AA00"
+    assert window.busy_spinner.color() == tokens("dark", "#00AA00")["accent_text"]
+    _close_window(window)

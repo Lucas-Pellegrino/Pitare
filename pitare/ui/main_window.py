@@ -338,7 +338,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._apply_win11_chrome)
 
         # initial theme for pixmap-painting widgets (cards/placeholders, F12)
-        self._propagate_theme(settings.theme)
+        self._propagate_theme(settings.theme, settings.accent_color)
 
     def _apply_win11_chrome(self) -> None:
         """Coins arrondis natifs Win11 via DWM (no-op hors Win11). Mica si setting activé."""
@@ -1160,14 +1160,14 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(tr("play.stopped"))
         self.current = None
 
-    def _propagate_theme(self, theme: str) -> None:
-        """Propagates the theme to every widget that paints pixmaps (cards, placeholders, hero).
+    def _propagate_theme(self, theme: str, accent: str | None = None) -> None:
+        """Propagates the theme (et l'accent) to every widget that paints pixmaps (cards, placeholders, hero).
         Dark est le seul thème depuis 2026-12-13 : toute autre valeur est normalisée."""
         if theme != "dark":
             theme = "dark"
         self.sidebar.set_theme(theme)
         if self.titlebar is not None:
-            self.titlebar.set_theme(theme)
+            self.titlebar.set_theme(theme, accent)
         self.detail_page.set_theme(theme)
         self.mini.set_theme(theme)
         self.toasts.set_theme(theme)
@@ -1193,7 +1193,8 @@ class MainWindow(QMainWindow):
         from .motion import set_reduce_motion
 
         set_reduce_motion(self.settings.reduce_motion)
-        self._propagate_theme(self.settings.theme)
+        self._propagate_theme(self.settings.theme, self.settings.accent_color)
+        self.busy_spinner.set_color(tokens(self.settings.theme, self.settings.accent_color)["accent_text"])
         self.sidebar.retranslate(tr)
         try:
             save_settings(self.settings, default_config_dir() / "settings.json")
