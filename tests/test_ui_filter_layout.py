@@ -169,15 +169,17 @@ def test_catalogue_filter_pairs_stay_on_one_line_at_narrow_width(app, catalogue)
 
 
 def test_catalogue_count_label_anchored_right_at_narrow_width(app, catalogue):
-    """A 700 px, le compteur « n titres » est ancré à droite (après le stretch),
-    jamais orphelin à gauche de la barre."""
+    """À largeur étroite, le compteur « n titres » reste ancré à droite de la barre :
+    accolé au bouton Filtres (après le stretch, jamais orphelin à gauche), et le pager
+    compact (2026-12-13) occupe l'extrême droite, entièrement visible."""
     catalogue.resize(700, 600)
     QTest.qWait(50)
     lbl = catalogue.count_label
     assert lbl.width() > 0
-    assert lbl.x() > catalogue.width() * 0.5, (
-        f"compteur pas ancré à droite: x={lbl.x()} width={catalogue.width()}"
-    )
+    gap = catalogue.filters_btn.x() - (lbl.x() + lbl.width())
+    assert 0 <= gap <= 8, f"compteur pas accolé à droite du stretch: gap={gap}"
+    assert catalogue.prev_btn.isVisibleTo(catalogue) and catalogue.next_btn.isVisibleTo(catalogue)
+    assert catalogue.next_btn.x() + catalogue.next_btn.width() <= catalogue.width()
 
 
 def test_catalogue_advanced_panel_pairs_indivisible(app, catalogue):
