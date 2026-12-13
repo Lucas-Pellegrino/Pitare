@@ -62,6 +62,20 @@ def test_loader_set_color(app):
     assert ld.color() == "#00AA00"
 
 
+def test_loader_signature_dropin_avec_parent(app):
+    """Regression : Loader(36, color, parent) — le 3e positionnel est le parent
+    (compat Spinner) ; thickness reste un kwarg."""
+    from PySide6.QtWidgets import QWidget
+    from pitare.ui.logo import Loader
+    parent = QWidget()
+    ld = Loader(36, "#4F46E5", parent)
+    assert ld.parent() is parent
+    assert ld._thickness == 3.0
+    ld.show()
+    ld.repaint()  # paintEvent avec parent OK
+    parent.deleteLater()
+
+
 def test_spinner_module_supprime():
     import importlib
     with pytest.raises(ImportError):

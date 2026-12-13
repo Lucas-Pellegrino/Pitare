@@ -215,6 +215,10 @@ def main() -> int:
     app.setStyleSheet(stylesheet("dark"))
 
     settings = Settings(daemon_port=7070)
+    # 00: splash avec le logo vectoriel embarque (accent par defaut des settings)
+    from pitare.ui.splash import _splash_pixmap
+    _splash_pixmap(settings.accent_color).save(str(OUT / "00-splash.png"))
+
     client = ElementumClient(port=7070)
     # AniList stubbe : pas d'appel reseau pendant les captures
     import pitare.ui.anime_tab as anime_tab_mod

@@ -110,7 +110,7 @@ class Loader(QWidget):
     """
 
     def __init__(self, size: int = 36, color: str = ACCENT[400],
-                 thickness: float = 3.0, parent=None) -> None:
+                 parent=None, thickness: float = 3.0) -> None:
         super().__init__(parent)
         self._color = QColor(color)
         self._thickness = thickness
