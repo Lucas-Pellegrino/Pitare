@@ -24,6 +24,7 @@ from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
+from .genre_picker import GenrePicker
 from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compose_card, placeholder_pixmap, year_of
 
@@ -253,15 +254,10 @@ class CatalogueWidget(QWidget):
         abar = FlowLayout(self.advanced_panel)
         abar.setContentsMargins(0, 0, 0, 0)
         abar.setSpacing(8)
-        self.adv_genre_list = QListWidget()  # multi-genres checkable (peuplé via _on_genres)
-        self.adv_genre_list.setMaximumHeight(150)
-        self.adv_genre_list.setMaximumWidth(230)
-        self.adv_genre_list.itemChanged.connect(self._apply_advanced)
-        self.adv_genre_mode = QComboBox()  # séparateur de with_genres : "|" = OU, "," = ET
-        self.adv_genre_mode.addItem(tr("catalog.adv.mode.or"), "|")
-        self.adv_genre_mode.addItem(tr("catalog.adv.mode.and"), ",")
-        abar.addWidget(filter_pair(tr("catalog.adv.genres") + " :", self.adv_genre_mode))
-        abar.addWidget(self.adv_genre_list)  # bloc propre (wrappe entier, jamais coupé)
+        self.adv_genre_picker = GenrePicker("catalog.adv.genres",
+                                            [("catalog.adv.mode.or", "|"), ("catalog.adv.mode.and", ",")])
+        self.adv_genre_picker.changed.connect(self._apply_advanced)
+        abar.addWidget(self.adv_genre_picker)
         self.adv_lang = QComboBox()
         self.adv_lang.addItem(tr("catalog.adv.all"), None)
         for code in ("fr", "en", "ja", "ko", "de", "es", "it", "pt", "zh", "ru"):
@@ -306,7 +302,6 @@ class CatalogueWidget(QWidget):
         abar.addWidget(filter_pair(tr("catalog.adv.rating") + " :", self.adv_rating))
         abar.addStretch(1)
         # tout changement d'un contrôle du panneau relance le chargement (dernier état gagne)
-        self.adv_genre_mode.currentIndexChanged.connect(self._apply_advanced)
         self.adv_lang.currentIndexChanged.connect(self._apply_advanced)
         self.adv_country.currentIndexChanged.connect(self._apply_advanced)
         self.adv_year_from.valueChanged.connect(self._apply_advanced)
@@ -445,16 +440,8 @@ class CatalogueWidget(QWidget):
         self.genre_filter.setCurrentIndex(idx if idx >= 0 else 0)
         self.genre_filter.blockSignals(False)
         # le panneau avancé reprend les mêmes genres (multi-sélection checkable)
-        self.adv_genre_list.blockSignals(True)
-        self.adv_genre_list.clear()
-        for g in genres:
-            if isinstance(g, dict) and g.get("id") is not None:
-                item = QListWidgetItem(str(g.get("name") or g["id"]))
-                item.setData(Qt.ItemDataRole.UserRole, g["id"])
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Unchecked)
-                self.adv_genre_list.addItem(item)
-        self.adv_genre_list.blockSignals(False)
+        self.adv_genre_picker.set_genres([(str(g.get("name") or g["id"]), g["id"])
+                                          for g in genres if isinstance(g, dict) and g.get("id") is not None])
 
     def stop(self) -> None:
         """Arrete le worker en cours (appele a la fermeture de la fenetre :
@@ -530,26 +517,12 @@ class CatalogueWidget(QWidget):
     def _set_checked_genres(self, ids, mode=None) -> None:
         """Coche les genres du panneau avancé (par id) sans émettre de signaux ;
         mode ',' = ET, '|' = OU."""
-        self.adv_genre_list.blockSignals(True)
-        for i in range(self.adv_genre_list.count()):
-            item = self.adv_genre_list.item(i)
-            checked = item.data(Qt.ItemDataRole.UserRole) in ids
-            item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
-        self.adv_genre_list.blockSignals(False)
+        self.adv_genre_picker.set_checked(list(ids))
         if mode is not None:
-            idx = self.adv_genre_mode.findData(mode)
-            if idx >= 0:
-                self.adv_genre_mode.blockSignals(True)
-                self.adv_genre_mode.setCurrentIndex(idx)
-                self.adv_genre_mode.blockSignals(False)
+            self.adv_genre_picker.set_mode(mode)
 
     def _advanced_genre_ids(self) -> list:
-        ids = []
-        for i in range(self.adv_genre_list.count()):
-            item = self.adv_genre_list.item(i)
-            if item.checkState() == Qt.CheckState.Checked:
-                ids.append(item.data(Qt.ItemDataRole.UserRole))
-        return ids
+        return list(self.adv_genre_picker.checked())
 
     def _advanced_params(self) -> dict:
         """Params non par défaut du panneau avancé -> query de /api/{kind}/discover
@@ -557,7 +530,7 @@ class CatalogueWidget(QWidget):
         params = {}
         ids = self._advanced_genre_ids()
         if ids:
-            sep = self.adv_genre_mode.currentData() or "|"
+            sep = self.adv_genre_picker.mode() or "|"
             params["with_genres"] = sep.join(str(i) for i in ids)
         lang = self.adv_lang.currentData()
         if lang:
@@ -710,11 +683,9 @@ class CatalogueWidget(QWidget):
     def _reset_advanced(self) -> None:
         """Remet le panneau « Découverte avancée » à ses valeurs par défaut puis
         recharge la source (via _apply_advanced -> reload)."""
-        self.adv_genre_list.blockSignals(True)
-        for i in range(self.adv_genre_list.count()):
-            self.adv_genre_list.item(i).setCheckState(Qt.CheckState.Unchecked)
-        self.adv_genre_list.blockSignals(False)
-        for combo in (self.adv_genre_mode, self.adv_lang, self.adv_country, self.adv_sort):
+        self.adv_genre_picker.set_checked([])
+        self.adv_genre_picker.set_mode("|")
+        for combo in (self.adv_lang, self.adv_country, self.adv_sort):
             combo.blockSignals(True)
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
@@ -770,7 +741,7 @@ class CatalogueWidget(QWidget):
         adv_client = bool(adv) and not self._discover_available
         if adv_client:
             adv_ids = self._advanced_genre_ids()
-            adv_sep = self.adv_genre_mode.currentData() or "|"
+            adv_sep = self.adv_genre_picker.mode() or "|"
             adv_y_from = self.adv_year_from.value()
             adv_y_to = self.adv_year_to.value()
             adv_rmin = self.adv_rating.value()
