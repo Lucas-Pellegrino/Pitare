@@ -44,7 +44,7 @@ def test_sidebar_scrollbar_appears_when_window_too_short(app):
     from pitare.ui.sidebar import NavSidebar
 
     sb = NavSidebar(tr, "dark")
-    sb.resize(224, 240)  # trop court pour les 7 entrees + header
+    sb.resize(224, 150)  # trop court pour les 7 entrees (header reduit depuis la refonte sidebar)
     sb.show()
     QTest.qWait(20)
     assert sb.list.verticalScrollBar().maximum() > 0  # la scrollbar apparait

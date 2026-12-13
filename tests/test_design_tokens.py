@@ -123,7 +123,7 @@ def test_qss_has_transitions_on_interactive_selectors():
     """Micro-interactions : les contrôles interactifs ont une transition ~150ms (ressenti réactif)."""
     qss = stylesheet("dark")
     assert qss.count("transition:") >= 8
-    for sel in ("QPushButton {", "QListWidget#sidebar::item {", "QListWidget#cardGrid::item {", "QTabBar::tab {"):
+    for sel in ("QPushButton {", "QListWidget#sidebarList::item {", "QListWidget#cardGrid::item {", "QTabBar::tab {"):
         block = qss.split(sel, 1)[1].split("}")[0]
         assert "transition:" in block, sel
 
@@ -269,3 +269,17 @@ def test_stylesheet_mica_mainwindow_transparent():
     # QDialog reste opaque (fenêtre à part, lisibilité)
     block_d = qss.split("QDialog {")[1].split("}")[0]
     assert "rgba(" not in block_d
+
+
+def test_sidebar_nav_items_have_no_border_left():
+    """Refonte sidebar 2026-12-13 : les items de nav sont des pilules, plus de
+    border-left (look daté) ; le conteneur QWidget#sidebar peint le rail et la
+    liste QListWidget#sidebarList est transparente."""
+    import pathlib
+    src = pathlib.Path(__file__).resolve().parent.parent / "pitare" / "ui" / "theme.py"
+    texte = src.read_text(encoding="utf-8")
+    bloc = texte.split("QListWidget#sidebarList::item")[1].split("QLabel#navBadge")[0]
+    assert "border-left" not in bloc
+    qss = stylesheet("dark")
+    assert "QWidget#sidebar" in qss
+    assert "QListWidget#sidebarList" in qss

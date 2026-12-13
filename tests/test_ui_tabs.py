@@ -1085,19 +1085,19 @@ def _close_window(window):
     QTest.qWait(50)
 
 
-def test_page_title_header_in_content_not_topbar(app):
-    """F8 : le titre de page (QLabel#pageTitle) est dans le header de contenu,
-    la topbar ne contient plus que la recherche centree + le pill daemon."""
+def test_search_and_daemon_live_in_sidebar_not_topbar(app):
+    """Refonte sidebar 2026-12-13 : plus de topbar ; recherche et pastille daemon
+    sont dans la sidebar, le header de page reste dans le content_side."""
     from PySide6.QtWidgets import QLabel, QWidget
 
     window = _make_main_window()
-    topbar = window.findChild(QWidget, "topBar")
-    assert topbar is not None
-    assert topbar.findChild(QLabel, "pageTitle") is None  # plus de titre dans la topbar
+    assert window.findChild(QWidget, "topBar") is None      # topbar supprimée
+    assert window.findChildren(QLabel, "logo") == []      # plus de doublon de brand
+    assert window.search_btn.parent() is window.sidebar
+    assert window.daemon_label.parent() is window.sidebar
     title = window.findChild(QLabel, "pageTitle")
     assert title is not None
     assert title.parent() is window.content_side  # header du widget droit du splitter
-    assert topbar.findChild(QWidget, "contentSide") is None
     _close_window(window)
 
 
@@ -1108,12 +1108,11 @@ def test_on_section_updates_content_header(app):
     from pitare.i18n import tr
 
     window = _make_main_window()
-    topbar = window.findChild(QWidget, "topBar")
     window._on_section(1)  # Films
     assert window.stack.currentIndex() == 1
     assert window.page_title.isVisibleTo(window)
     assert window.page_title.text() == tr("nav.films")
-    assert window.page_title.parent() is not topbar  # header hors topbar
+    assert window.page_title.parent() is window.content_side  # header hors sidebar
     window._on_section(0)  # retour Recherche
     assert window.page_title.isVisibleTo(window)
     assert window.page_title.text() == tr("nav.search")
