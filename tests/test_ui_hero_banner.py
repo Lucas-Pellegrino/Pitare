@@ -305,6 +305,11 @@ def test_hero_cast_link_color_in_qss(app):
     assert tokens("dark")["muted"] in block
     assert "QLabel#castPrefix {" in qss
     assert "QLabel#heroCast" not in qss  # l'ancien label texte du casting est supprimé
+    # badges acteurs : texte blanc (sélecteur d'attribut [cast="true"])
+    assert 'QLabel#chip[cast="true"] {' in qss
+    block_cast = qss.split('QLabel#chip[cast="true"] {')[1].split("}")[0]
+    assert "#ffffff" in block_cast
+    assert 'QLabel#chip[cast="true"] a {' in qss
 
 
 def test_hero_top_row_left_aligned_and_poster_at_title_level(app):

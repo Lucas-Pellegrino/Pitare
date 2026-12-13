@@ -942,6 +942,7 @@ class MediaDetailPage(QWidget):
             name = str(m["name"])
             c = QLabel()
             c.setObjectName("chip")
+            c.setProperty("cast", True)  # badge acteur : texte blanc (QSS [cast="true"])
             character = m.get("character")
             if character:
                 c.setToolTip(f"{name} — {character}")

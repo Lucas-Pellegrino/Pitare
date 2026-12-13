@@ -67,6 +67,10 @@ QLabel#chip {{
 /* liens dans les chips (casting) : même couleur que le texte du chip */
 QLabel#chip a {{ color: {t['muted']}; font-weight: 600; text-decoration: none; }}
 QLabel#chip a:hover {{ text-decoration: underline; }}
+/* badges acteurs (casting) : texte blanc comme le reste du texte du hero */
+QLabel#chip[cast="true"] {{ color: #ffffff; }}
+QLabel#chip[cast="true"] a {{ color: #ffffff; }}
+QLabel#chip[cast="true"] a:hover {{ text-decoration: underline; }}
 
 /* --- pilules --- */
 QLabel#daemonPill, QPushButton#daemonPill {{

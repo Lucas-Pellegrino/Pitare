@@ -87,6 +87,7 @@ def test_cast_link_emits_person_requested(app, tmp_path, monkeypatch):
     _wait_workers(page)
     cast_chips = [page.cast_row.itemAt(i).widget() for i in range(page.cast_row.count())]
     link_chip = next(w for w in cast_chips if w is not None and "person:819" in w.text())
+    assert link_chip.property("cast") is True  # badge acteur = texte blanc (QSS [cast="true"])
     link_chip.linkActivated.emit("person:819")
     assert got == [819]
     page.close()
