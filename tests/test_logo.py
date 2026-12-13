@@ -78,3 +78,9 @@ def test_apply_settings_propage_accent_au_logo_et_au_loader(app, monkeypatch):
     assert window.titlebar.logo.accent() == "#00AA00"
     assert window.busy_spinner.color() == tokens("dark", "#00AA00")["accent_text"]
     _close_window(window)
+
+
+def test_spec_embarque_les_svg_du_logo():
+    with open("pitare.spec", encoding="utf-8") as f:
+        spec = f.read()
+    assert "assets/logo/pitare-mark.svg" in spec
