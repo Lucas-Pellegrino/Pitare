@@ -408,8 +408,13 @@ def main() -> int:
 
     # 07i: onglet anime, volet latéral des filtres ouvert (overlay)
     window.anime_tab.filters_btn.setChecked(True)
+    window.anime_tab.advanced_btn.setChecked(True)  # panneau avancé : GenrePicker chips visible
+    window.anime_tab._set_checked_genres(["Action"])  # chip cochée en accent pour la capture
+    wait_worker(window.anime_tab._worker, 8000)
     pump(app, 120)
     window.grab().save(str(OUT / "07i-anime-filter-drawer.png"))
+    window.anime_tab._set_checked_genres([])
+    window.anime_tab.advanced_btn.setChecked(False)
     window.anime_tab.filters_btn.setChecked(False)
     pump(app, 60)
 
@@ -425,18 +430,16 @@ def main() -> int:
     tab.year_filter.setCurrentIndex(tab.year_filter.findText("2024"))
     tab.rating_filter.setCurrentIndex(tab.rating_filter.findData(8.0))
     wait_worker(tab._worker, 8000)
-    tab.genre_mode.setCurrentIndex(tab.genre_mode.findData("not"))
-    for i in range(tab.genre_list.count()):
-        it = tab.genre_list.item(i)
-        if it.text() == "Action & Aventure":
-            it.setCheckState(Qt.CheckState.Checked)
+    tab.genre_picker.set_mode("not")
+    tab.genre_picker.set_checked([10759])  # Action & Aventure (id TMDB, stub genres shows)
     wait_worker(tab._worker, 8000)
     pump(app, 150)
     window.grab().save(str(OUT / "07j-anime-tmdb.png"))
     tab.filters_btn.setChecked(False)
     tab.year_filter.setCurrentIndex(0)
     tab.rating_filter.setCurrentIndex(0)
-    tab.genre_mode.setCurrentIndex(0)
+    tab.genre_picker.set_mode("in")
+    tab.genre_picker.set_checked([])
     wait_worker(tab._worker, 8000)
     pump(app, 60)
     window.anime_tab.list_filter.setCurrentIndex(0)
