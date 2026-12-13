@@ -185,21 +185,13 @@ class MainWindow(QMainWindow):
         )
         body.addWidget(self.sidebar)
 
-        # cote contenu : header de page (QLabel#pageTitle, 24px) au-dessus des vues
-        # empilees ; la topbar ne garde que recherche centree + pill daemon (F8)
+        # cote contenu : les vues empilees directement, sans header de page
+        # (supprimé 2026-12-13 : la sidebar suffit, ~32 px de hauteur gagnés)
         self.content_side = QWidget()
         self.content_side.setObjectName("contentSide")
         self.content_layout = QVBoxLayout(self.content_side)
         self.content_layout.setContentsMargins(16, 12, 16, 0)
         self.content_layout.setSpacing(0)
-        self.page_title = QLabel(tr("nav.search"))
-        self.page_title.setObjectName("pageTitle")
-        # u14 : le header est indenté de la marge des pages (12 px) pour s'aligner
-        # optiquement sur le contenu (cartes, barres de filtres) et non sur le bord du panneau
-        self.page_header_row = QHBoxLayout()
-        self.page_header_row.setContentsMargins(12, 0, 0, 0)
-        self.page_header_row.addWidget(self.page_title)
-        self.content_layout.addLayout(self.page_header_row)
         self.stack = QStackedWidget()
         self._stack_anims: list = []  # refs vivantes des animations de fondu
         self.content_layout.addWidget(self.stack, 1)
@@ -569,12 +561,12 @@ class MainWindow(QMainWindow):
         if os.environ.get("QT_QPA_PLATFORM") == "offscreen":
             duration = 0
         if index == self.stack.currentIndex():
-            self._sync_page_header(index)
+            self._sync_content_margins(index)
             return
         w = self.stack.widget(index)
         if w is None or duration <= 0:
             self.stack.setCurrentIndex(index)
-            self._sync_page_header(index)
+            self._sync_content_margins(index)
             return
         eff = QGraphicsOpacityEffect(w)
         w.setGraphicsEffect(eff)
@@ -585,7 +577,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         anim.start()
         self._stack_anims.append(anim)  # refs vivantes jusqu'à la fin
-        self._sync_page_header(index)
+        self._sync_content_margins(index)
 
     def _stop_play_workers(self) -> None:
         """Annule coopérativement les workers de lecture en vol (jamais terminate())."""
@@ -628,23 +620,13 @@ class MainWindow(QMainWindow):
             pass
         super().closeEvent(event)
 
-    def _section_titles(self) -> list[str]:
-        """Titres des sections de la sidebar (indexés par row)."""
-        return [tr("nav.search"), tr("nav.films"), tr("nav.series"), tr("nav.anime"), tr("nav.downloads"), tr("nav.library"), tr("nav.settings")]
-
-    def _sync_page_header(self, stack_index: int) -> None:
-        """Header de contenu : masqué sur la page détail plein écran (index 6),
-        sinon visible avec le titre de la section (row 6 -> index 7 du stack)."""
+    def _sync_content_margins(self, stack_index: int) -> None:
+        """Marges du panneau de contenu : page détail plein écran (index 6) en (0,0,0,0),
+        pages normales en (16,12,16,0). (Header de page #pageTitle supprimé 2026-12-13.)"""
         if stack_index == 6:
-            self.page_title.setVisible(False)
             self.content_layout.setContentsMargins(0, 0, 0, 0)  # détail vraiment plein écran
-            return
-        row = 6 if stack_index == 7 else stack_index
-        titles = self._section_titles()
-        self.page_title.setVisible(True)
-        self.content_layout.setContentsMargins(16, 12, 16, 0)
-        if 0 <= row < len(titles):
-            self.page_title.setText(titles[row])
+        else:
+            self.content_layout.setContentsMargins(16, 12, 16, 0)
 
     def _on_section(self, row: int) -> None:
         # row 6 de la sidebar = onglet Paramètres, stocké à l'index 7 du stack

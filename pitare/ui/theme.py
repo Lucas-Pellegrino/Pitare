@@ -32,7 +32,6 @@ QDialog {{
 }}
 
 /* --- typographie --- */
-QLabel#pageTitle {{ font-size: {ty['title']}px; font-weight: 700; letter-spacing: -0.01em; color: {t['text']}; }}
 QLabel#title {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}
 QLabel#sectionLabel {{
     font-size: {ty['caption']}px;

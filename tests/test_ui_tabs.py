@@ -1090,7 +1090,7 @@ def _close_window(window):
 
 def test_search_and_daemon_live_in_sidebar_not_topbar(app):
     """Refonte sidebar 2026-12-13 : plus de topbar ; recherche et pastille daemon
-    sont dans la sidebar, le header de page reste dans le content_side."""
+    sont dans la sidebar, et plus de header de page dans le content_side."""
     from PySide6.QtWidgets import QLabel, QWidget
 
     window = _make_main_window()
@@ -1098,73 +1098,38 @@ def test_search_and_daemon_live_in_sidebar_not_topbar(app):
     assert window.findChildren(QLabel, "logo") == []      # plus de doublon de brand
     assert window.search_btn.parent() is window.sidebar
     assert window.daemon_label.parent() is window.sidebar
-    title = window.findChild(QLabel, "pageTitle")
-    assert title is not None
-    assert title.parent() is window.content_side  # header du widget droit du splitter
+    assert window.findChild(QLabel, "pageTitle") is None  # header de page supprimé (2026-12-13)
+    assert not hasattr(window, "page_title")
     _close_window(window)
 
 
-def test_on_section_updates_content_header(app):
-    """Le header de contenu affiche le titre de la section courante (ex. Films)."""
-    from PySide6.QtWidgets import QWidget
-
-    from pitare.i18n import tr
+def test_no_content_header_on_sections(app):
+    """Header de page supprimé (2026-12-13) : aucun QLabel#pageTitle, marges conservées."""
+    from PySide6.QtWidgets import QLabel
 
     window = _make_main_window()
     window._on_section(1)  # Films
     assert window.stack.currentIndex() == 1
-    assert window.page_title.isVisibleTo(window)
-    assert window.page_title.text() == tr("nav.films")
-    assert window.page_title.parent() is window.content_side  # header hors sidebar
+    assert window.findChild(QLabel, "pageTitle") is None
+    m = window.content_layout.contentsMargins()
+    assert (m.left(), m.top(), m.right(), m.bottom()) == (16, 12, 16, 0)
     window._on_section(0)  # retour Recherche
-    assert window.page_title.isVisibleTo(window)
-    assert window.page_title.text() == tr("nav.search")
+    assert window.findChild(QLabel, "pageTitle") is None
     _close_window(window)
 
 
-def test_detail_page_hides_content_header(app):
-    """Page detail plein ecran (stack index 6) : header masque ; retour -> visible."""
-    from pitare.i18n import tr
-
+def test_detail_page_fullscreen_margins(app):
+    """Page détail plein écran (stack index 6) : marges à 0 ; retour -> marges normales."""
     window = _make_main_window()
     window._on_section(1)
-    assert window.page_title.isVisibleTo(window)
     window._switch_stack(6)  # page detail plein ecran
     assert window.stack.currentIndex() == 6
-    assert window.page_title.isHidden()
-    assert not window.page_title.isVisibleTo(window)
+    m = window.content_layout.contentsMargins()
+    assert (m.left(), m.top(), m.right(), m.bottom()) == (0, 0, 0, 0)
     window._switch_stack(0)  # retour a la vue d'origine
     assert window.stack.currentIndex() == 0
-    assert window.page_title.isVisibleTo(window)
-    assert window.page_title.text() == tr("nav.search")
-    _close_window(window)
-
-
-def test_page_header_x_aligns_with_page_content(app):
-    """u14 : alignement optique — le header de page a le même x que le contenu des pages
-    (marge de page de 12 px), mesuré aussi sur le premier item de la grille recherche."""
-    from PySide6.QtCore import QPoint, QSize
-    from PySide6.QtWidgets import QListWidgetItem
-
-    from pitare.ui.thumbnails import CARD_SIZE
-
-    window = _make_main_window()
-    window.resize(1280, 720)
-    window.show()
-    QTest.qWait(50)
-    grid = window.search_tab.grid
-    item = QListWidgetItem()
-    item.setSizeHint(CARD_SIZE + QSize(4, 4))
-    grid.addItem(item)
-    QTest.qWait(50)
-    # x du header vs x de la colonne de contenu, en coordonnées du content_side (niveau layout)
-    header_x = window.content_layout.contentsMargins().left() + window.page_header_row.contentsMargins().left()
-    content_x = window.content_layout.contentsMargins().left() + window.search_tab.layout().contentsMargins().left()
-    assert abs(header_x - content_x) <= 1, f"header x={header_x} != contenu x={content_x}"
-    # le premier item de la grille n'est pas à gauche du header (niveau pixel)
-    hdr_abs = window.page_title.mapTo(window.content_side, QPoint(0, 0)).x()
-    item_abs = grid.viewport().mapTo(window.content_side, grid.visualItemRect(item).topLeft()).x()
-    assert item_abs >= hdr_abs, f"carte x={item_abs} < header x={hdr_abs}"
+    m = window.content_layout.contentsMargins()
+    assert (m.left(), m.top(), m.right(), m.bottom()) == (16, 12, 16, 0)
     _close_window(window)
 
 
