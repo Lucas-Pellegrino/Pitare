@@ -64,6 +64,9 @@ QLabel#chip {{
     font-weight: 600;
     color: {t['muted']};
 }}
+/* liens dans les chips (casting) : même couleur que le texte du chip */
+QLabel#chip a {{ color: {t['muted']}; font-weight: 600; text-decoration: none; }}
+QLabel#chip a:hover {{ text-decoration: underline; }}
 
 /* --- pilules --- */
 QLabel#daemonPill, QPushButton#daemonPill {{
@@ -447,9 +450,8 @@ QLabel#heroTitle {{ color: #ffffff; font-size: 24px; font-weight: 700; }}
 QLabel#heroMeta {{ color: rgba(255,255,255,0.85); }}
 QLabel#heroTagline {{ color: rgba(255,255,255,0.7); font-size: 13px; font-style: italic; }}
 QLabel#heroOverview {{ color: rgba(255,255,255,0.85); font-size: 13px; }}
-QLabel#heroCast {{ color: rgba(255,255,255,0.88); font-size: 12px; }}
-QLabel#heroCast a {{ color: {t['accent_text']}; font-weight: 600; text-decoration: none; }}
-QLabel#heroCast a:hover {{ text-decoration: underline; }}
+QWidget#heroCastRow {{ background: transparent; }}
+QLabel#castPrefix {{ color: rgba(255,255,255,0.6); font-size: 12px; font-weight: 600; }}
 QLabel#heroBreadcrumb {{ color: rgba(255,255,255,0.6); font-size: 11px; font-weight: 700; text-transform: uppercase; }}
 QLabel#heroLibBadge {{ color: rgba(255,255,255,0.9); background: rgba(108,140,255,0.25); border: 1px solid rgba(108,140,255,0.5); border-radius: 6px; padding: 2px 8px; font-size: 11px; font-weight: 600; }}
 QLabel#heroPoster {{ border-radius: 10px; border: 1px solid rgba(255,255,255,0.18); background: rgba(0,0,0,0.35); }}

@@ -677,8 +677,11 @@ def test_detail_header_enriched_with_show_details(app):
     assert any("Drama" in c for c in chips)
     assert any("8 saisons" in c for c in chips)
     assert any("Termin\u00E9e" in c for c in chips)
-    assert "\u2605 8.5" in chips
-    assert "Emilia Clarke" in page.cast_label.text()
+    assert all("\u2605" not in c for c in chips)  # note retirée des chips (déjà dans meta)
+    assert "\u2605 8.5" in page.meta_label.text()
+    cast_chips = [page.cast_row.itemAt(i).widget() for i in range(page.cast_row.count())]
+    cast_texts = [w.text() for w in cast_chips if w is not None]
+    assert any("Emilia Clarke" in t for t in cast_texts)  # casting en badges
     assert page.overview_label.text() == "Winter is coming."
 
 

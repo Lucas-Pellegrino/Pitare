@@ -39,18 +39,13 @@ class HeroBanner(QWidget):
         self.setObjectName("heroBanner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        row = QHBoxLayout(self)
-        row.setContentsMargins(24, 24, 24, 16)
-        row.setSpacing(16)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(24, 20, 24, 16)
+        outer.setSpacing(10)
 
-        self.poster = QLabel()
-        self.poster.setFixedSize(POSTER_W, POSTER_H)
-        self.poster.setObjectName("heroPoster")
-        self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        row.addWidget(self.poster)
-
-        right = QVBoxLayout()
-        right.setSpacing(8)
+        # rangée du haut PLEINE LARGEUR et alignée à gauche : bouton retour (inséré
+        # en index 0 par la page détail) puis fil d'Ariane — plus au-dessus du seul
+        # bloc texte (qui la décalait vers le centre)
         top_row = QHBoxLayout()
         top_row.setSpacing(8)
         self.top_row = top_row  # rangée du haut (breadcrumb + bouton retour) : remplie par la page détail
@@ -62,7 +57,28 @@ class HeroBanner(QWidget):
         self.lib_badge.setObjectName("heroLibBadge")
         top_row.addWidget(self.lib_badge)
         self.lib_badge.setVisible(False)  # texte vide par défaut -> badge caché (N2)
-        right.addLayout(top_row)
+        outer.addLayout(top_row)
+
+        row = QHBoxLayout()
+        row.setSpacing(16)
+        outer.addLayout(row, 1)
+
+        self.poster = QLabel()
+        self.poster.setFixedSize(POSTER_W, POSTER_H)
+        self.poster.setObjectName("heroPoster")
+        self.poster.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        # Colonne du poster : le stretch pousse le poster en HAUT de la rangée,
+        # aligné sur le titre (avant : centré verticalement dans le hero, il
+        # démarrait bien en dessous du titre)
+        poster_col = QVBoxLayout()
+        poster_col.setContentsMargins(0, 0, 0, 0)
+        poster_col.addWidget(self.poster)
+        poster_col.addStretch(1)
+        row.addLayout(poster_col)
+
+        right = QVBoxLayout()
+        right.setSpacing(8)
+        row.addLayout(right, 1)
         self.title_label = QLabel("")
         self.title_label.setObjectName("heroTitle")
         self.title_label.setWordWrap(True)
@@ -111,15 +127,19 @@ class HeroBanner(QWidget):
         # PAS de hauteur max : le synopsis s'affiche en entier (la fiche scrolle) —
         # il était tronqué à 2 lignes (crop illisible)
         right.addWidget(self.overview_label)
-        self.cast_label = QLabel("")
-        self.cast_label.setObjectName("heroCast")
-        self.cast_label.setWordWrap(True)
-        right.addWidget(self.cast_label)
+        # casting en badges (comme les chips de tags) : rempli par la page détail
+        # (préfixe « Avec : » + un chip par acteur, lien person:<id> cliquable)
+        self.cast_widget = QWidget()
+        self.cast_widget.setObjectName("heroCastRow")
+        self.cast_row = FlowLayout(self.cast_widget)
+        self.cast_row.setContentsMargins(0, 0, 0, 0)
+        self.cast_row.setSpacing(6)
+        right.addWidget(self.cast_widget)
+        self.cast_widget.setVisible(False)  # aucun acteur -> rangée cachée
         right.addStretch(1)
         self.actions_row = QHBoxLayout()  # back / fav / track / lire remplis par la page détail
         self.actions_row.setSpacing(8)
         right.addLayout(self.actions_row)
-        row.addLayout(right, 1)
 
     def set_backdrop(self, pix: QPixmap | None) -> None:
         self._backdrop = pix if (pix is not None and not pix.isNull()) else None
@@ -180,8 +200,11 @@ class HeroBanner(QWidget):
         current = self.poster.pixmap()
         if current is None or current.isNull() or self._poster_is_placeholder:
             # cache single-slot keyed (titre, w, h) comme _fallback : un repaint ne
-            # regénère pas le placeholder du poster (u14)
-            pw, ph = self.poster.width(), self.poster.height()
+            # regénère pas le placeholder du poster (u14). Taille FIXE POSTER_W x
+            # POSTER_H (et pas la taille courante du widget, 640x480 au 1er paint) :
+            # sinon le sizeHint du QLabel (taille du pixmap) pollue le QHBoxLayout
+            # et décale le poster quand un alignement est posé sur l'item.
+            pw, ph = POSTER_W, POSTER_H
             pkey = (title, pw, ph)
             if self._poster_fallback_key != pkey:
                 self._poster_fallback = placeholder_pixmap(title, QSize(pw, ph), theme=self._theme)

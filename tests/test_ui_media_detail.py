@@ -85,8 +85,9 @@ def test_cast_link_emits_person_requested(app, tmp_path, monkeypatch):
     page.person_requested.connect(got.append)
     page.show_media(_movie_result())
     _wait_workers(page)
-    assert "person:819" in page.cast_label.text()
-    page.cast_label.linkActivated.emit("person:819")
+    cast_chips = [page.cast_row.itemAt(i).widget() for i in range(page.cast_row.count())]
+    link_chip = next(w for w in cast_chips if w is not None and "person:819" in w.text())
+    link_chip.linkActivated.emit("person:819")
     assert got == [819]
     page.close()
     page.deleteLater()

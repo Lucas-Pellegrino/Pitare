@@ -196,11 +196,9 @@ class MediaDetailPage(QWidget):
         self.chips_row = self.hero.chips_row
         self.overview_label = self.hero.overview_label
         self.tagline_label = self.hero.tagline_label
-        self.cast_label = self.hero.cast_label
-        # casting en liens cliquables : <a href="person:<tmdb_id>">Acteur</a>
-        self.cast_label.setTextFormat(Qt.TextFormat.RichText)
-        self.cast_label.setOpenExternalLinks(False)
-        self.cast_label.linkActivated.connect(self._on_cast_link)
+        # casting en badges (un chip par acteur) rempli par _fill_cast
+        self.cast_widget = self.hero.cast_widget
+        self.cast_row = self.hero.cast_row
 
         # liste de contenu (seasons / episodes) — lignes riches, grande zone cliquable
         self.list_area = QListWidget()
@@ -892,8 +890,7 @@ class MediaDetailPage(QWidget):
             if w is not None:
                 w.deleteLater()
         chips = []
-        if isinstance(rating, (int, float)):
-            chips.append(f"\u2605 {rating:.1f}")
+        # la note n'est PAS en chip : elle est déjà dans la ligne meta (évite le doublon)
         if extra.get("year"):
             chips.append(str(extra.get("year")))
         for g in (extra.get("genres") or []):
@@ -915,19 +912,8 @@ class MediaDetailPage(QWidget):
             c.setObjectName("chip")
             self.chips_row.addWidget(c)
         self.chips_row.addStretch(1)
-        # casting : liens cliquables person:<tmdb_id> quand l'id TMDB est connu
-        cast = extra.get("cast") or []
-        links = []
-        for m in cast[:6]:
-            if not isinstance(m, dict) or not m.get("name"):
-                continue
-            pid = m.get("tmdb_id")
-            name = str(m["name"])
-            if pid:
-                links.append(f'<a href="person:{int(pid)}" style="color:inherit;text-decoration:none">{name}</a>')
-            else:
-                links.append(name)
-        self.cast_label.setText((tr("detail.cast") + " " + ", ".join(links)) if links else "")
+        # casting en badges (un chip par acteur, lien person:<tmdb_id> cliquable)
+        self._fill_cast(extra.get("cast") or [])
         overview = extra.get("overview")
         self.overview_label.setText(str(overview) if overview else "")
         # bande-annonce : première vidéo YouTube de type Trailer
@@ -936,6 +922,38 @@ class MediaDetailPage(QWidget):
                        and v.get("site") == "YouTube" and v.get("type") == "Trailer" and v.get("key")), None)
         self._trailer_key = str(trailer["key"]) if trailer else ""
         self.trailer_btn.setVisible(bool(self._trailer_key))
+
+    def _fill_cast(self, cast: list) -> None:
+        """Casting en badges (comme les tags) : préfixe « Avec : » + un chip par acteur.
+
+        Chip en rich text avec lien person:<tmdb_id> quand l'id TMDB est connu
+        (cliquable -> page personne) ; rangée cachée sans acteur."""
+        while self.cast_row.count():
+            w = self.cast_row.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        entries = [m for m in (cast or [])[:8] if isinstance(m, dict) and m.get("name")]
+        if entries:
+            prefix = QLabel(tr("detail.cast"))
+            prefix.setObjectName("castPrefix")
+            self.cast_row.addWidget(prefix)
+        for m in entries:
+            pid = m.get("tmdb_id")
+            name = str(m["name"])
+            c = QLabel()
+            c.setObjectName("chip")
+            character = m.get("character")
+            if character:
+                c.setToolTip(f"{name} — {character}")
+            if pid:
+                c.setTextFormat(Qt.TextFormat.RichText)
+                c.setOpenExternalLinks(False)
+                c.setText(f'<a href="person:{int(pid)}" style="color:inherit;text-decoration:none">{name}</a>')
+                c.linkActivated.connect(self._on_cast_link)
+            else:
+                c.setText(name)
+            self.cast_row.addWidget(c)
+        self.cast_widget.setVisible(bool(entries))
 
     def _breadcrumb(self) -> str:
         names = {"media": "", "seasons": tr("detail.seasons"), "episodes": tr("detail.episodes"), "streams": tr("panel.streams")}
@@ -1076,7 +1094,7 @@ class MediaDetailPage(QWidget):
                     w.deleteLater()
             self.chips_row.addStretch(1)
             self.overview_label.setText(str(person.get("biography") or ""))
-            self.cast_label.setText("")
+            self._fill_cast([])
             self.trailer_btn.setVisible(False)
             self.hero.set_backdrop(None)
             pid = int(person.get("tmdb_id") or 0)

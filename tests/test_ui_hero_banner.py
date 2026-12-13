@@ -241,7 +241,11 @@ def test_hero_white_text_contrast_on_bright_backdrop(app):
     hero.title_label.setText("Kimetsu no Yaiba")
     hero.meta_label.setText("Série · ★ 8.6")
     hero.overview_label.setText("Un synopsis raisonnablement long pour occuper deux lignes dans le hero.")
-    hero.cast_label.setText("Avec : Natsuki Hanae, Akari Kito, Hiro Shimono")
+    for _name in ("Natsuki Hanae", "Akari Kito", "Hiro Shimono"):
+        _chip = QLabel(_name)
+        _chip.setObjectName("chip")
+        hero.cast_row.addWidget(_chip)
+    hero.cast_widget.setVisible(True)
     white = QPixmap(1000, 340)
     white.fill(QColor(255, 255, 255))
     hero.set_backdrop(white)
@@ -249,7 +253,7 @@ def test_hero_white_text_contrast_on_bright_backdrop(app):
     QTest.qWait(100)  # laisse paintEvent passer
     img = hero.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
     top = hero.meta_label.y()
-    bottom = hero.cast_label.y() + hero.cast_label.height()
+    bottom = hero.cast_widget.y() + hero.cast_widget.height()
     assert bottom > top
     lums = []
     for y in range(top, bottom, 2):
@@ -289,14 +293,40 @@ def test_hero_overview_not_clipped_hero_grows(app):
 
 
 def test_hero_cast_link_color_in_qss(app):
-    """Le casting est en liens cliquables : le QSS colore les <a> avec accent_text (lisible sur le scrim)."""
+    """Le casting est en badges (chips) avec liens cliquables : le QSS colore les
+    <a> des chips comme le texte du chip (muted), souligné au survol."""
     from pitare.ui.theme import stylesheet
     from pitare.ui.tokens import tokens
 
     qss = stylesheet("dark")
-    assert "QLabel#heroCast a {" in qss
-    assert tokens("dark")["accent_text"] in qss
-    assert "QLabel#heroCast {" in qss
-    # label cast plus lisible qu'avant (alpha 0.6 -> 0.88)
-    block = qss.split("QLabel#heroCast {")[1].split("}")[0]
-    assert "rgba(255,255,255,0.88)" in block
+    assert "QLabel#chip a {" in qss
+    assert "QLabel#chip a:hover {" in qss
+    block = qss.split("QLabel#chip a {")[1].split("}")[0]
+    assert tokens("dark")["muted"] in block
+    assert "QLabel#castPrefix {" in qss
+    assert "QLabel#heroCast" not in qss  # l'ancien label texte du casting est supprimé
+
+
+def test_hero_top_row_left_aligned_and_poster_at_title_level(app):
+    """Alignements fiche détail : bouton retour + fil d'Ariane à l'extrême gauche
+    du hero (rangée pleine largeur), et poster remonté au niveau du titre."""
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton
+
+    hero = HeroBanner()
+    hero.resize(1000, 460)
+    back = QPushButton("")
+    back.setFixedSize(36, 36)
+    hero.top_row.insertWidget(0, back)
+    hero.actions_row.addStretch(1)  # comme la page détail (boutons d'action à droite)
+    hero.breadcrumb.setText("KIMETSU NO YAIBA › SAISONS")
+    hero.title_label.setText("Kimetsu no Yaiba")
+    hero.show()
+    QTest.qWait(50)
+    margin = hero.layout().contentsMargins().left()  # marges du layout principal (24)
+    assert back.x() == margin  # bouton retour collé au bord gauche du hero
+    assert hero.breadcrumb.x() == margin + back.width() + hero.top_row.spacing()
+    assert hero.poster.x() == margin  # le poster est aligné à gauche aussi
+    assert abs(hero.poster.y() - hero.title_label.y()) <= 2  # poster au niveau du titre
+    hero.close()
+    hero.deleteLater()
