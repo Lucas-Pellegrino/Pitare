@@ -376,6 +376,8 @@ class MediaDetailPage(QWidget):
                 self._start_fetch("seasons", lambda: self._fetch_show_details(tmdb_id))
         else:
             # streams en NDJSON (patch daemon) : affichage au fur et a mesure des providers
+            # (branche film : streams_progressive délègue à search_movies_progressive —
+            # multi-query + route native /api/movies/{id}/streams, voir daemon/client.py)
             self._start_fetch(
                 "streams",
                 lambda progress_cb=None, streams_cb=None: self.client.streams_progressive(
