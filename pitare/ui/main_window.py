@@ -305,9 +305,9 @@ class MainWindow(QMainWindow):
         card_layout.setContentsMargins(32, 24, 32, 24)
         card_layout.setSpacing(16)
         card_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        from .spinner import Spinner
+        from .logo import Loader
 
-        self.busy_spinner = Spinner(36, tokens(settings.theme)["accent_text"], self.busy_card)
+        self.busy_spinner = Loader(36, tokens(settings.theme, settings.accent_color)["accent_text"], self.busy_card)
         card_layout.addWidget(self.busy_spinner, 0, Qt.AlignmentFlag.AlignCenter)
         self.busy_label = QLabel("")
         self.busy_label.setObjectName("busyText")

@@ -44,3 +44,25 @@ def test_logo_widget_affiche_et_recolore(app):
     assert w.pixmap() is not None and not w.pixmap().isNull()
     w.set_accent("#00AA00")
     assert w.accent() == "#00AA00"
+
+
+def test_loader_offscreen_arc_statique_sans_timer(app):
+    from pitare.ui.logo import Loader
+    ld = Loader(36, "#4F46E5")
+    ld.show()
+    assert not ld._timer.isActive()   # offscreen -> animations_enabled() False -> pas de timer
+    ld.repaint()                       # paintEvent (arc statique) ne plante pas
+    ld.hide()
+
+
+def test_loader_set_color(app):
+    from pitare.ui.logo import Loader
+    ld = Loader(36, "#4F46E5")
+    ld.set_color("#00AA00")
+    assert ld.color() == "#00AA00"
+
+
+def test_spinner_module_supprime():
+    import importlib
+    with pytest.raises(ImportError):
+        importlib.import_module("pitare.ui.spinner")

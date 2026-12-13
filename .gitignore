@@ -13,3 +13,5 @@ deb/
 pitare-windows-x64.zip
 .superpowers/
 .worktrees/
+/pitare.ico
+/pitare-preview.png
