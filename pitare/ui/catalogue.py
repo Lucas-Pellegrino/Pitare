@@ -25,7 +25,7 @@ from ..i18n import tr, tr_plural
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
-from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap, year_of
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compose_card, placeholder_pixmap, year_of
 
 # Listes TMDB par onglet : "movies" (Films) et "shows" (Séries / TV) — le daemon
 # ne connaît que ces deux kinds (api/movies/lists, api/shows/lists).
@@ -353,6 +353,7 @@ class CatalogueWidget(QWidget):
         llayout.setSpacing(8)
         self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
+        self.grid.set_card_icon_fn(self._card_icon)  # hover : overlay + meta (2026-12-13)
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
         self.grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : les lignes wrappent (row-major)
         self.grid.setWrapping(True)
@@ -818,6 +819,17 @@ class CatalogueWidget(QWidget):
             items.sort(key=_rating_of, reverse=True)
         return items
 
+    def _card_icon(self, item, hover: bool = False) -> None:
+        """Icône de la card (repos ou hover) : poster + chip qualité + badge année +
+        overlay + ligne meta au hover. Sert au rendu initial, à l'arrivée des
+        vignettes, au rethème ET au survol (set_card_icon_fn)."""
+        r = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(r, TorrentResult):
+            return
+        pix = self.loader.get(r.title) or placeholder_pixmap(r.title, theme=self._theme)
+        item.setIcon(compose_card(pix, r.title, r.quality, year=_year_of(r) or None, theme=self._theme,
+                                  hover=hover, meta=card_meta(r), **card_flags(r)))
+
     def _render_page(self) -> None:
         items = self._filtered()
         pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -832,7 +844,7 @@ class CatalogueWidget(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, r.quality, year=_year_of(r) or None, theme=self._theme, **card_flags(r)))
+            self._card_icon(item)
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             self.loader.request(r.title, url, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -883,21 +895,13 @@ class CatalogueWidget(QWidget):
         self._retheme_cards()  # u12 : recompose les cartes existantes avec le nouveau thème
 
     def _retheme_cards(self) -> None:
-        """u12 : recompose l'icône de chaque carte affichée avec self._theme, depuis le
-        pixmap en cache mémoire du loader ou le placeholder."""
-        for key, item in list(self._thumb_items.items()):
-            result = item.data(Qt.ItemDataRole.UserRole)
-            if not isinstance(result, TorrentResult):
-                continue
-            pix = self.loader.get(key) or placeholder_pixmap(result.title, theme=self._theme)
-            item.setIcon(compose_card(pix, result.title, result.quality, year=_year_of(result) or None, theme=self._theme, **card_flags(result)))
+        """u12 : recompose l'icône de chaque carte affichée avec self._theme (via _card_icon)."""
+        for item in list(self._thumb_items.values()):
+            self._card_icon(item)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
         item = self._thumb_items.get(key)
-        if item is None:
-            return
-        result = item.data(Qt.ItemDataRole.UserRole)
-        if isinstance(result, TorrentResult):
-            item.setIcon(compose_card(pix, result.title, result.quality, year=_year_of(result) or None, theme=self._theme, **card_flags(result)))
+        if item is not None:
+            self._card_icon(item)

@@ -42,7 +42,7 @@ from ..i18n import tr
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap, year_of
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_pixmap, year_of
 
 log = logging.getLogger(__name__)
 
@@ -311,6 +311,7 @@ class AnimeTab(QWidget):
 
         self.grid = CarouselList()
         self.grid.setObjectName("cardGrid")
+        self.grid.set_card_icon_fn(self._card_icon)  # hover : overlay + meta (2026-12-13)
         self.grid.setViewMode(QListWidget.ViewMode.IconMode)
         self.grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : les lignes wrappent (row-major)
         self.grid.setWrapping(True)
@@ -621,6 +622,16 @@ class AnimeTab(QWidget):
         self.retry_btn.setVisible(True)  # proposer de reessayer
         self._render_page()
 
+    def _card_icon(self, item, hover: bool = False) -> None:
+        """Icône de la card (repos ou hover) : poster + année + overlay/meta au hover.
+        Sert au rendu initial, à l'arrivée des vignettes, au rethème et au survol."""
+        r = item.data(Qt.ItemDataRole.UserRole)
+        if r is None:
+            return
+        pix = self.loader.get(r.title) or placeholder_pixmap(r.title, theme=self._theme)
+        item.setIcon(compose_card(pix, r.title, r.quality or "", year=year_of(r) or None,
+                                  theme=self._theme, hover=hover, meta=card_meta(r)))
+
     def _render_page(self) -> None:
         items = self.entries
         pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
@@ -636,7 +647,7 @@ class AnimeTab(QWidget):
             item.setToolTip(r.title)
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, "", year=year_of(r) or None, theme=self._theme))
+            self._card_icon(item)
             if e.cover:
                 self.loader.request(r.title, e.cover, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -683,18 +694,13 @@ class AnimeTab(QWidget):
         self._retheme_cards()  # u12 : recompose les cartes existantes avec le nouveau thème
 
     def _retheme_cards(self) -> None:
-        """u12 : recompose l'icône de chaque carte affichée avec self._theme, depuis le
-        pixmap en cache mémoire du loader ou le placeholder."""
-        for key, item in list(self._thumb_items.items()):
-            result = item.data(Qt.ItemDataRole.UserRole)
-            pix = self.loader.get(key) or placeholder_pixmap(result.title, theme=self._theme)
-            item.setIcon(compose_card(pix, result.title, result.quality, year=year_of(result) or None, theme=self._theme))
+        """u12 : recompose l'icône de chaque carte affichée avec self._theme (via _card_icon)."""
+        for item in list(self._thumb_items.values()):
+            self._card_icon(item)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
         item = self._thumb_items.get(key)
-        if item is None:
-            return
-        result = item.data(Qt.ItemDataRole.UserRole)
-        item.setIcon(compose_card(pix, result.title, result.quality, year=year_of(result) or None, theme=self._theme))
+        if item is not None:
+            self._card_icon(item)

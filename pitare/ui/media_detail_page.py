@@ -40,7 +40,7 @@ from ..i18n import tr, tr_plural
 from ..media import format_size
 from .carousel import CarouselList
 from .rows import NumericTableItem
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_for, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_for, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
 LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
@@ -316,6 +316,7 @@ class MediaDetailPage(QWidget):
         self.person_grid.setIconSize(CARD_SIZE)
         self.person_grid.setSpacing(16)
         self.person_grid.setWordWrap(True)
+        self.person_grid.set_card_icon_fn(self._person_card_icon)  # hover : overlay + meta
         self.person_grid.clicked.connect(self._on_person_card_clicked)
         self.person_grid.itemActivated.connect(self._on_person_card_clicked)
         self.person_grid.setVisible(False)
@@ -733,9 +734,17 @@ class MediaDetailPage(QWidget):
             # vignette de la grille filmographie (page personne)
             item = self._person_thumb_items.get(key)
             if item is not None:
-                r = item.data(Qt.ItemDataRole.UserRole)
-                if isinstance(r, TorrentResult):
-                    item.setIcon(compose_card(pix, r.title, r.quality, theme=self._theme))
+                self._person_card_icon(item)
+
+    def _person_card_icon(self, item, hover: bool = False) -> None:
+        """Icône d'une card de la filmographie (page personne), repos ou hover
+        (overlay + ligne meta). Sert au rendu, aux vignettes et au survol."""
+        r = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(r, TorrentResult):
+            return
+        pix = self.loader.get(r.title) or placeholder_pixmap(r.title, theme=self._theme)
+        item.setIcon(compose_card(pix, r.title, r.quality, theme=self._theme,
+                                  hover=hover, meta=card_meta(r)))
 
     # --- rendu ---------------------------------------------------------------
 
@@ -1087,7 +1096,7 @@ class MediaDetailPage(QWidget):
                 item.setSizeHint(CARD_SIZE + QSize(4, 4))
                 item.setData(Qt.ItemDataRole.UserRole, r)
                 item.setToolTip(r.title)
-                item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, r.quality, theme=self._theme))
+                self._person_card_icon(item)
                 self.person_grid.addItem(item)
                 self._person_thumb_items[r.title] = item
                 url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")

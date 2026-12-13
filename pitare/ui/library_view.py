@@ -35,7 +35,7 @@ from . import icons as ui_icons
 from .carousel import CarouselList
 from .empty_state import ICON_COLOR
 from .section import CollapsibleSection
-from .thumbnails import CARD_SIZE, ThumbnailLoader, compose_card, placeholder_pixmap
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_pixmap
 
 SECTION_KEYS = ("ongoing", "favorites", "tracking", "watched", "torrents", "history")
 
@@ -180,6 +180,7 @@ class LibraryView(QWidget):
         grid.setSpacing(16)
         grid.setWordWrap(True)
         grid.setMinimumHeight(CARD_SIZE.height() + 24)
+        grid.set_card_icon_fn(self._card_icon)  # hover : overlay + meta (2026-12-13)
         grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
         grid.itemActivated.connect(lambda _it, g=grid: self._on_card_clicked(g))  # Entrée clavier
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -308,6 +309,20 @@ class LibraryView(QWidget):
         self._active_section = None if self._active_section == key else key
         self.refresh()
 
+    def _card_icon(self, item, hover: bool = False) -> None:
+        """Icône d'une card bibliothèque (repos ou hover) : vignette + badge % +
+        barre de progression + overlay/meta au hover. Sert au rendu, aux vignettes,
+        au rethème et au survol (set_card_icon_fn)."""
+        w = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(w, dict):
+            return
+        title = w.get("last_title") or w.get("title") or w.get("work_key", "?")
+        key = w.get("work_key") or title
+        pix = self.loader.get(key) or placeholder_pixmap(title, theme=self._theme)
+        item.setIcon(compose_card(pix, title, w.get("_badge") or "",
+                                  progress=float(w.get("_progress") or -1.0),
+                                  theme=self._theme, hover=hover, meta=card_meta(w)))
+
     def _add_card(self, grid: QListWidget, w: dict) -> None:
         item = QListWidgetItem()
         item.setSizeHint(CARD_SIZE + QSize(4, 4))
@@ -329,7 +344,7 @@ class LibraryView(QWidget):
             badge = f"{progress * 100:.0f}%"
         w["_badge"] = badge
         w["_progress"] = progress
-        item.setIcon(compose_card(placeholder_pixmap(title, theme=self._theme), title, badge, progress=progress, theme=self._theme))
+        self._card_icon(item)
         url = w.get("poster") or w.get("image")
         if url:
             self.loader.request(key, url, title)
@@ -551,20 +566,12 @@ class LibraryView(QWidget):
     def _retheme_cards(self) -> None:
         """u12 : recompose l'icône de chaque carte affichée avec self._theme, depuis le
         pixmap en cache mémoire du loader ou le placeholder."""
-        for key, items in list(self._thumb_items.items()):
-            pix = self.loader.get(key)
+        for items in list(self._thumb_items.values()):
             for item in items:
-                w = item.data(Qt.ItemDataRole.UserRole)
-                if not isinstance(w, dict):
-                    continue
-                title = w.get("last_title") or w.get("title") or w.get("work_key", "?")
-                item.setIcon(compose_card(pix or placeholder_pixmap(title, theme=self._theme), title,
-                                          w.get("_badge") or "", progress=float(w.get("_progress") or -1.0), theme=self._theme))
+                self._card_icon(item)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
             return
         for item in self._thumb_items.get(key, []):
-            w = item.data(Qt.ItemDataRole.UserRole)
-            title = w.get("last_title") or w.get("title") or "?"
-            item.setIcon(compose_card(pix, title, w.get("_badge") or "", progress=float(w.get("_progress") or -1.0), theme=self._theme))
+            self._card_icon(item)

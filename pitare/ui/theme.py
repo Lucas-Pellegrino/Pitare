@@ -340,7 +340,7 @@ QListWidget#cardGrid::item {{
     transition: {m["fast"]}ms;
     background: transparent;
     border: 2px solid {t['border']};
-    border-radius: {r['card']}px;
+    border-radius: 0;  /* cards plein cadre (arrondis retires, 2026-12-13) ; r['card'] reste pour #busyCard */
     padding: 0px;
 }}
 QListWidget#cardGrid::item:hover {{ border: 2px solid {t['accent']}; background: {t['surface_2']}; }}

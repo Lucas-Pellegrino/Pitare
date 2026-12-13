@@ -410,3 +410,57 @@ def test_request_without_url_honours_initials_flag(app, tmp_path, monkeypatch):
     assert calls == [False, True]
     assert got == ["banner:1", "poster:1"]
     loader.stop()
+
+
+def test_compose_card_radius_zero_corners_opaque(app):
+    from pitare.ui.thumbnails import compose_card
+    img = compose_card(QPixmap(), "Dune", "1080p", year="2021").toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    # radius=0 par défaut : les 4 coins sont opaques (arrondis retirés)
+    for (x, y) in ((0, 0), (img.width() - 1, 0), (0, img.height() - 1), (img.width() - 1, img.height() - 1)):
+        assert img.pixelColor(x, y).alpha() == 255, f"coin ({x},{y}) transparent"
+    # radius explicite conserve l'arrondi
+    img_r = compose_card(QPixmap(), "Dune", "1080p", radius=16).toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert img_r.pixelColor(0, 0).alpha() == 0
+
+
+def _zone_luma(img, y0, y1):
+    s = 0
+    for yy in range(y0, y1):
+        for xx in range(0, img.width(), 8):
+            c = img.pixelColor(xx, yy)
+            s += c.red() + c.green() + c.blue()
+    return s
+
+
+def test_compose_card_hover_overlay_remonte(app):
+    from pitare.ui.thumbnails import compose_card
+    base = compose_card(QPixmap(), "Dune", "1080p").toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    hov = compose_card(QPixmap(), "Dune", "1080p", hover=True, meta="★ 7.8 · 2021 · Science-Fiction").toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    y0, y1 = int(CARD_SIZE.height() * 0.35), int(CARD_SIZE.height() * 0.45)
+    # au hover l'overlay remonte à 30% : la zone 35-45% est nettement plus sombre qu'au repos
+    assert _zone_luma(hov, y0, y1) < _zone_luma(base, y0, y1) * 0.85
+
+
+def test_card_meta_tmdb(app):
+    from pitare.ui.thumbnails import card_meta
+    from pitare.daemon.client import TorrentResult
+    r = TorrentResult(title="Dune", uri="", extra={"rating": 7.788, "year": 2021,
+                                                  "genres": ["Science Fiction", "Adventure", "Drama"]})
+    assert card_meta(r) == "★ 7.8 · 2021 · Science Fiction, Adventure"
+
+
+def test_card_meta_anime_score_sur_100_et_episodes(app):
+    from pitare.ui.thumbnails import card_meta
+    from pitare.daemon.client import TorrentResult
+    r = TorrentResult(title="Naruto", uri="", extra={
+        "vote_average": 82, "year": 2002,
+        "genres": [{"id": 1, "name": "Action"}, {"id": 2, "name": "Aventure"}],
+        "episodes_count": 220, "format": "TV"})
+    assert card_meta(r) == "★ 8.2 · 2002 · Action, Aventure · 220 ép. · TV"
+
+
+def test_card_meta_raw_torrent_vide(app):
+    from pitare.ui.thumbnails import card_meta
+    from pitare.daemon.client import TorrentResult
+    r = TorrentResult(title="Some.Torrent.1080p", uri="magnet:?xt=urn:btih:" + "0" * 40, quality="1080p")
+    assert card_meta(r) == ""

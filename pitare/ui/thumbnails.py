@@ -212,6 +212,46 @@ def year_of(r) -> str:
     return ""
 
 
+def card_meta(r) -> str:
+    """Ligne meta de la card, affichee au hover : '★ note · année · 2 genres max'.
+
+    Accepte un TorrentResult (lit `.extra`) ou directement un dict (entrées bibliothèque).
+    Sources : TMDB (search item / fiche) -> `rating`, `year`, `genres` (liste de noms) ;
+    AniList (via anime_to_result) -> `vote_average` (score /100 -> ramené /10), `genres`
+    (liste de dicts {name}), plus `episodes_count` et `format` pour les anime :
+    '★ 8.2 · 2002 · 220 ép. · TV'. Retourne '' si aucune info (torrents raw)."""
+    extra = r if isinstance(r, dict) else (r.extra if isinstance(getattr(r, "extra", None), dict) else {})
+    note = extra.get("rating", extra.get("vote_average"))
+    try:
+        note = float(note)
+    except (TypeError, ValueError):
+        note = None
+    if note is not None and note > 10:  # AniList score /100 -> /10
+        note = note / 10.0
+    year = year_of(r)
+    parts: list[str] = []
+    if note is not None and note > 0:
+        parts.append(f"★ {note:.1f}")
+    if year:
+        parts.append(year)
+    genres = extra.get("genres")
+    if isinstance(genres, list) and genres:
+        names = [g if isinstance(g, str) else str(g.get("name") or "") for g in genres]
+        names = [n for n in names if n]
+        if names:
+            parts.append(", ".join(names[:2]))
+    eps = extra.get("episodes_count")
+    if eps:
+        try:
+            parts.append(f"{int(eps)} ép.")
+        except (TypeError, ValueError):
+            pass
+    fmt = extra.get("format")
+    if fmt:
+        parts.append(str(fmt))
+    return " · ".join(parts)
+
+
 def _draw_chip(p: QPainter, text: str, right: int, top: int) -> None:
     """Pilule sombre translucide + texte blanc centre, ancree a droite (`right`) et en haut (`top`)."""
     p.setFont(QFont("DejaVu Sans", 10, QFont.Weight.Bold))
@@ -265,33 +305,49 @@ def elide_title_lines(title: str, font: QFont, max_width: int, max_lines: int = 
 
 def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None = None, progress: float = -1.0,
                  watched: bool = False, in_library: bool = False, year: str | None = None,
-                 theme: str = "dark") -> QPixmap:
-    """Carte média v2 (Nocturne) : poster 2:3, overlay dégradé doux démarrant à 55%,
-    chip qualité en pilule sombre translucide, titre 12px/600 avec ombre portée texte.
+                 theme: str = "dark", radius: int = 0, hover: bool = False, meta: str = "") -> QPixmap:
+    """Carte média v2 (Nocturne) : poster 2:3 PLEIN CADRE (radius=0 par défaut, arrondis
+    retires), overlay dégradé, chip qualité en pilule sombre translucide, titre 12px/600
+    avec ombre portée texte.
     `watched` dessine un badge coche en haut à gauche ; `in_library` un bookmark en bas à droite ;
     `progress` (0..1) une barre en bas ; `year` un badge année en haut à droite (même style que le
     chip qualité, qui passe alors juste en dessous). `theme` ne joue que sur le
     repli placeholder et l'overlay du bas : en light, overlay renforcé pour garder
-    le titre blanc >= 4.5:1 même sur un poster clair (WCAG AA, F12)."""
+    le titre blanc >= 4.5:1 même sur un poster clair (WCAG AA, F12).
+    `hover=True` : l'overlay remonte (depuis 30% de hauteur, plus opaque en bas) et la
+    ligne `meta` ('★ 7.8 · 2021 · Science-Fiction, Aventure', voir card_meta) s'affiche
+    en 10px au-dessus du titre — pattern Jellyfin/Overseerr en grille, sans scale."""
     accent = accent or ACCENT[600]  # défaut = accent de la palette (plus de hex en dur)
     card = QPixmap(CARD_SIZE)
     card.fill(Qt.GlobalColor.transparent)
     p = QPainter(card)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-    radius = 16
-    path_rect = card.rect().adjusted(0, 0, -1, -1)
+    # radius=0 -> clip sur le rect PLEIN (le adjusted(0,0,-1,-1) ne sert que pour
+    # l'arrondi, il rognerait les bords droit/bas même sans arrondi)
+    path_rect = card.rect() if radius <= 0 else card.rect().adjusted(0, 0, -1, -1)
     from PySide6.QtGui import QPainterPath
     path = QPainterPath()
-    path.addRoundedRect(path_rect, radius, radius)
+    path.addRoundedRect(path_rect, radius, radius)  # radius=0 -> rect plein cadre
     p.setClipPath(path)
     if poster.isNull():
         poster = placeholder_pixmap(title, CARD_SIZE, theme=theme)
     p.drawPixmap(card.rect(), poster.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
-    # overlay du bas : dark = fondu doux depuis 55% de hauteur (190/255 en bas) ;
+    # overlay du bas : au repos, dark = fondu doux depuis 55% de hauteur (190/255 en bas) ;
     # light = renforcé dès 45% (240/255 en bas, teinte fixe 10,12,16) pour que le
-    # titre blanc reste >= 4.5:1 même sur un poster/placeholder clair (WCAG AA, F12)
-    if theme == "light":
+    # titre blanc reste >= 4.5:1 même sur un poster/placeholder clair (WCAG AA, F12).
+    # Au hover, l'overlay remonte à 30% et monte en opacité pour révéler la ligne meta.
+    if hover:
+        start = CARD_SIZE.height() * 0.30
+        if theme == "light":
+            overlay = QLinearGradient(0, start, 0, CARD_SIZE.height())
+            overlay.setColorAt(0.0, QColor(10, 12, 16, 80))
+            overlay.setColorAt(1.0, QColor(10, 12, 16, 245))
+        else:
+            overlay = QLinearGradient(0, start, 0, CARD_SIZE.height())
+            overlay.setColorAt(0.0, QColor(0, 0, 0, 40))
+            overlay.setColorAt(1.0, QColor(0, 0, 0, 235))
+    elif theme == "light":
         overlay = QLinearGradient(0, CARD_SIZE.height() * 0.45, 0, CARD_SIZE.height())
         overlay.setColorAt(0.0, QColor(10, 12, 16, 60))
         overlay.setColorAt(1.0, QColor(10, 12, 16, 240))
@@ -330,7 +386,21 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None =
     flags = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom
     text = "\n".join(title_lines)
     n_lines = max(1, len(title_lines))
-    rect = QRect(10, CARD_SIZE.height() - 22 - n_lines * line_h, max_w, n_lines * line_h)  # marge sous le titre (bord arrondi + barre de progression)
+    rect = QRect(10, CARD_SIZE.height() - 22 - n_lines * line_h, max_w, n_lines * line_h)  # marge sous le titre (barre de progression)
+    # ligne meta au hover (★ note · année · genres), 1 ligne elidée, juste au-dessus du titre
+    if hover and meta:
+        meta_font = QFont("DejaVu Sans", 10)
+        meta_lines = elide_title_lines(meta, meta_font, max_w, 1)
+        if meta_lines:
+            m_h = QFontMetrics(meta_font).height() + 2
+            mrect = QRect(10, rect.top() - m_h - 2, max_w, m_h)
+            mtext = meta_lines[0]
+            p.setFont(meta_font)
+            p.setPen(QColor(0, 0, 0, 130))
+            p.drawText(mrect.adjusted(0, 1, 0, 1), int(flags), mtext)
+            p.setPen(QColor(255, 255, 255, 235))
+            p.drawText(mrect, int(flags), mtext)
+            p.setFont(title_font)
     p.setPen(QColor(0, 0, 0, 130))
     p.drawText(rect.adjusted(0, 1, 0, 1), int(flags), text)
     p.setPen(QColor(255, 255, 255))

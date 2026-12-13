@@ -45,7 +45,7 @@ from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
 from .section import CollapsibleSection
-from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, compose_card, placeholder_pixmap, year_of
+from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compose_card, placeholder_pixmap, year_of
 
 RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.seeds", "raw.col.source"]
 RAW_PAGE_SIZE = 50
@@ -117,8 +117,7 @@ class SearchTab(QWidget):
         self._search_gen = 0  # generation de recherche : un worker tmdb_more d'une recherche anterieure ne doit plus rien modifier
         self._graveyard: list = []  # workers annules : on garde la reference jusqu'a leur fin reelle
         self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
-        self._card_hover: dict[int, tuple] = {}  # id(item) -> (item, bd_key) hover preview
-        self._hover_state: tuple | None = None  # (grid, item, icône d'origine)
+        self._card_grids: list[tuple] = []  # (grid, thumb_map, chip_fn) — cards avec hover overlay+meta
         self._collapsed: dict[str, bool] = {}  # cle de section -> repliee
         self._grid_mode: dict[str, bool] = {}  # cle de section catalogue -> grille complete (sinon carrousel)
         self._resume_entry: dict | None = None  # entrée affichée dans le hero « Reprendre »
@@ -200,7 +199,6 @@ class SearchTab(QWidget):
             grid.setIconSize(CARD_SIZE)
             grid.setSpacing(16)
             grid.setWordWrap(True)
-            grid.viewport().installEventFilter(self)  # hover preview poster -> backdrop (R14)
             return grid
 
         def _make_section(title_key: str, key: str, allow_grid: bool = False, container=None):
@@ -216,6 +214,7 @@ class SearchTab(QWidget):
         self.local_grid.clicked.connect(self._on_open_local)  # simple clic, comme Catalogue/Anime
         self.local_grid.itemActivated.connect(self._on_open_local)  # Entrée clavier
         local_v.addWidget(self.local_grid)
+        self._register_card_grid(self.local_grid, self._local_thumb_items, lambda r: tr("search.local.chip"))
 
         self.sec_media, self.sec_media_header, media_v = _make_section("search.section.media", "media", allow_grid=True)
 
@@ -261,6 +260,7 @@ class SearchTab(QWidget):
         self.grid.clicked.connect(self._on_open_media)  # simple clic = ouvrir la fiche
         self.grid.itemActivated.connect(self._on_open_media)  # Entrée clavier
         media_v.addWidget(self.grid)
+        self._register_card_grid(self.grid, self._thumb_items, self._media_chip)
 
         # « Voir plus » : charge la page TMDB suivante (movie + show) quand total_pages > page
         self.media_more_btn = QPushButton(tr("search.media.more"))
@@ -274,6 +274,7 @@ class SearchTab(QWidget):
         self.anime_grid.clicked.connect(self._on_open_anime)
         self.anime_grid.itemActivated.connect(self._on_open_anime)  # Entrée clavier
         anime_v.addWidget(self.anime_grid)
+        self._register_card_grid(self.anime_grid, self._anime_thumb_items, self._anime_chip)
 
         self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents", "raw")
         self.raw_warning = QLabel(tr("search.raw.warning"))
@@ -910,6 +911,7 @@ class SearchTab(QWidget):
         self.trend_grid.clicked.connect(self._on_trend_clicked)
         self.trend_grid.itemActivated.connect(self._on_trend_clicked)  # Entrée clavier
         self.sec_trends.add_body(self.trend_grid)
+        self._register_card_grid(self.trend_grid, self._home_thumb_items, self._media_chip)
 
         self.sec_resume = CollapsibleSection(tr("home.resume"))
         self.sec_resume.setVisible(False)
@@ -976,7 +978,8 @@ class SearchTab(QWidget):
                 key = f"{r.title}#{n}"
                 n += 1
             self._home_thumb_items[key] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, self._media_chip(r), year=self._year_of(r) or None, theme=self._theme, **card_flags(r)))
+            item.setData(Qt.ItemDataRole.UserRole + 1, key)
+            self._card_icon(self.trend_grid, item)
             self.trend_grid.addItem(item)
             url = (
                 r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")
@@ -1165,6 +1168,25 @@ class SearchTab(QWidget):
             return str(r.extra.get("format") or "")  # l’année passe par year=
         return ""
 
+    def _register_card_grid(self, grid, thumb_map, chip_fn) -> None:
+        """Enregistre une grille de cards : hover = overlay + meta (2026-12-13), avec
+        backdrop à la place du poster si préchargé (R14)."""
+        self._card_grids.append((grid, thumb_map, chip_fn))
+        grid.set_card_icon_fn(lambda item, hover, g=grid: self._card_icon(g, item, hover))
+
+    def _card_icon(self, grid, item, hover: bool = False) -> None:
+        """Icône d'une card de recherche (repos ou hover) : au hover, backdrop si en
+        cache (R14) + overlay remonté + ligne meta (card_meta) ; sinon poster + badges."""
+        r = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(r, TorrentResult):
+            return
+        chip_fn = next((cf for g, _tm, cf in self._card_grids if g is grid), self._media_chip)
+        key = item.data(Qt.ItemDataRole.UserRole + 1) or r.title
+        pix = self.loader.get(key + ":bd") if hover else None  # backdrop préchargé (R14)
+        pix = pix or self.loader.get(key) or placeholder_pixmap(r.title, theme=self._theme)
+        item.setIcon(compose_card(pix, r.title, chip_fn(r), year=self._year_of(r) or None,
+                                  theme=self._theme, hover=hover, meta=card_meta(r), **card_flags(r)))
+
     def _render_grid_section(self, key, sec, grid, items, thumb_map, title_key, chip_fn) -> None:
         sec.setVisible(bool(items))
         if not items:
@@ -1187,16 +1209,14 @@ class SearchTab(QWidget):
                 key = f"{r.title}#{n}"
                 n += 1
             thumb_map[key] = item
-            item.setIcon(compose_card(placeholder_pixmap(r.title, theme=self._theme), r.title, chip_fn(r), year=self._year_of(r) or None, theme=self._theme, **card_flags(r)))
-            self._card_hover[id(item)] = (item, None)  # (item, bd_key) pour le hover preview
+            item.setData(Qt.ItemDataRole.UserRole + 1, key)  # clé vignette pour _card_icon (hover)
+            self._card_icon(grid, item)
             url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             if url:
                 self.loader.request(key, url, r.title)
             bd = r.extra.get("backdrop") if isinstance(r.extra, dict) else None
             if bd and bd != url:
-                bd_key = key + ":bd"
-                self._card_hover[id(item)] = (item, bd_key)
-                self.loader.request(bd_key, bd, r.title)  # précharge le backdrop pour le hover
+                self.loader.request(key + ":bd", bd, r.title)  # précharge le backdrop pour le hover (R14)
 
     def _repopulate_source_filter(self) -> None:
         """Combo source = « Toutes » (None) + sources distinctes des résultats, triées.
@@ -1323,49 +1343,6 @@ class SearchTab(QWidget):
         super().resizeEvent(event)
         self._adjust_heights()
 
-    # --- hover preview poster -> backdrop (R14) ----------------------------------
-
-    def eventFilter(self, obj, event):
-        from PySide6.QtCore import QEvent
-
-        if event.type() == QEvent.Type.MouseMove and isinstance(obj, QWidget):
-            grid = obj.parentWidget()
-            if isinstance(grid, QListWidget) and grid.objectName() == "cardGrid":
-                item = grid.itemAt(event.position().toPoint())
-                self._hover_preview(grid, item)
-        elif event.type() == QEvent.Type.Leave:
-            self._hover_preview(None, None)
-        return super().eventFilter(obj, event)
-
-    def _hover_preview(self, grid, item) -> None:
-        """Au survol d'une carte, affiche le backdrop (si en cache) à la place du poster."""
-        # restaure l'icône précédente
-        if self._hover_state is not None:
-            _g, old_item, old_icon = self._hover_state
-            if old_item is not None:
-                old_item.setIcon(old_icon)
-            self._hover_state = None
-        if grid is None or item is None:
-            return
-        entry = self._card_hover.get(id(item))
-        if not entry:
-            return
-        _it, bd_key = entry
-        if not bd_key:
-            return
-        bd = self.loader.get(bd_key)
-        if bd is None:
-            return
-        self._hover_state = (grid, item, item.icon())
-        from .thumbnails import compose_card
-
-        r = item.data(Qt.ItemDataRole.UserRole)
-        chip = self._media_chip(r) if isinstance(r, TorrentResult) else ""
-        item.setIcon(compose_card(bd, r.title if isinstance(r, TorrentResult) else "", chip,
-                                     year=(self._year_of(r) or None) if isinstance(r, TorrentResult) else None,
-                                     theme=self._theme,
-                                     **card_flags(r) if isinstance(r, TorrentResult) else {}))
-
     def set_theme(self, theme: str) -> None:
         """Propagates the theme to thumbnails/cards and the resume hero (F12)."""
         self._theme = theme
@@ -1376,18 +1353,9 @@ class SearchTab(QWidget):
     def _retheme_cards(self) -> None:
         """u12 : recompose l'icône de chaque carte affichée avec self._theme (changement de
         thème à chaud), depuis le pixmap en cache mémoire du loader ou le placeholder."""
-        for thumb_map, chip_fn in (
-            (self._local_thumb_items, lambda r: tr("search.local.chip")),
-            (self._thumb_items, self._media_chip),
-            (self._anime_thumb_items, self._anime_chip),
-            (self._home_thumb_items, self._media_chip),
-        ):
-            for key, item in list(thumb_map.items()):
-                result = item.data(Qt.ItemDataRole.UserRole)
-                if not isinstance(result, TorrentResult):
-                    continue
-                pix = self.loader.get(key) or placeholder_pixmap(result.title, theme=self._theme)
-                item.setIcon(compose_card(pix, result.title, chip_fn(result), year=year_of(result) or None, theme=self._theme, **card_flags(result)))
+        for grid, thumb_map, _chip_fn in self._card_grids:
+            for item in list(thumb_map.values()):
+                self._card_icon(grid, item)
 
     def _on_thumbnail(self, key: str, pix) -> None:
         if pix is None:
@@ -1395,18 +1363,10 @@ class SearchTab(QWidget):
         if key.startswith("resume:"):  # backdrop du hero « Reprendre » de la home
             self.resume_hero.set_backdrop(pix)
             return
-        for thumb_map, chip_fn in (
-            (self._local_thumb_items, lambda r: tr("search.local.chip")),
-            (self._thumb_items, self._media_chip),
-            (self._anime_thumb_items, self._anime_chip),
-            (self._home_thumb_items, self._media_chip),
-        ):
+        for grid, thumb_map, _chip_fn in self._card_grids:
             item = thumb_map.get(key)
-            if item is None:
-                continue
-            result = item.data(Qt.ItemDataRole.UserRole)
-            if isinstance(result, TorrentResult):
-                item.setIcon(compose_card(pix, result.title, chip_fn(result), year=self._year_of(result) or None, theme=self._theme, **card_flags(result)))
+            if item is not None:
+                self._card_icon(grid, item)
 
     def enqueue_row(self, row: int) -> None:
         """Emet enqueue_requested pour le torrent de la ligne `row` (testable sans menu)."""

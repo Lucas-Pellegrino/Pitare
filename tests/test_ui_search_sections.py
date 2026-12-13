@@ -280,23 +280,27 @@ def test_skeletons_shown_during_loading(app):
     tab.close()
 
 
-def test_hover_preview_poster_to_backdrop(app):
-    """R14 : au survol, la carte passe du poster au backdrop (cache mémoire), et revient au leave."""
+def test_hover_card_backdrop_et_restauration(app):
+    """Au survol d'une card (CarouselList.set_hover -> _card_icon hover=True), le backdrop
+    préchargé (R14) remplace le poster + overlay/meta ; au leave, la card est restaurée."""
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QPixmap
 
     tab = make_tab()
     grid = tab.grid
     item = grid.item(0)
     assert item is not None
-    original_icon = item.icon()
-    bd = QPixmap(200, 267)
-    bd.fill()
-    tab.loader.mem["bd:test"] = bd
-    tab._card_hover[id(item)] = (item, "bd:test")
-    tab._hover_preview(grid, item)
-    assert not item.icon().isNull() and item.icon().cacheKey() != original_icon.cacheKey()
-    tab._hover_preview(None, None)  # leave -> restaure le poster
-    assert item.icon().cacheKey() == original_icon.cacheKey()
+    key = item.data(Qt.ItemDataRole.UserRole + 1)  # clé vignette posée par _render_grid_section
+    assert key
+    from pitare.ui.thumbnails import CARD_SIZE
+    orig_img = item.icon().pixmap(CARD_SIZE).toImage()
+    bd = QPixmap(CARD_SIZE)
+    bd.fill()  # noir uni : pixels différents du placeholder
+    tab.loader.mem[key + ":bd"] = bd
+    grid.set_hover(item)  # survol -> hover=True (backdrop + overlay + meta)
+    assert item.icon().pixmap(CARD_SIZE).toImage() != orig_img
+    grid.set_hover(None)  # leave -> restaure l'icône de repos (mêmes pixels)
+    assert item.icon().pixmap(CARD_SIZE).toImage() == orig_img
     tab.close()
 
 
