@@ -121,3 +121,41 @@ def test_mica_desactive_en_offscreen(app):
     assert window._frameless  # frameless actif sur win32 même offscreen
     assert window._mica is False  # mais pas le Mica en offscreen
     _close_window(window)
+
+
+def test_physical_to_logical_conversion_dpr():
+    """WM_NCHITTEST envoie lParam en pixels PHYSIQUES ecran ; Qt6 (per-monitor DPI aware)
+    travaille en pixels logiques (device-independent) : il faut diviser par le DPR."""
+    from pitare.ui.titlebar import physical_to_logical
+
+    assert physical_to_logical(1440, 900, 1.5) == (960, 600)
+    assert physical_to_logical(102, 52, 2.0) == (51, 26)
+    assert physical_to_logical(100, 50, 1.0) == (100, 50)
+    assert physical_to_logical(100, 50, 0) == (100, 50)  # DPR invalide -> no-op
+
+
+def test_nchit_test_boutons_cliquables_a_150pct():
+    """Regression bug frameless HiDPI : a DPR 1.5, le lParam WM_NCHITTEST est en pixels
+    physiques. Sans conversion, le bouton close tombait en HTRIGHT (resize) au lieu
+    de HTCLIENT -> boutons min/max/close incliquables, bords de resize partout."""
+    from pitare.ui.titlebar import physical_to_logical
+
+    wl, hl = 960, 600  # fenetre en coordonnees logiques Qt
+    title = QRect(0, 0, wl, 40)
+    btns = [QRect(wl - 46 * 3, 0, 46, 40), QRect(wl - 46 * 2, 0, 46, 40), QRect(wl - 46, 0, 46, 40)]
+    dpr = 1.5
+    # centre du bouton close, exprime en pixels PHYSIQUES ecran (comme lParam)
+    cx, cy = int((wl - 23) * dpr), int(16 * dpr)
+    # AVEC conversion physique->logique (comportement voulu) : bouton cliquable
+    lx, ly = physical_to_logical(cx, cy, dpr)
+    assert hit_test(lx, ly, wl, hl, title, btns) == HTCLIENT
+    # SANS conversion (le bug) : le meme point tombait en resize
+    assert hit_test(cx, cy, wl, hl, title, btns) == HTRIGHT
+    # la titlebar (40 px logiques = 60 px physiques) reste zone de drag sur toute sa hauteur
+    lx, ly = physical_to_logical(int(480 * dpr), int(30 * dpr), dpr)
+    assert hit_test(lx, ly, wl, hl, title, btns) == HTCAPTION
+    # le bord droit ne commence qu'aux 6 derniers px logiques (9 px physiques a 150%)
+    lx, ly = physical_to_logical(int((wl - 3) * dpr), int(300 * dpr), dpr)
+    assert hit_test(lx, ly, wl, hl, title, btns) == HTRIGHT
+    lx, ly = physical_to_logical(int((wl - 20) * dpr), int(300 * dpr), dpr)
+    assert hit_test(lx, ly, wl, hl, title, btns) == HTCLIENT

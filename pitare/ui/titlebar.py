@@ -59,6 +59,16 @@ def hit_test(px: int, py: int, width: int, height: int,
     return HTCLIENT
 
 
+def physical_to_logical(x: int, y: int, dpr: float) -> tuple[int, int]:
+    """Convertit un point PHYSIQUE (pixels ecran natifs, ex. lParam de WM_NCHITTEST)
+    en point LOGIQUE Qt (device-independent). Qt6 est per-monitor DPI aware : sans cette
+    conversion, tout le hit-test est decale d'un facteur DPR (ex. 1.5 a 150%) et les
+    clics/boutons ne tombent pas au bon endroit."""
+    if not dpr or dpr <= 0:
+        return x, y
+    return int(round(x / dpr)), int(round(y / dpr))
+
+
 class TitleBar(QWidget):
     """Barre de titre custom : logo + nom à gauche (zone drag), contrôles à droite.
 

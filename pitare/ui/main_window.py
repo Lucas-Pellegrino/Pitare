@@ -113,24 +113,40 @@ class MainWindow(QMainWindow):
         self._daemon_timer.start()
 
         self.setWindowTitle(tr("app.title"))
-        if settings.window_geometry:
-            self.restoreGeometry(QByteArray.fromBase64(settings.window_geometry.encode("ascii")))
-        else:
-            self.resize(1280, 720)
-
-        central = QWidget(self)
-        root = QVBoxLayout(central)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
 
         # Fenêtre frameless + titlebar custom sur Windows (setting win11_frameless, kill-switch).
         # Hors win32 (macOS/Linux/offscreen CI) : barre de titre native, aucun changement.
+        # IMPORTANT : setWindowFlags AVANT restoreGeometry — changer les flags reset la
+        # géométrie (Qt recrée le handle natif) et la taille/position restaurée serait perdue.
         import sys as _sys
 
         self.titlebar = None
         self._frameless = bool(getattr(settings, "win11_frameless", True)) and _sys.platform.startswith("win")
         if self._frameless:
             self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint)
+
+        if settings.window_geometry and self.restoreGeometry(
+            QByteArray.fromBase64(settings.window_geometry.encode("ascii"))
+        ):
+            pass  # géométrie restaurée (Qt valide l'écran ; sinon retourne False)
+        else:
+            # restoreGeometry échoue si la géométrie sauvée est hors écran / l'écran a
+            # changé depuis : retombe sur la taille par défaut clampée à l'écran dispo
+            screen = self.screen()
+            avail = screen.availableGeometry() if screen is not None else None
+            w, h = 1280, 720
+            if avail is not None and not avail.isEmpty():
+                w, h = min(w, avail.width()), min(h, avail.height())
+                if not avail.contains(self.geometry()):
+                    self.move(avail.topLeft())
+            self.resize(w, h)
+
+        central = QWidget(self)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        if self._frameless:
             from .titlebar import TitleBar
 
             self.titlebar = TitleBar(self, tr)
@@ -351,13 +367,17 @@ class MainWindow(QMainWindow):
 
                 from PySide6.QtCore import QPoint
 
-                from .titlebar import HTCLIENT, WM_NCHITTEST, hit_test
+                from .titlebar import HTCLIENT, WM_NCHITTEST, hit_test, physical_to_logical
 
                 msg = wintypes.MSG.from_address(int(message))
                 if msg.message == WM_NCHITTEST:
                     x = wintypes.SHORT(msg.lParam & 0xFFFF).value
                     y = wintypes.SHORT((msg.lParam >> 16) & 0xFFFF).value
-                    pt = self.mapFromGlobal(QPoint(x, y))
+                    # lParam = pixels PHYSIQUES ecran ; Qt6 mapFromGlobal attend du
+                    # LOGIQUE (device-independent) -> diviser par le DPR de la fenetre,
+                    # sinon tout le hit-test est decale (boutons incliquables a != 100%)
+                    gx, gy = physical_to_logical(x, y, self.devicePixelRatioF())
+                    pt = self.mapFromGlobal(QPoint(gx, gy))
                     ht = self._nchit_test(pt.x(), pt.y())
                     if ht != HTCLIENT:
                         return True, ht
