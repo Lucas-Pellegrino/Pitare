@@ -99,10 +99,20 @@ class Stub(BaseHTTPRequestHandler):
             # liste paginée (list_page / trakt_page) : meta MediaItemPage
             self._json(dict(MEDIA, page=1, limit=100, total_pages=1,
                             total_results=len(MEDIA["items"])))
+        elif path == "/api/discover/params":
+            # patch 0004 : capacités discover (with_keywords + air_date.* côté shows)
+            self._json({"movies": ["with_genres", "with_original_language", "with_origin_country",
+                                   "with_keywords", "without_keywords", "vote_average.gte", "vote_count.gte",
+                                   "date.gte", "date.lte", "sort_by", "page", "limit", "lang", "with_cast"],
+                        "shows": ["with_genres", "with_original_language", "with_origin_country",
+                                  "with_keywords", "without_keywords", "vote_average.gte", "vote_count.gte",
+                                  "date.gte", "date.lte", "air_date.gte", "air_date.lte",
+                                  "sort_by", "page", "limit", "lang"]})
         elif path.endswith("/discover"):
-            # patch 0003 : /api/{movies|shows}/discover — stub 200 pour movies,
-            # 404 pour shows (montre le fallback by_genre côté client)
-            if "/shows/" in path:
+            # patch 0003/0004 : /api/{movies|shows}/discover — 404 pour shows SANS with_keywords
+            # (montre le fallback by_genre, capture 07h) ; 200 avec items sinon (movies, ou
+            # shows avec with_keywords = liste TMDB anime, capture 07j)
+            if "/shows/" in path and "with_keywords" not in self.path:
                 body = json.dumps({"error": "not found"}).encode()
                 self.send_response(404)
                 self.send_header("Content-Type", "application/json")
@@ -110,8 +120,8 @@ class Stub(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
             else:
-                self._json(dict(MEDIA, page=1, limit=100, total_pages=1,
-                                total_results=len(MEDIA["items"])))
+                self._json(dict(MEDIA, page=1, limit=24, total_pages=3,
+                                total_results=70))
         elif path.endswith("/genres"):
             if "/shows/" in path:
                 self._json([{"id": 10759, "name": "Action & Aventure"}, {"id": 18, "name": "Drame"},
@@ -395,6 +405,17 @@ def main() -> int:
     pump(app, 120)
     window.grab().save(str(OUT / "07i-anime-filter-drawer.png"))
     window.anime_tab.filters_btn.setChecked(False)
+    pump(app, 60)
+
+    # 07j: onglet anime, liste TMDB « Sorties récentes » (patch 0004 : /api/discover/params
+    # + /api/shows/discover 200 quand with_keywords est présent ; filtres AniList grisés)
+    tmdb_idx = [k for k, *_ in anime_tab_mod.LISTS].index("anime.list.tmdb_recent")
+    window.anime_tab.list_filter.setCurrentIndex(tmdb_idx)
+    wait_worker(window.anime_tab._worker, 8000)
+    pump(app, 120)
+    window.grab().save(str(OUT / "07j-anime-tmdb.png"))
+    window.anime_tab.list_filter.setCurrentIndex(0)
+    wait_worker(window.anime_tab._worker, 8000)
     pump(app, 60)
 
     d = EpisodeDialog("Ma serie S01", video_files(FILES))
