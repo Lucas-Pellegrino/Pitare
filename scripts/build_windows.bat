@@ -23,10 +23,13 @@ if not "%NEED_DAEMON%"=="1" (
   findstr /c:"shows/discover" build\bin\elementum.exe >nul 2>&1 || set "NEED_DAEMON=1"
 )
 if "%NEED_DAEMON%"=="1" (
-  echo Pull du daemon CI (artefact elementum-windows-x64)...
+  REM NB: pas de parentheses dans un echo a l'interieur d'un bloc if (...)
+  REM -> le parser cmd les prend pour des delimiteurs de bloc et plante.
+  echo Pull du daemon CI - artefact elementum-windows-x64...
   py -3.12 scripts\ensure_daemon.py --output build\bin\elementum.exe %DAEMON_ARGS%
   if errorlevel 1 (
-    echo ECHEC: pull du daemon CI a echoue & exit /b 1
+    echo ECHEC: pull du daemon CI a echoue
+    exit /b 1
   )
 ) else (
   echo INFO: build\bin\elementum.exe deja patche, reutilise
