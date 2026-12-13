@@ -12,6 +12,7 @@ from PySide6.QtCore import QEvent, QRect, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 from . import icons as ui_icons
+from .logo import LogoWidget
 from .tokens import tokens
 
 # Constantes Win32 (WM_NCHITTEST)
@@ -86,9 +87,9 @@ class TitleBar(QWidget):
         lay.setContentsMargins(12, 0, 0, 0)
         lay.setSpacing(8)
 
-        logo = QLabel("P")
-        logo.setObjectName("titleLogo")
-        lay.addWidget(logo)
+        self.logo = LogoWidget(size=20, accent=tokens(self._theme)["accent"], parent=self)
+        self.logo.setObjectName("titleLogo")
+        lay.addWidget(self.logo)
         name = QLabel(tr("app.title"))
         name.setObjectName("titleName")
         lay.addWidget(name)
@@ -135,10 +136,12 @@ class TitleBar(QWidget):
             self._refresh_max_icon()
         return super().eventFilter(obj, event)
 
-    def set_theme(self, theme: str) -> None:
-        """Recolore les icônes au changement de thème (appelé par MainWindow._propagate_theme)."""
+    def set_theme(self, theme: str, accent: str | None = None) -> None:
+        """Recolore les icônes et le logo au changement de thème / d'accent
+        (appelé par MainWindow._propagate_theme)."""
         self._theme = theme
         c = self._icon_color()
         self.min_btn.setIcon(ui_icons.icon("minimize", 16, c))
         self.max_btn.setIcon(ui_icons.icon("restore" if self._window.isMaximized() else "maximize", 16, c))
         self.close_btn.setIcon(ui_icons.icon("x", 16, c))
+        self.logo.set_accent(accent or tokens(theme)["accent"])

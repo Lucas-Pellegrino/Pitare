@@ -26,16 +26,15 @@ def _splash_pixmap(accent: str) -> QPixmap:
     grad.setColorAt(0.0, QColor(t["bg"]))
     grad.setColorAt(1.0, QColor(t["bg_rail"]))
     p.fillRect(pix.rect(), grad)
-    # pastille logo avec halo doux
+    # halo doux + logo vectoriel embarque (68 px logiques, rendu dpr 2 pour le HiDPI ;
+    # QPainter.drawPixmap suit le devicePixelRatio du pixmap source)
+    from .logo import logo_pixmap
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor(accent))
     p.setOpacity(0.25)
     p.drawRoundedRect(w // 2 - 38, 52, 76, 76, 18, 18)
     p.setOpacity(1.0)
-    p.drawRoundedRect(w // 2 - 34, 56, 68, 68, 16, 16)
-    p.setPen(QColor(255, 255, 255))
-    p.setFont(QFont("DejaVu Sans", 30, QFont.Weight.Bold))
-    p.drawText(w // 2 - 34, 56, 68, 68, Qt.AlignmentFlag.AlignCenter, "P")
+    p.drawPixmap(w // 2 - 34, 56, logo_pixmap(68, accent, dpr=2.0))
     p.setPen(QColor(t["text"]))
     p.setFont(QFont("DejaVu Sans", 24, QFont.Weight.Bold))
     p.drawText(0, 150, w, 34, Qt.AlignmentFlag.AlignCenter, tr("app.title"))

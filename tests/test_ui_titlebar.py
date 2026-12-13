@@ -197,3 +197,19 @@ def test_native_event_repond_toujours_htclient(app):
     g2 = window.mapToGlobal(QPoint(640, 20))
     assert send_nchit(g2.x(), g2.y()) == (True, HTCAPTION)
     _close_window(window)
+
+
+def test_titlebar_logo_widget(app):
+    """La titlebar affiche le logo vectoriel embarque (LogoWidget), recolorable."""
+    from pitare.i18n import tr
+    from pitare.ui.logo import LogoWidget
+
+    win = QMainWindow()
+    tb = TitleBar(win, tr)
+    logo = tb.findChild(LogoWidget, "titleLogo")
+    assert logo is not None                      # plus de QLabel("P")
+    assert logo.pixmap() is not None and not logo.pixmap().isNull()
+    tb.set_theme("dark", "#00AA00")              # signature etendue avec accent
+    assert logo.accent() == "#00AA00"
+    win.close()
+    win.deleteLater()
