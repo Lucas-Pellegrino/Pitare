@@ -31,13 +31,14 @@ from PySide6.QtWidgets import (
 from ..anime import (
     AniListError,
     TmdbResolver,
+    anime_tmdb_params,
     anime_to_result,
     browse_anime,
     browse_anime_page,
     genre_collection,
 )
 from ..config import default_config_dir
-from ..daemon.client import ElementumClient
+from ..daemon.client import ElementumClient, TorrentResult
 from ..i18n import tr
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
@@ -48,12 +49,19 @@ log = logging.getLogger(__name__)
 
 PAGE_SIZE = 24
 
+# (clé i18n, source, preset) : source "anilist" (browse AniList) ou "tmdb" (/api/{kind}/discover,
+# patch daemon 0004). Une entrée = UNE source : AniList et TMDB ne sont jamais mélangés.
 LISTS = [
-    ("anime.list.popular", {"sort": "POPULARITY_DESC"}),
-    ("anime.list.trending", {"sort": "TRENDING_DESC"}),
+    ("anime.list.popular", "anilist", {"sort": "POPULARITY_DESC"}),
+    ("anime.list.trending", "anilist", {"sort": "TRENDING_DESC"}),
     # 'Saison en cours' = saison AniList courante + statut RELEASING (vraiment a l'antenne)
-    ("anime.list.season", {"sort": "TRENDING_DESC", "current_season": True, "status": "RELEASING"}),
-    ("anime.list.top", {"sort": "SCORE_DESC"}),
+    ("anime.list.season", "anilist", {"sort": "TRENDING_DESC", "current_season": True, "status": "RELEASING"}),
+    ("anime.list.top", "anilist", {"sort": "SCORE_DESC"}),
+    # TMDB : with_genres=16 (Animation) + with_keywords=210024 ("anime") -> 100% ja (mesuré 2026-12-13)
+    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "min_votes": 5, "sort": "popularity.desc"}}),
+    ("anime.list.tmdb_popular", "tmdb", {"kind": "shows", "params": {"sort": "popularity.desc"}}),
+    ("anime.list.tmdb_top", "tmdb", {"kind": "shows", "params": {"sort": "vote_average.desc", "min_votes": 100}}),
+    ("anime.list.tmdb_movies", "tmdb", {"kind": "movies", "params": {"sort": "popularity.desc"}}),
 ]
 
 # Filtres proposes dans la barre (valeurs = enums AniList, None = "Tous")
@@ -130,6 +138,8 @@ class AnimeTab(QWidget):
         self._has_more = False   # PageInfo.hasNextPage
         self._total = 0          # PageInfo.total
         self._worker: _FetchWorker | None = None
+        self._tmdb_discover = True   # corrigé par /api/discover/params (patch 0004) au démarrage
+        self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
 
@@ -140,7 +150,7 @@ class AnimeTab(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(8)
         self.list_filter = QComboBox()
-        self.list_filter.addItems([tr(key) for key, _ in LISTS])
+        self.list_filter.addItems([tr(key) for key, _, _ in LISTS])
         self.list_filter.currentIndexChanged.connect(self._on_list_changed)
         bar.addWidget(self.list_filter)
         self.search_edit = QLineEdit()
@@ -350,6 +360,7 @@ class AnimeTab(QWidget):
         self._genre_worker: _FetchWorker | None = None
         self.reload()
         self._start_genres()
+        self._start_discover_caps()
 
     def _start_genres(self) -> None:
         """Charge la liste des genres AniList en arriere-plan (GenreCollection)."""
@@ -370,6 +381,76 @@ class AnimeTab(QWidget):
             item.setCheckState(Qt.CheckState.Unchecked)
             self.genre_list.addItem(item)
         self.genre_list.blockSignals(False)
+
+    # --- source TMDB (patch daemon 0004) : listes « TMDB · … », séparées d'AniList ---
+
+    def _current_list(self) -> tuple:
+        """Entrée (clé i18n, source, preset) actuellement sélectionnée dans la combo."""
+        return LISTS[self.list_filter.currentIndex()]
+
+    def _start_discover_caps(self) -> None:
+        """Détecte en arrière-plan si le daemon supporte with_keywords/air_date (patch 0004)."""
+        from .workers import bind_worker
+
+        worker = _FetchWorker(lambda: self.client.discover_params())
+        worker.done.connect(self._on_discover_caps)
+        worker.failed.connect(lambda msg: self._on_discover_caps({}))  # daemon ancien/indispo
+        bind_worker(self, "_caps_worker", worker)
+        worker.start()
+
+    def _on_discover_caps(self, params: dict) -> None:
+        shows = params.get("shows") or []
+        self._tmdb_discover = "with_keywords" in shows and "air_date.gte" in shows
+        self._apply_tmdb_availability()
+        self._update_source_ui()
+
+    def _apply_tmdb_availability(self) -> None:
+        """Grise (ou réactive) les entrées TMDB de la combo selon le support daemon. Si l'entrée
+        active est TMDB et non supportée, on retombe sur l'index 0 (AniList)."""
+        model = self.list_filter.model()
+        for i, (_key, source, _preset) in enumerate(LISTS):
+            if source != "tmdb":
+                continue
+            item = model.item(i)
+            if item is None:
+                continue
+            flags = item.flags()
+            if self._tmdb_discover:
+                flags |= Qt.ItemFlag.ItemIsEnabled
+                item.setToolTip("")
+            else:
+                flags &= ~Qt.ItemFlag.ItemIsEnabled
+                item.setToolTip(tr("anime.tmdb.unavailable"))
+            item.setFlags(flags)
+        if LISTS[self.list_filter.currentIndex()][1] == "tmdb" and not self._tmdb_discover:
+            self.list_filter.blockSignals(True)
+            self.list_filter.setCurrentIndex(0)
+            self.list_filter.blockSignals(False)
+            self.reload()
+
+    def _anilist_filter_widgets(self) -> list:
+        """Tous les contrôles de filtres AniList (grisés en source TMDB : pas de sens sur discover)."""
+        return [self.search_edit, self.format_filter, self.status_filter, self.year_filter,
+                self.rating_filter, self.sort_filter, self.advanced_btn, self.genre_mode,
+                self.genre_list, self.source_filter, self.country_filter, self.tag_filter,
+                self.duration_filter, self.episodes_filter, self.adult_check, self.filters_btn]
+
+    def _update_source_ui(self) -> None:
+        """A1 : en source TMDB, les filtres AniList sont grisés ; en source AniList, tout est actif."""
+        _key, source, _preset = self._current_list()
+        anilist_active = source == "anilist"
+        for w in self._anilist_filter_widgets():
+            w.setEnabled(anilist_active)
+
+    def _tmdb_request(self) -> tuple:
+        """(kind, params discover) de l'entrée TMDB sélectionnée."""
+        _key, _source, preset = self._current_list()
+        return preset.get("kind", "shows"), anime_tmdb_params(**preset.get("params", {}))
+
+    def _tmdb_page(self, kind: str, params: dict, page: int) -> tuple:
+        """Une page discover TMDB -> (items, has_more, total) dans le format d'_on_loaded."""
+        mp = self.client.discover_page(kind, params, page=page, limit=PAGE_SIZE)
+        return list(mp.items), int(mp.page) < int(mp.total_pages), int(mp.total_results)
 
     def _set_checked_genres(self, names: list, exclude: bool = False) -> None:
         """Coche les genres voulus (crees si absents) + pose le mode in/excl, puis recharge."""
@@ -400,7 +481,7 @@ class AnimeTab(QWidget):
         graveyard = getattr(self, "_graveyard", None)
         if graveyard is None:
             graveyard = self._graveyard = []
-        for attr in ("_worker", "_genre_worker"):
+        for attr in ("_worker", "_genre_worker", "_caps_worker"):
             worker = getattr(self, attr, None)
             setattr(self, attr, None)
             cancel_worker(worker, graveyard)
@@ -488,7 +569,11 @@ class AnimeTab(QWidget):
     def _update_chips(self) -> None:
         """Chips des filtres actifs : un chip par filtre non par défaut. Tous les
         filtres anime partent côté serveur : le reset remet le widget à défaut et
-        le signal connecté appelle reload()."""
+        le signal connecté appelle reload(). En source TMDB : aucun filtre AniList actif."""
+        if self._current_list()[1] == "tmdb":
+            self.chips.set_chips([])
+            self.filters_btn.setText(tr("catalog.filters"))
+            return
         chips = []
         if self.format_filter.currentData() is not None:
             chips.append(("format", f"{tr('anime.filter.format')} {self.format_filter.currentText()}",
@@ -503,7 +588,7 @@ class AnimeTab(QWidget):
             chips.append(("rating", f"{tr('anime.filter.rating')} {self.rating_filter.currentText()}",
                           lambda: self.rating_filter.setCurrentIndex(0)))
         # tri : chip seulement si la combo diffère du preset de la liste choisie
-        _, kwargs = LISTS[self.list_filter.currentIndex()]
+        _, _, kwargs = LISTS[self.list_filter.currentIndex()]
         preset_sort = kwargs.get("sort")
         if preset_sort and self.sort_filter.currentData() != preset_sort:
             idx = self.sort_filter.findData(preset_sort)
@@ -539,20 +624,29 @@ class AnimeTab(QWidget):
         self.filters_btn.setText(tr("catalog.filters") + (f" ({len(chips)})" if chips else ""))
 
     def _on_list_changed(self, idx: int) -> None:
-        """A5 : le preset de tri de la liste choisie synchronise la combo tri."""
-        _, kwargs = LISTS[idx]
-        sort = kwargs.get("sort")
-        if sort:
-            i = self.sort_filter.findData(sort)
-            if i >= 0:
-                self.sort_filter.blockSignals(True)
-                self.sort_filter.setCurrentIndex(i)
-                self.sort_filter.blockSignals(False)
+        """A5 : le preset de tri de la liste choisie synchronise la combo tri (AniList
+        seulement). Changement de source -> filtres AniList grisés/actifs, puis reload."""
+        _key, source, kwargs = LISTS[idx]
+        if source == "tmdb" and not self._tmdb_discover:
+            # entrée TMDB forcée alors que le daemon est trop ancien : retour AniList (index 0)
+            self.list_filter.blockSignals(True)
+            self.list_filter.setCurrentIndex(0)
+            self.list_filter.blockSignals(False)
+            return
+        if source == "anilist":
+            sort = kwargs.get("sort")
+            if sort:
+                i = self.sort_filter.findData(sort)
+                if i >= 0:
+                    self.sort_filter.blockSignals(True)
+                    self.sort_filter.setCurrentIndex(i)
+                    self.sort_filter.blockSignals(False)
+        self._update_source_ui()
         self.reload()
 
     def _request_args(self) -> tuple:
-        """(sort, search, filters) courants : preset de liste + filtres UI."""
-        _, kwargs = LISTS[self.list_filter.currentIndex()]
+        """(sort, search, filters) courants : preset de liste + filtres UI (source AniList)."""
+        _, _, kwargs = LISTS[self.list_filter.currentIndex()]
         kwargs = dict(kwargs)
         preset_filters = {}
         if kwargs.pop("current_season", False):
@@ -572,13 +666,19 @@ class AnimeTab(QWidget):
             self._release_worker()  # en cours -> annulé ; fini mais signal pas traité -> libéré ; on relance dans les deux cas
         self.page = 0
         self._anilist_page = 1  # on repart de la page 1 AniList (per_page = PAGE_SIZE)
-        sort, search, filters = self._request_args()
+        self._tmdb_page_num = 1  # idem pour la pagination discover TMDB
         self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
         self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
         self._update_chips()  # les chips reflètent les filtres dès le changement (avant le retour serveur)
-        self._start(lambda: (True,) + browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
-                                                          sort=sort, filters=filters))
+        _key, source, _preset = self._current_list()
+        if source == "tmdb" and self._tmdb_discover:
+            kind, params = self._tmdb_request()
+            self._start(lambda: (True,) + self._tmdb_page(kind, params, 1))
+        else:
+            sort, search, filters = self._request_args()
+            self._start(lambda: (True,) + browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
+                                                              sort=sort, filters=filters))
 
     def _on_search(self) -> None:
         self.reload()  # la recherche texte passe aussi par browse_anime (search + filtres)
@@ -608,9 +708,10 @@ class AnimeTab(QWidget):
         if first:
             self.entries = list(entries)
             self.page = 0
-        else:  # page AniList suivante : on append a la grille
+        else:  # page suivante (AniList ou discover TMDB) : on append a la grille
             self.entries.extend(entries)
             self._anilist_page = self._pending_page
+            self._tmdb_page_num = self._pending_page
         self._has_more = bool(has_more)
         self._total = total
         self._render_page()
@@ -639,8 +740,18 @@ class AnimeTab(QWidget):
         self.grid.clear()
         self._thumb_items.clear()
         for e in items[self.page * PAGE_SIZE:(self.page + 1) * PAGE_SIZE]:
-            tmdb_id = self.resolver.resolve(e)
-            r = anime_to_result(e, tmdb_id)
+            if isinstance(e, TorrentResult):
+                # source TMDB : l'item du daemon est déjà un TorrentResult (tmdb_id en extra),
+                # aucune résolution par titre (pas d'appel réseau TmdbResolver.resolve)
+                r = e
+                cover = ""
+                if isinstance(r.extra, dict):
+                    cover = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop") or ""
+            else:
+                # source AniList : résolution du tmdb_id par titre (cache disque)
+                tmdb_id = self.resolver.resolve(e)
+                r = anime_to_result(e, tmdb_id)
+                cover = e.cover
             item = QListWidgetItem()
             item.setSizeHint(CARD_SIZE + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
@@ -648,8 +759,8 @@ class AnimeTab(QWidget):
             self.grid.addItem(item)
             self._thumb_items[r.title] = item
             self._card_icon(item)
-            if e.cover:
-                self.loader.request(r.title, e.cover, r.title)
+            if cover:
+                self.loader.request(r.title, cover, r.title)
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1 or self._has_more)  # hasNextPage AniList
@@ -670,11 +781,17 @@ class AnimeTab(QWidget):
             self.page += 1
             self._render_page()
             return
-        # page client pleine : si AniList a une suite, la chercher (vraie pagination serveur)
+        # page client pleine : si la source a une suite, la chercher (vraie pagination serveur)
         if not self._has_more or (self._worker is not None and self._worker.isRunning()):
             return
         self._pending_page = self._anilist_page + 1
         page = self._pending_page
+        _key, source, _preset = self._current_list()
+        if source == "tmdb" and self._tmdb_discover:
+            self._pending_page = self._tmdb_page_num + 1
+            kind, params = self._tmdb_request()
+            self._start(lambda: (False,) + self._tmdb_page(kind, params, self._pending_page))
+            return
         sort, search, filters = self._request_args()
         self._start(lambda: (False,) + browse_anime_page(search=search, page=page, per_page=PAGE_SIZE,
                                                            sort=sort, filters=filters))

@@ -59,7 +59,8 @@ def _wait_worker(w, timeout=10.0):
 
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        workers = [x for x in (w._worker, getattr(w, "_genre_worker", None)) if x is not None and x.isRunning()]
+        workers = [x for x in (w._worker, getattr(w, "_genre_worker", None), getattr(w, "_caps_worker", None))
+                   if x is not None and x.isRunning()]
         for x in workers:
             x.wait(100)
         QTest.qWait(20)  # pompe les signaux done (queued) -> _on_loaded/_on_genres
@@ -74,6 +75,11 @@ class FakeClient:
 
     def search(self, q, t):
         return []
+
+    def discover_params(self):
+        """Daemon « récent » (patch 0004 présent) par défaut dans les tests."""
+        return {"movies": ["with_genres", "with_cast"],
+                "shows": ["with_genres", "with_keywords", "air_date.gte"]}
 
 
 def test_ui_anime_tab_renders_cards(app, browse_calls, tmp_path):
@@ -480,7 +486,7 @@ def test_sort_combo_syncs_with_list_preset(app, browse_calls, tmp_path):
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
     _wait_worker(tab)
-    idx = [key for key, _ in at.LISTS].index("anime.list.top")
+    idx = [key for key, *_ in at.LISTS].index("anime.list.top")
     tab.list_filter.setCurrentIndex(idx)
     assert _wait_worker(tab)
     assert tab.sort_filter.currentData() == "SCORE_DESC"
@@ -588,6 +594,147 @@ def test_anime_filter_drawer_overlay(app, browse_calls, tmp_path):
     w.filters_btn.setChecked(False)
     QTest.qWait(30)
     assert not w.drawer.isVisible()
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+# --- Source TMDB (patch daemon 0004) : listes « TMDB · … », jamais mélangées à AniList ---
+
+
+def _tmdb_item(i):
+    from pitare.daemon.client import TorrentResult
+
+    return TorrentResult(title=f"Anime TMDB {i}", uri="", media_type="show",
+                         extra={"id": 1000 + i, "tmdb_id": 1000 + i, "poster": "",
+                                "vote_average": 8.0, "year": 2025})
+
+
+class FakeTmdbClient(FakeClient):
+    """Client factice avec capacités discover (patch 0004) + discover_page enregistré."""
+
+    def __init__(self, caps=None, total_pages=3, total_results=70):
+        self._caps = caps if caps is not None else {
+            "movies": ["with_genres", "with_cast"],
+            "shows": ["with_genres", "with_keywords", "air_date.gte"],
+        }
+        self._total_pages = total_pages
+        self._total_results = total_results
+        self.discover_calls = []
+
+    def discover_params(self):
+        return self._caps
+
+    def discover_page(self, media_kind, params, page=1, limit=100):
+        from pitare.daemon.client import MediaPage
+
+        self.discover_calls.append({"kind": media_kind, "params": dict(params), "page": page, "limit": limit})
+        items = [_tmdb_item(i) for i in range(1, 25)]
+        return MediaPage(items=items, page=page, limit=limit,
+                         total_pages=self._total_pages, total_results=self._total_results)
+
+
+def _list_index(key):
+    import pitare.ui.anime_tab as at
+
+    return [i for i, (k, _s, _p) in enumerate(at.LISTS) if k == key][0]
+
+
+def test_tmdb_list_calls_discover_with_anime_params(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient()
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    assert client.discover_calls, "discover_page attendu en source TMDB"
+    last = client.discover_calls[-1]
+    assert last["kind"] == "shows" and last["page"] == 1
+    assert last["params"]["with_genres"] == "16"
+    assert last["params"]["with_keywords"] == "210024"
+    assert "air_date.gte" in last["params"] and "air_date.lte" in last["params"]
+    assert last["params"]["vote_count.gte"] == "5"
+    assert w.grid.count() == 24  # items TMDB rendus en cards
+    r = w.grid.item(0).data(Qt.ItemDataRole.UserRole)
+    assert r.title == "Anime TMDB 1" and r.extra["tmdb_id"] == 1001
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_source_disables_anilist_filters_and_back(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    assert w.search_edit.isEnabled() and w.format_filter.isEnabled()  # AniList par défaut
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    assert not w.search_edit.isEnabled()
+    assert not w.format_filter.isEnabled()
+    assert not w.genre_list.isEnabled()
+    assert not w.sort_filter.isEnabled()
+    w.list_filter.setCurrentIndex(0)  # retour AniList
+    _wait_worker(w)
+    assert w.search_edit.isEnabled() and w.format_filter.isEnabled()
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_movies_list_uses_movies_kind(app, browse_calls, tmp_path):
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient()
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_movies"))
+    _wait_worker(w)
+    assert client.discover_calls and client.discover_calls[-1]["kind"] == "movies"
+    assert client.discover_calls[-1]["params"]["with_keywords"] == "210024"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_entries_disabled_when_daemon_too_old(app, browse_calls, tmp_path, monkeypatch):
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient(caps={})  # daemon sans patch 0004 -> 404 -> {}
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)  # caps reçues
+    model = w.list_filter.model()
+    for key in ("anime.list.tmdb_recent", "anime.list.tmdb_popular",
+                "anime.list.tmdb_top", "anime.list.tmdb_movies"):
+        idx = _list_index(key)
+        flags = model.item(idx).flags()
+        assert not (flags & Qt.ItemFlag.ItemIsEnabled), f"{key} devrait être grisée"
+        assert model.item(idx).toolTip() != ""
+    # forcer la sélection d'une entrée TMDB -> retombe sur l'index 0 (AniList)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    assert w.list_filter.currentIndex() == 0
+    assert not client.discover_calls, "pas d'appel discover si daemon trop ancien"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_source_does_not_resolve_by_title(app, browse_calls, tmp_path, monkeypatch):
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient()
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+
+    def _boom(_entry):
+        raise AssertionError("resolver.resolve ne doit pas être appelé en source TMDB")
+
+    monkeypatch.setattr(w.resolver, "resolve", _boom)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_top"))
+    _wait_worker(w)
+    assert w.grid.count() == 24  # rendu direct depuis les items TMDB
     w.stop()
     w.loader.stop()
     w.deleteLater()
