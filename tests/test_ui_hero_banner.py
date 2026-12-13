@@ -261,3 +261,42 @@ def test_hero_white_text_contrast_on_bright_backdrop(app):
     assert contrast >= 4.5, f"contraste {contrast:.2f}:1 < 4.5:1 sur backdrop blanc"
     hero.close()
     hero.deleteLater()
+
+
+def test_hero_overview_not_clipped_hero_grows(app):
+    """Régression « synopsis crop » : plus de hauteur max à 2 lignes sur le label,
+    le hero a une hauteur MINIMALE de 340 px et grandit pour afficher tout le texte."""
+    from PySide6.QtTest import QTest
+
+    NO_CLAMP = 16777215  # QWIDGETSIZE_MAX (non exporté par ce build PySide6)
+    hero = HeroBanner()
+    assert hero.minimumHeight() == 340  # HERO_HEIGHT : min, pas fixe
+    assert hero.maximumHeight() >= NO_CLAMP
+    assert hero.overview_label.maximumHeight() >= NO_CLAMP  # plus de clamp 2 lignes
+    long_text = ("L'ascension fulgurante de Matt Hagen, de gamin des rues de Gotham à star hollywoodienne, "
+                 "est brutalement interrompue lorsqu'un baron du crime le laisse atrocement défiguré. ") * 6
+    hero.overview_label.setText(long_text)
+    hero.resize(1000, 340)
+    QTest.qWait(30)
+    needed = hero.overview_label.heightForWidth(hero.right if hasattr(hero, "right") else hero.width() - 48)
+    # tout le synopsis tient dans la hauteur allouée au label (pas de crop)
+    assert hero.overview_label.height() >= needed - 2
+    # et le hero a grandi au-delà du minimum pour contenir le texte
+    hero.adjustSize()
+    assert hero.sizeHint().height() > 340 or hero.overview_label.height() <= 2 * hero.overview_label.fontMetrics().lineSpacing()
+    hero.close()
+    hero.deleteLater()
+
+
+def test_hero_cast_link_color_in_qss(app):
+    """Le casting est en liens cliquables : le QSS colore les <a> avec accent_text (lisible sur le scrim)."""
+    from pitare.ui.theme import stylesheet
+    from pitare.ui.tokens import tokens
+
+    qss = stylesheet("dark")
+    assert "QLabel#heroCast a {" in qss
+    assert tokens("dark")["accent_text"] in qss
+    assert "QLabel#heroCast {" in qss
+    # label cast plus lisible qu'avant (alpha 0.6 -> 0.88)
+    block = qss.split("QLabel#heroCast {")[1].split("}")[0]
+    assert "rgba(255,255,255,0.88)" in block

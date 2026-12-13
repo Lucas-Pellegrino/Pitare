@@ -1,11 +1,13 @@
 """Hero banner de la fiche détail : backdrop TMDB + scrim dégradé (pattern Netflix/Plex).
 
-Hauteur fixe 340 px. paintEvent peint le backdrop (KeepAspectRatioByExpanding) puis un
-scrim linéaire (transparent en haut -> couleur de fond opaque en bas) pour la lisibilité
-du texte. Les widgets (poster, titre, meta, chips, synopsis, actions) sont des enfants
-positionnés par-dessus. Sans backdrop ni poster : placeholder dégradé + même scrim —
-SANS initiales pour le backdrop (N1 : un vrai backdrop n'en a pas), AVEC initiales
-pour le poster (placeholder_pixmap, comme les cartes).
+Hauteur MINIMALE 340 px : le hero grandit avec son contenu (synopsis complet lisible,
+pas de troncature) — la fiche est dans une zone scrollable. paintEvent peint le backdrop
+(KeepAspectRatioByExpanding) puis un scrim linéaire sur TOUTE la hauteur (transparent en
+haut -> couleur de fond opaque en bas) pour la lisibilité du texte. Les widgets (poster,
+titre, meta, chips, synopsis, actions) sont des enfants positionnés par-dessus. Sans
+backdrop ni poster : placeholder dégradé + même scrim — SANS initiales pour le backdrop
+(N1 : un vrai backdrop n'en a pas), AVEC initiales pour le poster (placeholder_pixmap,
+comme les cartes).
 """
 
 from __future__ import annotations
@@ -33,7 +35,7 @@ class HeroBanner(QWidget):
         self._theme = theme  # theme des placeholders de repli (F12)
         self._scaled_backdrop: QPixmap | None = None  # cache du backdrop scalé (paintEvent)
         self._scaled_key = None  # (id(source), w, h) du dernier scaling mis en cache
-        self.setFixedHeight(height)
+        self.setMinimumHeight(height)  # le hero grandit avec le synopsis (plus de hauteur fixe)
         self.setObjectName("heroBanner")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
@@ -106,7 +108,8 @@ class HeroBanner(QWidget):
         # horizontal = le layout peut le rétrécir, il wrape à la largeur disponible.
         self.overview_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self.overview_label.setMinimumWidth(0)
-        self.overview_label.setMaximumHeight(2 * self.overview_label.fontMetrics().lineSpacing() + 8)  # 2 lignes max
+        # PAS de hauteur max : le synopsis s'affiche en entier (la fiche scrolle) —
+        # il était tronqué à 2 lignes (crop illisible)
         right.addWidget(self.overview_label)
         self.cast_label = QLabel("")
         self.cast_label.setObjectName("heroCast")
@@ -202,11 +205,6 @@ class HeroBanner(QWidget):
         return self._scaled_backdrop
 
     def paintEvent(self, event) -> None:
-        # la police du QSS n'est appliquée qu'après le premier paint : on
-        # recalcule la hauteur max du synopsis (2 lignes) avec la vraie police
-        h = 2 * self.overview_label.fontMetrics().lineSpacing() + 6
-        if self.overview_label.maximumHeight() != h:
-            self.overview_label.setMaximumHeight(h)
         self._apply_placeholder()  # le titre peut arriver après set_backdrop(None)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)

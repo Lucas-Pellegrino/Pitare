@@ -186,12 +186,13 @@ def test_hero_banner_height_and_backdrop(app):
 
 
 def test_detail_page_uses_hero(app, tmp_path):
-    """La fiche détail a un hero (340px) avec les boutons d'action dedans."""
+    """La fiche détail a un hero (hauteur MINIMALE 340 px, il grandit avec le synopsis)
+    avec les boutons d'action dedans."""
     lib = Library(tmp_path / "lib.json")
     page = MediaDetailPage(client=StubClient())
     page.library = lib
     page.show_media(_movie_result())
-    assert page.hero.height() == 340
+    assert page.hero.height() >= 340  # min 340, grandit si le contenu dépasse (synopsis non tronqué)
     assert page.hero.isAncestorOf(page.back_btn)
     assert page.hero.isAncestorOf(page.fav_btn)
     page.close()
