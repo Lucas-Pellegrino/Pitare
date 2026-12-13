@@ -159,29 +159,19 @@ class MainWindow(QMainWindow):
         if self._mica:
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-        top_widget = QWidget()
-        top_widget.setObjectName("topBar")
-        top = QHBoxLayout(top_widget)
-        top.setContentsMargins(16, 12, 16, 12)
-        top.setSpacing(12)
-        # zone de recherche centrée façon Windows 11 : bouton qui ouvre la command palette (Ctrl+K)
-        top.addStretch(1)
+        # Recherche (bouton ouvrant la command palette, Ctrl+K) + pastille daemon :
+        # ils vivent dans la SIDEBAR (haut / pied de page) — plus de topbar, le
+        # contenu principal gagne toute la hauteur (~60 px).
         self.search_btn = QPushButton(tr("topbar.search.cta"))
-        self.search_btn.setObjectName("topSearch")
+        self.search_btn.setObjectName("sideSearch")
         self.search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.search_btn.setMaximumWidth(480)
         self.search_btn.setIcon(ui_icons.icon("search", 16, tokens(settings.theme)["faint"]))
         self.search_btn.setToolTip(tr("topbar.search.hint"))
         self.search_btn.clicked.connect(self._open_palette)
-        top.addWidget(self.search_btn)
-        top.addStretch(1)
         self.daemon_label = QPushButton("")
         self.daemon_label.setObjectName("daemonPill")
         self.daemon_label.setCursor(Qt.CursorShape.PointingHandCursor)
         self.daemon_label.clicked.connect(self._show_daemon_health)
-        shadow(self.daemon_label, level=0)
-        top.addWidget(self.daemon_label)
-        root.addWidget(top_widget)
 
         body = QSplitter(Qt.Orientation.Horizontal)
         root.addWidget(body, 1)
@@ -190,6 +180,8 @@ class MainWindow(QMainWindow):
             tr, settings.theme,
             collapsed=settings.sidebar_collapsed,
             on_toggle=self._on_sidebar_toggled,
+            search_btn=self.search_btn,
+            daemon_btn=self.daemon_label,
         )
         body.addWidget(self.sidebar)
 
@@ -710,7 +702,7 @@ class MainWindow(QMainWindow):
     def _on_health_done(self, h: dict) -> None:
         self._health = h  # la ref du worker est libérée au 'finished' (bind_worker)
         if h.get("online"):
-            self.daemon_label.setText(
+            self.sidebar.set_daemon_text(
                 tr("daemon.health.online").format(
                     version=h.get("version") or "?",
                     providers=f'{h["providers_enabled"]}/{h["providers_total"]}',
@@ -722,7 +714,7 @@ class MainWindow(QMainWindow):
                 f"QPushButton#daemonPill {{ background: {t['ok']}; color: #0A0C10; }}"
             )
         else:
-            self.daemon_label.setText(tr("daemon.offline"))
+            self.sidebar.set_daemon_text(tr("daemon.offline"))
             t = tokens(self.settings.theme)
             self.daemon_label.setStyleSheet(f"QPushButton#daemonPill {{ background: {t['danger']}; color: #ffffff; }}")
         self.daemon_label.setToolTip(self.client.base_url)
