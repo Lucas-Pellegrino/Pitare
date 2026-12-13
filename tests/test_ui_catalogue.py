@@ -701,7 +701,8 @@ def test_grid_wraps_items_to_next_row(app, tmp_path, monkeypatch):
     w.show()
     QTest.qWait(50)
     item_w = w.grid.card_size().width() + 4  # sizeHint = card_size + QSize(4, 4) (dynamique depuis 2026-12-13)
-    cols = max(1, w.grid.viewport().width() // (item_w + 16))
+    sp = w.grid.spacing()
+    cols = max(1, (w.grid.viewport().width() - 2 * sp - 1) // (item_w + sp))  # wrap: marges sp x2, n*(sizeHint+sp) <= vp-2sp
     assert cols >= 2, "fenêtre de test trop étroite pour conclure"
     r0 = w.grid.visualItemRect(w.grid.item(0))
     r1 = w.grid.visualItemRect(w.grid.item(1))

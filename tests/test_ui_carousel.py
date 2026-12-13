@@ -6,7 +6,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QListWidgetItem  # noqa: E402
+from PySide6.QtWidgets import QApplication, QListWidget, QListWidgetItem  # noqa: E402
 
 from pitare.ui.carousel import CarouselList  # noqa: E402
 
@@ -57,9 +57,11 @@ def test_clear_oublie_le_hover_sans_rappeler_la_fn(app):
 
 def _expected_card(w, sp=16):
     from PySide6.QtCore import QSize
-    cols = max(1, (w + sp) // (200 + sp))
-    cols = max(cols, -(-(w + sp) // (300 + sp)))
-    cw = max(200, min(300, (w - (cols - 1) * sp) // cols))
+    pad = 4  # sizeHint = card + QSize(4,4) ; wrap si sp + n*(sizeHint+sp) > viewport (mesuré)
+    avail = max(1, w - 2 * sp - 1)
+    cols = max(1, avail // (200 + pad + sp))
+    cols = max(cols, -(-avail // (300 + pad + sp)))
+    cw = max(200, min(300, avail // cols - pad - sp))
     return QSize(cw, round(cw * 267 / 200))
 
 
@@ -116,4 +118,41 @@ def test_dynamic_cards_off_keeps_card_size(app):
     grid.resize(500, 600)
     app.processEvents()
     assert grid.card_size() == CARD_SIZE
+    grid.close()
+
+
+def test_dynamic_cards_row_actually_fills_width(app):
+    """Régression 2026-12-13 : le wrap QListView IconMode se fait selon le sizeHint
+    (card + 4 px), pas iconSize — la ligne remplie ne doit pas laisser de grand gap."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtTest import QTest
+
+    grid = CarouselList()
+    grid.setSpacing(16)
+    grid.setViewMode(QListWidget.ViewMode.IconMode)
+    grid.setFlow(QListWidget.Flow.LeftToRight)
+    grid.setWrapping(True)
+    grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+    grid.set_dynamic_cards(True)
+    grid.card_size_changed.connect(
+        lambda size: [grid.item(i).setSizeHint(size + QSize(4, 4)) for i in range(grid.count())])
+    for i in range(24):
+        item = QListWidgetItem()
+        item.setSizeHint(grid.card_size() + QSize(4, 4))
+        grid.addItem(item)
+    grid.resize(1400, 800)
+    grid.show()
+    app.processEvents()
+    QTest.qWait(80)
+    app.processEvents()
+    vp = grid.viewport().width()
+    size = grid.card_size()
+    y0 = grid.visualItemRect(grid.item(0)).y()
+    row0 = [grid.visualItemRect(grid.item(i)) for i in range(grid.count())
+            if grid.visualItemRect(grid.item(i)).y() == y0]
+    right = max(r.x() + r.width() for r in row0)
+    gap = vp - right
+    assert gap <= size.width() + grid.spacing(), f"gap trop grand: {gap} (card={size.width()}, vp={vp})"
+    # la ligne couvre au moins les 2/3 de la largeur
+    assert right >= vp * 0.66, f"ligne trop courte: right={right} vp={vp}"
     grid.close()

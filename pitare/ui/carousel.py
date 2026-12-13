@@ -14,6 +14,8 @@ Au survol d'un item, l'ancien est restauré (hover=False) et le nouveau recompos
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QListWidget
 
@@ -42,6 +44,8 @@ class CarouselList(QListWidget):
         self._dynamic_cards = False
         self._card_size = CARD_SIZE
         self._refitting = False
+        self._refit_times: list[float] = []  # garde-fou anti-oscillation (scrollbar <-> taille)
+        self._last_refit_w = -1
         self.setMouseTracking(True)
         # la scrollbar verticale rétrécit le viewport sans resize du widget
         self.verticalScrollBar().rangeChanged.connect(lambda *_: self._refit())
@@ -67,19 +71,32 @@ class CarouselList(QListWidget):
         self.card_size_changed.emit(size)
 
     def _compute_card_size(self, w: int) -> QSize:
+        # QListView IconMode wrappe si sp + n*(sizeHint + sp) > viewport (marge de
+        # `spacing` des deux côtés, sizeHint = card + QSize(4,4)) — mesuré offscreen.
+        # On calcule la card pour que la ligne remplisse exactement, sans gap à droite.
         sp = self.spacing()
-        cols = max(1, (w + sp) // (CARD_MIN_W + sp))
-        cols = max(cols, -(-(w + sp) // (CARD_MAX_W + sp)))  # assez de colonnes pour rester <= max
-        cw = (w - (cols - 1) * sp) // cols
+        pad = 4
+        avail = max(1, w - 2 * sp - 1)  # marges gauche+droite = sp chacune, wrap strict (-1)
+        cols = max(1, avail // (CARD_MIN_W + pad + sp))
+        cols = max(cols, -(-avail // (CARD_MAX_W + pad + sp)))  # assez de colonnes pour rester <= max
+        cw = avail // cols - pad - sp
         cw = max(CARD_MIN_W, min(CARD_MAX_W, cw))
         return QSize(cw, round(cw * 267 / 200))
 
     def _refit(self) -> None:
         if not self._dynamic_cards or self._refitting:
             return
+        w = self.viewport().width()
+        now = time.monotonic()
+        self._refit_times = [t for t in self._refit_times if now - t < 0.5]
+        big_change = abs(w - self._last_refit_w) > 8
+        if not big_change and len(self._refit_times) >= 8:
+            return  # oscillation scrollbar <-> taille : on garde la dernière taille
+        self._refit_times.append(now)
+        self._last_refit_w = w
         self._refitting = True  # setIconSize relayout -> rangeChanged : pas de récursion
         try:
-            self._set_card_size(self._compute_card_size(self.viewport().width()))
+            self._set_card_size(self._compute_card_size(w))
         finally:
             self._refitting = False
 
