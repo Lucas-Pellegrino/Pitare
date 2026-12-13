@@ -14,19 +14,78 @@ Au survol d'un item, l'ancien est restauré (hover=False) et le nouveau recompos
 
 from __future__ import annotations
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QListWidget
+
+from .thumbnails import CARD_SIZE
+
+# Cards dynamiques (grilles pleine largeur) : la largeur de card est calculée depuis la
+# largeur du viewport, clampée dans [CARD_MIN_W, CARD_MAX_W], ratio 2:3 conservé.
+CARD_MIN_W = 200
+CARD_MAX_W = 300
 
 
 class CarouselList(QListWidget):
     """QListWidget carrousel (flow horizontal) dont le minimum horizontal est une carte,
-    avec survol des cards via set_card_icon_fn."""
+    avec survol des cards via set_card_icon_fn.
+
+    Mode « cards dynamiques » (set_dynamic_cards(True), grilles qui wrappent) : la taille
+    des cards est recalculée à chaque resize pour remplir toute la largeur du viewport
+    (plus de vide latéral), et card_size_changed(QSize) est émis quand elle change."""
+
+    card_size_changed = Signal(QSize)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._card_icon_fn = None
         self._hover_item = None
+        self._dynamic_cards = False
+        self._card_size = CARD_SIZE
+        self._refitting = False
         self.setMouseTracking(True)
+        # la scrollbar verticale rétrécit le viewport sans resize du widget
+        self.verticalScrollBar().rangeChanged.connect(lambda *_: self._refit())
+
+    def set_dynamic_cards(self, on: bool) -> None:
+        """Active/désactive le redimensionnement des cards à la largeur du viewport."""
+        if self._dynamic_cards == on:
+            return
+        self._dynamic_cards = on
+        if not on:
+            self._set_card_size(CARD_SIZE)
+        self._refit()
+
+    def card_size(self) -> QSize:
+        """Taille courante des cards (CARD_SIZE si le mode dynamique est off)."""
+        return self._card_size
+
+    def _set_card_size(self, size: QSize) -> None:
+        if size == self._card_size:
+            return
+        self._card_size = size
+        self.setIconSize(size)
+        self.card_size_changed.emit(size)
+
+    def _compute_card_size(self, w: int) -> QSize:
+        sp = self.spacing()
+        cols = max(1, (w + sp) // (CARD_MIN_W + sp))
+        cols = max(cols, -(-(w + sp) // (CARD_MAX_W + sp)))  # assez de colonnes pour rester <= max
+        cw = (w - (cols - 1) * sp) // cols
+        cw = max(CARD_MIN_W, min(CARD_MAX_W, cw))
+        return QSize(cw, round(cw * 267 / 200))
+
+    def _refit(self) -> None:
+        if not self._dynamic_cards or self._refitting:
+            return
+        self._refitting = True  # setIconSize relayout -> rangeChanged : pas de récursion
+        try:
+            self._set_card_size(self._compute_card_size(self.viewport().width()))
+        finally:
+            self._refitting = False
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._refit()
 
     def set_card_icon_fn(self, fn) -> None:
         """fn(item, hover) recompose l'icône de la card au survol / à la sortie."""
