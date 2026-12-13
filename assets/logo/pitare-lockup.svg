@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 100" width="330" height="100">
+  <defs>
+    <linearGradient id="pitareAccentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop id="accentStopPrimary" offset="0%" stop-color="#8B5CF6"/>
+      <stop id="accentStopLight" offset="100%" stop-color="#38BDF8"/>
+    </linearGradient>
+  </defs>
+  <g id="pitare-mark">
+    <path id="badge-bg" fill="#131926" stroke="url(#pitareAccentGrad)" stroke-width="5.5" d="M 26.5 8 L 73.5 8 A 18.5 18.5 0 0 1 92 26.5 L 92 73.5 A 18.5 18.5 0 0 1 73.5 92 L 26.5 92 A 18.5 18.5 0 0 1 8 73.5 L 8 26.5 A 18.5 18.5 0 0 1 26.5 8 Z"/>
+    <path id="monogram-p-stem" fill="#F8FAFC" d="M 33 27 L 41 27 L 41 73 L 33 73 Z"/>
+    <path id="monogram-p-loop" fill="#F8FAFC" d="M 41 27 L 55 27 C 68 27 72 48 56 51 L 41 51 L 41 43 L 54.5 43 C 61 43 61 35 54.5 35 L 41 35 Z"/>
+    <path id="monogram-play" class="accent-fill" fill="url(#pitareAccentGrad)" d="M 49 53 L 68 63.5 L 49 74 Z"/>
+  </g>
+  <g id="pitare-wordmark">
+
+  <!-- P -->
+  <path fill="#F8FAFC" d="M 114 28 L 122 28 L 122 72 L 114 72 Z M 122 28 L 135 28 C 147 28 147 51 135 51 L 122 51 L 122 43.5 L 134 43.5 C 139 43.5 139 35.5 134 35.5 L 122 35.5 Z"/>
+  <!-- i -->
+  <path fill="#F8FAFC" d="M 155 28 L 163 28 L 163 35.5 L 155 35.5 Z M 155 41 L 163 41 L 163 72 L 155 72 Z"/>
+  <!-- t -->
+  <path fill="#F8FAFC" d="M 176 31 L 184 31 L 184 41 L 192 41 L 192 48 L 184 48 L 184 62 C 184 64.5 185.5 65.5 188.5 65.5 L 192 65.5 L 192 72 L 186.5 72 C 179.5 72 176 68.5 176 62 L 176 48 L 171 48 L 171 41 L 176 41 Z"/>
+  <!-- a -->
+  <path fill="#F8FAFC" fill-rule="evenodd" d="M 213 40.5 C 222.5 40.5 228 46 228 55 L 228 72 L 220.5 72 L 220.5 68.5 C 218.2 71.2 214.8 72.5 210.8 72.5 C 203.5 72.5 198.5 68 198.5 62.2 C 198.5 55.8 204 52.5 213.5 52.5 L 220.5 52.5 L 220.5 51.5 C 220.5 48.2 217.8 46.5 213.2 46.5 C 209.5 46.5 207 47.8 205.8 50 L 199.5 47 C 201.8 42.8 206.8 40.5 213 40.5 Z M 212.5 66.8 C 217.2 66.8 220.5 64.2 220.5 60.2 L 220.5 57.8 L 214 57.8 C 208.8 57.8 206.2 59.3 206.2 62.2 C 206.2 65 208.8 66.8 212.5 66.8 Z"/>
+  <!-- r -->
+  <path fill="#F8FAFC" d="M 238 41 L 245.5 41 L 245.5 45.5 C 247.5 42.2 250.8 40.5 255 40.5 L 257.5 40.5 L 257.5 48 L 254.2 48 C 248.8 48 245.8 51 245.8 56.8 L 245.8 72 L 238 72 Z"/>
+  <!-- e -->
+  <path fill="#F8FAFC" fill-rule="evenodd" d="M 278.5 40.5 C 288.2 40.5 294.5 47.2 294.5 56.8 L 294.5 58.8 L 270.2 58.8 C 271 63.5 274.5 66.2 279.5 66.2 C 283.2 66.2 286 64.8 287.8 62.5 L 293.5 66.5 C 290.5 70.5 285.5 72.5 279.2 72.5 C 269.2 72.5 262.2 65.8 262.2 56.5 C 262.2 47.2 269.2 40.5 278.5 40.5 Z M 270.4 53.2 L 286.6 53.2 C 285.8 48.8 282.8 46.5 278.5 46.5 C 274.2 46.5 271.2 48.8 270.4 53.2 Z"/>
+  <!-- Point accentué final -->
+  <path class="accent-fill" fill="url(#pitareAccentGrad)" d="M 307 63.5 A 4.5 4.5 0 1 0 307 72.5 A 4.5 4.5 0 1 0 307 63.5 Z"/>
+
+  </g>
+</svg>
