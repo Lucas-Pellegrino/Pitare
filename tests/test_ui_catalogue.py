@@ -700,7 +700,7 @@ def test_grid_wraps_items_to_next_row(app, tmp_path, monkeypatch):
     w.resize(1200, 900)
     w.show()
     QTest.qWait(50)
-    item_w = CARD_SIZE.width() + 4  # sizeHint = CARD_SIZE + QSize(4, 4)
+    item_w = w.grid.card_size().width() + 4  # sizeHint = card_size + QSize(4, 4) (dynamique depuis 2026-12-13)
     cols = max(1, w.grid.viewport().width() // (item_w + 16))
     assert cols >= 2, "fenêtre de test trop étroite pour conclure"
     r0 = w.grid.visualItemRect(w.grid.item(0))
@@ -816,3 +816,24 @@ def test_genres_retried_when_daemon_down_at_init(app, tmp_path, monkeypatch):
     w.stop()
     w.close()
     w.deleteLater()
+
+
+def test_catalogue_grid_dynamic_cards_and_compact_pager(app, catalogue):
+    """Grille pleine largeur + pager compact en haut (2026-12-13)."""
+    from PySide6.QtCore import QSize
+
+    from pitare.i18n import tr
+
+    w = catalogue
+    w.resize(1400, 800)
+    QTest.qWait(60)
+    app.processEvents()
+    assert w.grid.card_size() == w.grid.iconSize()
+    assert w.grid.card_size().width() > 200
+    item = w.grid.item(0)
+    assert item is not None
+    assert item.sizeHint() == w.grid.card_size() + QSize(4, 4)
+    assert w.prev_btn.text() == "" and w.next_btn.text() == ""
+    assert w.prev_btn.toolTip() == tr("pager.prev")
+    assert w.page_label.text() == tr("pager.page_short").format(cur=1, total=1)
+    assert w.isAncestorOf(w.prev_btn) and w.isAncestorOf(w.page_label)
