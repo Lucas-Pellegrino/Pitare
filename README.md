@@ -134,7 +134,6 @@ Voir [`docs/screenshots/`](docs/screenshots/) — régénérées en local après
 | `02-search-results.png` | Recherche unifiée : sections Films & séries + Anime (+ Torrents en dessous) |
 | `03-search-detail.png` | Fiche plein écran : streams du film |
 | `04-settings.png` | Onglet Paramètres (sections + providers légales/Burst/tiers, bouton Appliquer) |
-| `06-theme-light.png` | Thème clair |
 | `07-films.png` | Onglet Films (listes TMDB, filtres qualité/genre/année/note/tri) |
 | `07e-series.png` | Onglet Séries |
 | `07b-catalogue-seasons.png` | Fiche série : saisons |

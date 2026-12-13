@@ -25,6 +25,10 @@
 
 ### Supprimé
 - **Toast « Reprendre » au lancement** : supprimé — la section **Reprendre** de l'accueil (affichée au démarrage) suffit pour relancer une lecture en cours.
+- **Thème clair (2026-12-13)** : supprimé — dark est le seul thème. Plus de combo dans les paramètres, clés i18n retirées, `LIGHT_TOKENS`/`GRAY_LIGHT` et branches light nettoyées (`tokens.py`, `thumbnails.py`, `empty_state.py`), et les anciennes configs `"theme": "light"` sont normalisées à `"dark"` au chargement.
+
+### Ajouté (suite 2026-12-13, thème + fond)
+- **Fond de fenêtre en dégradé (2026-12-13)** — spec : `docs/superpowers/specs/2026-12-13-dark-only-gradient-bg-design.md`, plan : `docs/superpowers/plans/2026-12-13-dark-only-gradient-bg.md` : plus de fond gris uni, mais un **dégradé linéaire vertical** `qlineargradient` (haut → bas) — stop haut = gris sombre `GRAY_DARK[900]` **teinté à 14 % avec la couleur d'accent** (indigo par défaut, ou l'accent custom des paramètres), stop bas = quasi-noir `GRAY_DARK[950]`. Peint dans le QSS (`QMainWindow`) ET dans `MainWindow.paintEvent` (c'est lui qui est visible en Mica, le QSS ne peint pas une top-level translucide). **Légère transparence** : alpha **0.92** sur les stops quand Mica est actif (le matériau DWM transparaît à 8 %), fenêtre opaque sinon — alpha jamais 0 (anti click-through DWM). Tokens `win_grad_top`/`win_grad_bottom` ; tests : stops qui suivent l'accent, alpha 0.92/opaque, paintEvent peint le dégradé avec alpha ≥ 1 partout.
 
 ### Correctifs
 ### Correctifs (suite 2026-12-13)

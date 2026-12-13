@@ -5,12 +5,21 @@ from pitare.config import Settings, load_settings, save_settings
 
 def test_roundtrip(tmp_path):
     path = tmp_path / "settings.json"
-    s = Settings(daemon_port=65220, player_path="/usr/bin/mpv", theme="light")
+    s = Settings(daemon_port=65220, player_path="/usr/bin/mpv", theme="dark")
     save_settings(s, path)
     loaded = load_settings(path)
     assert loaded.daemon_port == 65220
     assert loaded.player_path == "/usr/bin/mpv"
-    assert loaded.theme == "light"
+    assert loaded.theme == "dark"
+
+
+def test_load_settings_normalizes_light_theme(tmp_path):
+    """Thème clair supprimé (2026-12-13) : un ancien fichier avec \"light\" charge dark."""
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
+    assert load_settings(p).theme == "dark"
+    p.write_text(json.dumps({"theme": 42}), encoding="utf-8")
+    assert load_settings(p).theme == "dark"
 
 
 def test_missing_file_returns_defaults(tmp_path):
@@ -34,7 +43,7 @@ def test_load_settings_migrates_old_default_port(tmp_path):
     p.write_text(json.dumps({"daemon_port": 7070, "theme": "light"}))
     s = load_settings(p)
     assert s.daemon_port == 65220
-    assert s.theme == "light"
+    assert s.theme == "dark"  # normalisé (thème clair supprimé)
 
 
 def test_disabled_providers_roundtrip(tmp_path):

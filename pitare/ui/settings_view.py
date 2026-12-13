@@ -242,13 +242,7 @@ class SettingsView(QWidget):
 
         # --- Apparence ---
         form.addRow(self._section(tr("settings.section.appearance")))
-        self.theme = QComboBox()
-        self.theme.addItem(tr("settings.theme_dark"), "dark")
-        self.theme.addItem(tr("settings.theme_light"), "light")
-        idx = self.theme.findData(settings.theme)
-        self.theme.setCurrentIndex(idx if idx >= 0 else 0)
-        form.addRow(tr("settings.theme"), self.theme)
-
+        # Thème clair supprimé (2026-12-13) : dark est le seul thème, plus de combo.
         self.accent = QLineEdit(settings.accent_color)
         accent_row = QWidget()
         ah = QHBoxLayout(accent_row)
@@ -664,7 +658,7 @@ class SettingsView(QWidget):
         self.settings.subtitle_language = self.sub_lang.text().strip() or "fr"
         self.settings.subtitle_fallback_language = self.sub_fallback.text().strip() or "en"
         self.settings.opensubtitles_username = self.os_user.text().strip()
-        self.settings.theme = self.theme.currentData() or "dark"
+        self.settings.theme = "dark"  # thème clair supprimé : dark seul (config normalise aussi au load)
         self.settings.accent_color = self.accent.text().strip() or "#4F46E5"
         self.settings.density = self.density.currentData() or "comfortable"
         self.settings.tv_mode = self.tv_mode.isChecked()

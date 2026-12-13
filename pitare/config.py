@@ -140,6 +140,10 @@ def load_settings(path: Path | None = None) -> Settings:
                     values.pop(name)
             else:
                 values.pop(name)
+    # Thème clair supprimé (2026-12-13) : dark est le seul thème — on normalise les
+    # anciennes valeurs ("light") présentes dans les fichiers de config existants.
+    if values.get("theme") != "dark":
+        values["theme"] = "dark"
     try:
         return Settings(**values)
     except TypeError:

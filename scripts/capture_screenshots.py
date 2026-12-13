@@ -293,14 +293,7 @@ def main() -> int:
     window.sidebar.set_current(0)
     pump(app)
 
-    app.setStyleSheet(stylesheet("light"))
-    window._propagate_theme("light")
-    _retheme_cards(window.search_tab)
-    pump(app, 10)
-    window.grab().save(str(OUT / "06-theme-light.png"))
-    app.setStyleSheet(stylesheet("dark"))
-    window._propagate_theme("dark")
-    _retheme_cards(window.search_tab)
+    # (capture « 06-theme-light » supprimée : thème clair retiré le 2026-12-13, dark seul)
 
     window.sidebar.set_current(1)
     wait_worker(window.films._worker, extra=window.films._genre_worker)

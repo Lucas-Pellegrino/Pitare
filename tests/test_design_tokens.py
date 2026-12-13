@@ -3,7 +3,7 @@
 import re
 
 from pitare.ui.theme import stylesheet
-from pitare.ui.tokens import DARK_TOKENS, LIGHT_TOKENS, tokens
+from pitare.ui.tokens import DARK_TOKENS, tokens
 
 
 def _rgb(hex_or_rgba: str):
@@ -47,18 +47,6 @@ def test_text_contrast_aa_dark():
     assert contrast(t["danger"], t["bg"]) >= 3.0
 
 
-def test_text_contrast_aa_light():
-    t = LIGHT_TOKENS
-    assert contrast(t["text"], t["bg"]) >= 7.0
-    assert contrast(t["muted"], t["bg"]) >= 4.5
-    assert contrast(t["faint"], t["bg"]) >= 4.5
-    assert contrast(t["text"], t["surface"]) >= 7.0
-    assert contrast("#ffffff", t["accent"]) >= 4.5
-    assert contrast(t["accent_text"], t["bg"]) >= 4.5
-    assert contrast(t["danger"], t["surface"]) >= 4.5
-    assert contrast(t["ok"], t["surface"]) >= 3.0
-
-
 def test_tokens_custom_accent_derives_soft_hover_text():
     t = tokens("dark", "#FF8800")
     assert t["accent"] == "#FF8800"
@@ -94,7 +82,7 @@ def test_table_rows_tall_enough():
 
 
 def test_tokens_cover_both_themes():
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         t = tokens(theme)
         for key in ("bg", "surface", "text", "muted", "accent", "danger", "ok"):
             assert key in t
@@ -104,7 +92,7 @@ def test_danger_and_ok_pill_contrast_aa():
     """Boutons danger (blanc dessus) et pill daemon online (sombre sur ok) >= 4.5:1."""
     from pitare.ui.tokens import tokens
 
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         t = tokens(theme)
         assert contrast("#ffffff", t["danger"]) >= 4.5, f"danger {theme}"
         assert contrast("#0A0C10", t["ok"]) >= 4.5, f"pill ok {theme}"
@@ -140,7 +128,7 @@ def _composite_over(rgba_str: str, base_hex: str) -> str:
 def test_chipsoft_accent_text_on_accent_soft_aa_both_themes():
     """chipSoft (ui-polish F1) : accent_text sur accent_soft >= 4.5:1 en dark ET light,
     que l'aplat semi-transparent soit posé sur surface ou sur bg (WCAG AA)."""
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         t = tokens(theme)
         for base_key in ("surface", "bg"):
             eff = _composite_over(t["accent_soft"], t[base_key])
@@ -152,7 +140,7 @@ def test_chipsoft_accent_text_on_accent_soft_aa_both_themes():
 
 def test_qss_chipsoft_selector_and_states():
     """Le QSS définit QPushButton#chipSoft + :hover / :checked / :disabled (état actif visible)."""
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         qss = stylesheet(theme)
         assert "QPushButton#chipSoft" in qss, theme
         assert "#chipSoft:hover" in qss, theme
@@ -161,7 +149,7 @@ def test_qss_chipsoft_selector_and_states():
 def test_secondary_checked_accent_text_on_accent_soft_aa_both_themes():
     """Boutons #secondary :checked (fond accent_soft, texte/bordure accent_text) :
     accent_text sur accent_soft >= 4.5:1 en dark ET light, aplati sur surface ou bg (WCAG AA)."""
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         t = tokens(theme)
         for base_key in ("surface", "bg"):
             eff = _composite_over(t["accent_soft"], t[base_key])
@@ -174,7 +162,7 @@ def test_qss_secondary_checked_selector_and_colors_both_themes():
     avec le fond accent_soft et la bordure/le texte accent_text."""
     from pitare.ui.theme import stylesheet
 
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         qss = stylesheet(theme)
         assert "QPushButton#secondary:checked" in qss, theme
         block = qss.split("QPushButton#secondary:checked {")[1].split("}")[0]
@@ -185,7 +173,7 @@ def test_qss_secondary_checked_selector_and_colors_both_themes():
 
 def test_qss_has_no_dead_ghost_selector():
     """u14 : QPushButton#ghost est retire du QSS (aucun widget ne fait setObjectName("ghost"))."""
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         qss = stylesheet(theme)
         assert "#ghost" not in qss, theme
 
@@ -202,13 +190,6 @@ def test_custom_accent_derived_oklch_dark():
     _l, c_text, _h = _hex_to_oklch(d["accent_text"])
     assert c_text <= 0.14, f"chroma non clampée: {c_text}"
     assert contrast(d["accent_text"], tokens("dark")["bg"]) >= 4.5
-
-
-def test_custom_accent_text_aa_light():
-    from pitare.ui.tokens import derive_accent
-
-    d = derive_accent("#FF8800", "light")
-    assert contrast(d["accent_text"], tokens("light")["bg"]) >= 4.5
 
 
 def test_stylesheet_reduce_motion_disables_all_transitions():
@@ -234,24 +215,50 @@ def _qss_alpha(rgba: str) -> float:
 
 
 def test_mica_tokens_translucent_window_and_surfaces():
-    """tokens(mica=True) : fond fenêtre quasi-transparent (Mica DWM à travers) + surfaces rgba.
-    L'alpha de win_bg ne doit JAMAIS être 0 : une fenêtre WS_EX_LAYERED est hit-testée
-    par le DWM pixel par pixel, alpha 0 = click-through vers le bureau."""
-    for theme in ("dark", "light"):
-        t = tokens(theme, mica=True)
-        assert t["win_bg"].startswith("rgba("), theme
-        a = _qss_alpha(t["win_bg"])
-        assert 0 < a <= 0.1, f"{theme}: win_bg alpha={a} (0 = click-through DWM, >0.1 = Mica masqué)"
-        assert t["surface"].startswith("rgba("), theme
-        assert t["bg_rail"].startswith("rgba("), theme
-        # sans mica : win_bg = fond opaque
-        assert tokens(theme)["win_bg"] == tokens(theme)["bg"]
+    """tokens(mica=True) : fond fenêtre en DÉGRADÉ légèrement translucide (alpha 0.92,
+    le Mica DWM transparaît à 8 %) + surfaces rgba. L'alpha ne doit JAMAIS être 0 :
+    une fenêtre WS_EX_LAYERED est hit-testée par le DWM pixel par pixel, alpha 0 =
+    click-through vers le bureau."""
+    t = tokens("dark", mica=True)
+    for key in ("win_bg", "win_grad_top", "win_grad_bottom"):
+        assert t[key].startswith("rgba("), key
+        a = _qss_alpha(t[key])
+        assert a == 0.92, f"{key}: alpha={a} (attendu 0.92 ; 0 = click-through DWM)"
+    assert t["surface"].startswith("rgba(")
+    assert t["bg_rail"].startswith("rgba(")
+    # sans mica : fenêtre opaque, win_bg = bg, stops du dégradé opaques
+    t0 = tokens("dark")
+    assert t0["win_bg"] == t0["bg"]
+    assert _qss_alpha(t0["win_grad_top"]) == 1.0
+    assert _qss_alpha(t0["win_grad_bottom"]) == 1.0
+
+
+def test_window_gradient_stops_follow_accent():
+    """Le dégradé de fond prend la couleur d'accent en compte : win_grad_top =
+    GRAY_DARK[900] teinté accent (différent du gris pur), win_grad_bottom = quasi-noir
+    (= bg). Avec un accent custom, la teinte du haut suit l'accent."""
+    from pitare.ui.tokens import GRAY_DARK, _hex_to_rgb, parse_rgba
+
+    t = tokens("dark")
+    top = parse_rgba(t["win_grad_top"])[:3]
+    assert top != _hex_to_rgb(GRAY_DARK[900]), "win_grad_top devrait être teinté accent"
+    bottom = parse_rgba(t["win_grad_bottom"])[:3]
+    assert bottom == _hex_to_rgb(t["bg"]), "win_grad_bottom devrait être le quasi-noir du bg"
+    t2 = tokens("dark", accent="#FF8800")
+    top2 = parse_rgba(t2["win_grad_top"])[:3]
+    assert top2 != top, "la teinte du dégradé devrait suivre l'accent custom"
+
+
+def test_non_dark_theme_is_normalized_to_dark():
+    """Thème clair supprimé (2026-12-13) : toute valeur != dark retombe sur dark."""
+    assert tokens("light") == tokens("dark")
+    assert tokens("light", mica=True) == tokens("dark", mica=True)
 
 
 def test_mica_contrast_on_simulated_wallpaper():
     """En Mica, le texte reste lisible sur la surface translucide composée sur un
     fond d'écran simulé (sombre en dark grâce à DWMWA_USE_IMMERSIVE_DARK_MODE)."""
-    for theme in ("dark", "light"):
+    for theme in ("dark",):
         t = tokens(theme, mica=True)
         mica_sim = "#2A2D33" if theme == "dark" else "#D8DCE3"
         eff = _composite_over(t["surface"], mica_sim)
@@ -259,13 +266,20 @@ def test_mica_contrast_on_simulated_wallpaper():
         assert contrast(t["muted"], eff) >= 4.5, f"{theme} muted {contrast(t['muted'], eff):.2f}"
 
 
-def test_stylesheet_mica_mainwindow_transparent():
+def test_stylesheet_mica_mainwindow_gradient_translucent():
+    """QSS QMainWindow : dégradé vertical (qlineargradient) ; en Mica les 2 stops sont
+    rgba alpha 0.92 (jamais 0, sinon click-through DWM ; Mica visible à 8 %)."""
     qss = stylesheet("dark", mica=True)
     block = qss.split("QMainWindow {")[1].split("}")[0]
-    # fond fenêtre Mica : rgba avec alpha > 0 (jamais 0, sinon click-through DWM)
-    import re
-    m = re.search(r"rgba\(\d+,\d+,\d+,([\d.]+)\)", block)
-    assert m and 0 < float(m.group(1)) <= 0.1
+    assert "qlineargradient" in block
+    stops = re.findall(r"stop:\d rgba\(\d+,\d+,\d+,([\d.]+)\)", block)
+    assert len(stops) == 2, stops
+    for a in stops:
+        assert float(a) == 0.92, f"alpha stop={a} (attendu 0.92, jamais 0)"
+    # hors Mica : dégradé opaque
+    block0 = stylesheet("dark").split("QMainWindow {")[1].split("}")[0]
+    stops0 = re.findall(r"stop:\d rgba\(\d+,\d+,\d+,([\d.]+)\)", block0)
+    assert all(float(a) == 1.0 for a in stops0)
     # QDialog reste opaque (fenêtre à part, lisibilité)
     block_d = qss.split("QDialog {")[1].split("}")[0]
     assert "rgba(" not in block_d

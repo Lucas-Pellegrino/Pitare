@@ -38,13 +38,10 @@ def placeholder_pixmap(title: str, size: QSize = CARD_SIZE, theme: str = "dark",
     digest = hashlib.sha256(title.encode("utf-8")).digest()
     c1 = QColor(digest[0], digest[1], digest[2])
     c2 = QColor(digest[3], digest[4], digest[5])
-    # assourdir vers un gris bleuté : identité par titre mais sobre.
-    # dark : gris bleuté moyen (55%) ; light : ardoise foncée (70%) pour garder
-    # initiales blanches et titre de carte >= 4.5:1 sur le placeholder (WCAG AA, F12)
-    if theme == "light":
-        gray, mix_f = QColor(52, 58, 70), 0.70
-    else:
-        gray, mix_f = QColor(96, 106, 122), 0.55
+    # assourdir vers un gris bleuté : identité par titre mais sobre (gris bleuté moyen
+    # 55%) pour garder initiales blanches et titre de carte >= 4.5:1 sur le placeholder
+    # (WCAG AA, F12). Dark seul depuis 2026-12-13.
+    gray, mix_f = QColor(96, 106, 122), 0.55
 
     def _mix(c: QColor, f: float = mix_f) -> QColor:
         return QColor(
@@ -119,7 +116,7 @@ class ThumbnailLoader(QObject):
 
     def __init__(self, cache_dir: Path, theme: str = "dark") -> None:
         super().__init__()
-        self._theme = theme  # thème des placeholders émis (F12 : contraste en light)
+        self._theme = theme  # thème des placeholders émis (dark seul depuis 2026-12-13)
         self.cache_dir = cache_dir
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._pending: set[str] = set()
@@ -333,24 +330,15 @@ def compose_card(poster: QPixmap, title: str, quality: str, accent: str | None =
     if poster.isNull():
         poster = placeholder_pixmap(title, CARD_SIZE, theme=theme)
     p.drawPixmap(card.rect(), poster.scaled(CARD_SIZE, Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation))
-    # overlay du bas : au repos, dark = fondu doux depuis 55% de hauteur (190/255 en bas) ;
-    # light = renforcé dès 45% (240/255 en bas, teinte fixe 10,12,16) pour que le
-    # titre blanc reste >= 4.5:1 même sur un poster/placeholder clair (WCAG AA, F12).
-    # Au hover, l'overlay remonte à 30% et monte en opacité pour révéler la ligne meta.
+    # overlay du bas : au repos, fondu doux depuis 55% de hauteur (190/255 en bas) pour
+    # que le titre blanc reste >= 4.5:1 même sur un poster/placeholder clair (WCAG AA) ;
+    # au hover, l'overlay remonte à 30% et monte en opacité pour révéler la ligne meta.
+    # Dark seul depuis 2026-12-13.
     if hover:
         start = CARD_SIZE.height() * 0.30
-        if theme == "light":
-            overlay = QLinearGradient(0, start, 0, CARD_SIZE.height())
-            overlay.setColorAt(0.0, QColor(10, 12, 16, 80))
-            overlay.setColorAt(1.0, QColor(10, 12, 16, 245))
-        else:
-            overlay = QLinearGradient(0, start, 0, CARD_SIZE.height())
-            overlay.setColorAt(0.0, QColor(0, 0, 0, 40))
-            overlay.setColorAt(1.0, QColor(0, 0, 0, 235))
-    elif theme == "light":
-        overlay = QLinearGradient(0, CARD_SIZE.height() * 0.45, 0, CARD_SIZE.height())
-        overlay.setColorAt(0.0, QColor(10, 12, 16, 60))
-        overlay.setColorAt(1.0, QColor(10, 12, 16, 240))
+        overlay = QLinearGradient(0, start, 0, CARD_SIZE.height())
+        overlay.setColorAt(0.0, QColor(0, 0, 0, 40))
+        overlay.setColorAt(1.0, QColor(0, 0, 0, 235))
     else:
         overlay = QLinearGradient(0, CARD_SIZE.height() * 0.55, 0, CARD_SIZE.height())
         overlay.setColorAt(0.0, QColor(0, 0, 0, 0))

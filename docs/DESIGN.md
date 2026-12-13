@@ -9,10 +9,14 @@
 5. **Un accent, utilisé avec parcimonie** : CTA primaire, sélection, focus — jamais ailleurs
 6. **États explicites** : chaque vue a un état vide, chargement et erreur conçus, pas un écran blanc ; chaque contrôle interactif a hover + focus + checked/disabled visibles (WCAG 2.4.7)
 
-## Palette (dark, défaut — `tokens.py` DARK_TOKENS, thème clair = LIGHT_TOKENS)
+## Palette (dark, seul thème depuis 2026-12-13 — `tokens.py` DARK_TOKENS ; le thème clair est supprimé)
 | Token | Valeur | Usage |
 |---|---|---|
-| bg | #0A0C10 (gray-950) | fond fenêtre |
+| bg | #0A0C10 (gray-950) | fond fenêtre (stop bas du dégradé) |
+| win_grad_top | gray-900 teinté à 14 % avec l'accent (ex. indigo → #171834) | stop HAUT du dégradé de fond fenêtre |
+| win_grad_bottom | #0A0C10 (gray-950) | stop BAS du dégradé de fond fenêtre |
+
+**Fond fenêtre = dégradé linéaire vertical** (`qlineargradient` haut→bas dans le QSS `QMainWindow`, peint aussi par `MainWindow.paintEvent` — visible en Mica car le QSS ne peint pas une top-level translucide). Alpha des stops : **0.92 si Mica actif** (8 % de transparence, matériau DWM visible), 1.0 sinon — **jamais 0** (click-through DWM des fenêtres `WS_EX_LAYERED`). La teinte du haut suit la couleur d'accent choisie dans les paramètres.
 | bg_rail | #0E1117 (gray-900) | sidebar / mini-lecteur |
 | surface | #1A2030 (gray-800) | panneaux, tableaux |
 | surface_2 | #232B3D (gray-700) | survol, cartes au repos |

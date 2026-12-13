@@ -1168,9 +1168,9 @@ def test_page_header_x_aligns_with_page_content(app):
     _close_window(window)
 
 
-def test_theme_switch_recomposes_existing_card_icons(app):
-    """u12 : _propagate_theme recompose les icônes des cartes existantes avec le nouveau
-    thème (compose_card repainté en light), comme le fait capture_screenshots._retheme_cards."""
+def test_propagate_theme_normalizes_to_dark(app):
+    """Thème clair supprimé (2026-12-13) : _propagate_theme normalise toute valeur en "dark".
+    (u12 : _propagate_theme recompose les icônes des cartes existantes.)"""
     import hashlib
 
     from PySide6.QtCore import QSize
@@ -1197,7 +1197,35 @@ def test_theme_switch_recomposes_existing_card_icons(app):
     tab._thumb_items[r.title] = item
     item.setIcon(compose_card(placeholder_pixmap(r.title, theme="dark"), r.title, "", year="1999", theme="dark"))
     dark_hash = icon_hash(item)
-    window._propagate_theme("light")
-    assert tab._theme == "light"
-    assert icon_hash(item) != dark_hash, "l'icône de la carte n'a pas été recomposée au changement de thème"
+    window._propagate_theme("light")  # thème clair supprimé (2026-12-13) : normalisé en "dark"
+    assert tab._theme == "dark"
+    # un seul thème existe : la carte recomposée reste identique
+    assert icon_hash(item) == dark_hash, "recomposition dark devrait produire la même carte"
     _close_window(window)
+
+def test_main_window_paints_gradient_background_with_alpha(app):
+    """Fond fenêtre en DÉGRADÉ vertical (win_grad_top teinté accent -> win_grad_bottom
+    quasi-noir), peint sur TOUTE la rect avec alpha >= 1 (jamais 0 : anti click-through
+    DWM des fenêtres WS_EX_LAYERED). Hors Mica (offscreen) : alpha 255 attendu."""
+    from PySide6.QtGui import QImage
+    from PySide6.QtTest import QTest
+
+    window = _make_main_window()
+    window.resize(800, 600)
+    window.show()
+    QTest.qWait(50)
+    img = window.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    min_a = min(img.pixelColor(x, y).alpha()
+                for x in range(0, img.width(), 7) for y in range(0, img.height(), 7))
+    assert min_a >= 1, f"alpha min={min_a} (0 = click-through)"
+    # dégradé vertical : haut teinté accent != bas quasi-noir, et horizontalement uni
+    top = img.pixelColor(img.width() // 2, 3)
+    bottom = img.pixelColor(img.width() // 2, img.height() - 3)
+    assert (top.red(), top.green(), top.blue()) != (bottom.red(), bottom.green(), bottom.blue()), \
+        "pas de dégradé vertical visible dans le fond fenêtre"
+    left = img.pixelColor(3, 3)
+    right = img.pixelColor(img.width() - 3, 3)
+    assert abs(left.red() - right.red()) <= 2 and abs(left.blue() - right.blue()) <= 2, \
+        "le dégradé devrait être vertical (haut/bas), pas horizontal"
+    _close_window(window)
+

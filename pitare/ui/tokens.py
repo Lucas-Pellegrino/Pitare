@@ -37,10 +37,6 @@ GRAY_DARK = {
     50: "#F7F9FC", 100: "#E9EDF4", 200: "#C6CEDC", 300: "#98A3B8", 400: "#7C88A1",
     500: "#5A6579", 600: "#46536E", 700: "#232B3D", 800: "#1A2030", 900: "#0E1117", 950: "#0A0C10",
 }
-GRAY_LIGHT = {
-    50: "#F6F7F9", 100: "#EEF0F4", 200: "#E2E5EB", 300: "#C9CED8", 400: "#9AA3B2",
-    500: "#6B7280", 700: "#3A4150", 900: "#171B24", 950: "#10131A",
-}
 # Accent indigo : 600 = bouton (blanc dessus ≥ 4.5:1), 400 = texte accent sur fond sombre.
 ACCENT = {400: "#818CF8", 500: "#6366F1", 600: "#4F46E5", 700: "#4338CA", 800: "#3730A3"}
 
@@ -66,28 +62,6 @@ DARK_TOKENS = {
     "surface_highlight": "rgba(255,255,255,0.06)",  # highlight de bord haut des surfaces surélevées (dark)
 }
 
-LIGHT_TOKENS = {
-    "bg": GRAY_LIGHT[50],
-    "bg_rail": GRAY_LIGHT[100],
-    "surface": "#FFFFFF",
-    "surface_2": GRAY_LIGHT[100],
-    "input": "#FFFFFF",
-    "border": "rgba(16,19,26,0.08)",
-    "border_strong": "rgba(16,19,26,0.16)",
-    "text": GRAY_LIGHT[950],
-    "muted": GRAY_LIGHT[500],
-    "faint": GRAY_LIGHT[500],
-    "accent": ACCENT[700],
-    "accent_hover": ACCENT[800],
-    "accent_soft": "rgba(67,56,202,0.10)",
-    "accent_text": ACCENT[700],
-    "danger": "#DC2626",
-    "danger_hover": "#B91C1C",
-    "ok": "#059669",
-    "warn": "#D97706",
-    "surface_highlight": "rgba(16,19,26,0.05)",  # highlight de bord haut des surfaces surélevées (light)
-}
-
 
 def _hex_to_rgb(h: str) -> tuple[int, int, int]:
     h = h.lstrip("#")
@@ -109,6 +83,19 @@ def _shade(hex_color: str, f: float) -> str:
 def _rgba(hex_color: str, alpha: float) -> str:
     r, g, b = _hex_to_rgb(hex_color)
     return f"rgba({r},{g},{b},{alpha})"
+
+
+def _mix(hex_a: str, hex_b: str, f: float) -> str:
+    """Mélange RGB : f = part de hex_b (0 -> hex_a, 1 -> hex_b)."""
+    r1, g1, b1 = _hex_to_rgb(hex_a)
+    r2, g2, b2 = _hex_to_rgb(hex_b)
+    return _rgb_to_hex((r1 + (r2 - r1) * f, g1 + (g2 - g1) * f, b1 + (b2 - b1) * f))
+
+
+def parse_rgba(s: str) -> tuple[int, int, int, float]:
+    """Parse "rgba(r,g,b,a)" -> (r, g, b, a)."""
+    parts = s[len("rgba("):-1].split(",")
+    return int(parts[0]), int(parts[1]), int(parts[2]), float(parts[3])
 
 
 def _luminance(hex_color: str):
@@ -164,62 +151,54 @@ def _oklch_to_hex(L: float, C: float, H: float) -> str:
     return _rgb_to_hex(tuple(out))
 
 
-def derive_accent(accent: str, theme: str) -> dict:
+def derive_accent(accent: str, theme: str = "dark") -> dict:
     """Dérivés OKLCH d'une accent custom (settings.accent_color) — W3C Design Tokens 2026 :
     hover/soft/text dérivés de la base par L/C, pas par mélange RGB (moins boueux).
 
-    dark : hover = L+0.06 ; accent_text = L remonté (chroma clampée à 0.13) jusqu'à
-    contraste >= 4.5:1 sur le fond sombre ; soft = rgba(base, 0.14).
-    light : hover = L-0.06 ; text = base assombri si besoin pour 4.5:1 sur fond clair.
+    dark (seul thème depuis 2026-12-13, le clair est supprimé) : hover = L+0.06 ;
+    accent_text = L remonté (chroma clampée à 0.13) jusqu'à contraste >= 4.5:1
+    sur le fond sombre ; soft = rgba(base, 0.14).
     """
     L, C, H = _hex_to_oklch(accent)
-    if theme == "dark":
-        hover = _oklch_to_hex(min(0.97, L + 0.06), C, H)
-        soft = _rgba(accent, 0.14)
-        tl, tc = min(0.85, L + 0.28), min(C, 0.13)
+    hover = _oklch_to_hex(min(0.97, L + 0.06), C, H)
+    soft = _rgba(accent, 0.14)
+    tl, tc = min(0.85, L + 0.28), min(C, 0.13)
+    text = _oklch_to_hex(tl, tc, H)
+    while contrast_ratio(text, DARK_TOKENS["bg"]) < 4.5 and tl < 0.97:
+        tl += 0.02
         text = _oklch_to_hex(tl, tc, H)
-        while contrast_ratio(text, DARK_TOKENS["bg"]) < 4.5 and tl < 0.97:
-            tl += 0.02
-            text = _oklch_to_hex(tl, tc, H)
-    else:
-        hover = _oklch_to_hex(max(0.05, L - 0.06), C, H)
-        soft = _rgba(accent, 0.10)
-        tl = L
-        text = accent
-        while contrast_ratio(text, LIGHT_TOKENS["bg"]) < 4.5 and tl > 0.10:
-            tl -= 0.02
-            text = _oklch_to_hex(tl, min(C, 0.16), H)
     return {"accent": accent, "accent_hover": hover, "accent_soft": soft, "accent_text": text}
 
 
-def tokens(theme: str, accent: str | None = None, mica: bool = False) -> dict:
-    """Tokens du thème, avec accent personnalisable (settings.accent_color).
+def tokens(theme: str = "dark", accent: str | None = None, mica: bool = False) -> dict:
+    """Tokens du thème dark (seul thème depuis 2026-12-13 : le clair est supprimé,
+    toute valeur != "dark" est normalisée), avec accent personnalisable (settings.accent_color).
 
     Sans accent fourni, on retombe sur l'accent indigo de la palette (AA 4.5:1).
-    `mica=True` (Win11 réel uniquement) : fond fenêtre quasi-transparent alpha 0.04
-    (le Mica DWM transparaît ; alpha jamais 0 sinon le hit-test DWM des fenêtres
-    WS_EX_LAYERED laisse passer la souris) et surfaces translucides.
+    Fond fenêtre en DÉGRADÉ linéaire vertical : `win_grad_top` (haut) = gris sombre
+    GRAY_DARK[900] teinté avec la couleur d'accent, `win_grad_bottom` (bas) = quasi-noir
+    GRAY_DARK[950]. `mica=True` (Win11 réel uniquement) : alpha 0.92 sur les stops
+    (8 % de transparence, le Mica DWM transparaît) + surfaces translucides ; alpha
+    JAMAIS 0 (hit-test DWM pixel par pixel des fenêtres WS_EX_LAYERED : alpha 0 =
+    click-through vers le bureau). Hors mica : fenêtre opaque (alpha 1.0).
     """
-    base = DARK_TOKENS if theme == "dark" else LIGHT_TOKENS
-    merged = dict(base)
+    if theme != "dark":
+        theme = "dark"  # thème clair supprimé : dark est le seul thème
+    merged = dict(DARK_TOKENS)
     if accent:
         merged.update(derive_accent(accent, theme))
+    # stops du dégradé de fond (haut -> bas) ; alpha 0.92 en Mica, 1.0 sinon — jamais 0.
+    grad_alpha = 0.92 if mica else 1.0
+    grad_top = _mix(GRAY_DARK[900], merged["accent"], 0.14)  # gris sombre teinté accent
+    grad_bottom = GRAY_DARK[950]  # quasi-noir
+    merged["win_grad_top"] = _rgba(grad_top, grad_alpha)
+    merged["win_grad_bottom"] = _rgba(grad_bottom, grad_alpha)
     if mica:
-        # win_bg quasi-transparent (alpha 0.04, jamais 0) : le Mica DWM transparaît,
-        # MAIS une fenêtre WS_EX_LAYERED est hit-testée par le DWM pixel par pixel
-        # (alpha 0 = click-through vers le bureau) -> alpha > 0 partout, même minime.
-        if theme == "dark":
-            merged["win_bg"] = _rgba(GRAY_DARK[950], 0.04)
-            merged["bg_rail"] = _rgba(GRAY_DARK[900], 0.72)
-            merged["surface"] = _rgba(GRAY_DARK[800], 0.82)
-            merged["surface_2"] = _rgba(GRAY_DARK[700], 0.88)
-            merged["input"] = _rgba(GRAY_DARK[700], 0.90)
-        else:
-            merged["win_bg"] = _rgba("#F6F7F9", 0.04)
-            merged["bg_rail"] = _rgba(GRAY_LIGHT[100], 0.75)
-            merged["surface"] = _rgba("#FFFFFF", 0.85)
-            merged["surface_2"] = _rgba(GRAY_LIGHT[100], 0.90)
-            merged["input"] = _rgba("#FFFFFF", 0.92)
+        merged["win_bg"] = _rgba(grad_bottom, grad_alpha)
+        merged["bg_rail"] = _rgba(GRAY_DARK[900], 0.72)
+        merged["surface"] = _rgba(GRAY_DARK[800], 0.82)
+        merged["surface_2"] = _rgba(GRAY_DARK[700], 0.88)
+        merged["input"] = _rgba(GRAY_DARK[700], 0.90)
     else:
         merged["win_bg"] = merged["bg"]
     return merged

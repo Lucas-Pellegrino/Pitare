@@ -23,7 +23,7 @@ def _qss(t: dict) -> str:
    sinon la regle generique (meme specificite, plus tardive) masquerait leur fond. */
 QWidget {{ color: {t['text']}; font-size: {ty['body']}px; background: transparent; }}
 QMainWindow {{
-    background: {t['win_bg']};  /* transparent si Mica actif (fond DWM à travers) */
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 {t['win_grad_top']}, stop:1 {t['win_grad_bottom']});  /* dégradé vertical gris sombre teinté accent -> quasi-noir ; en Mica le QSS ne peint pas la top-level translucide, c'est paintEvent qui peint le même dégradé (alpha 0.92) */
     color: {t['text']};
 }}
 QDialog {{

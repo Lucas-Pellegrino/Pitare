@@ -296,20 +296,6 @@ def test_card_title_contrast_on_placeholder_light_theme(app):
         avg_c, _ = _band_contrast_blanc(img, H - 70, H - 45)
         assert avg_c >= 4.5, f"dark/{title}: fond moyen {avg_c:.2f}:1 < 4.5:1"
 
-        # light : bas de la carte complet (l'overlay commence a 55% de hauteur)
-        light = compose_card(placeholder_pixmap(title, theme="light"), title, "", theme="light")
-        img = light.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-        avg_c, worst_c = _band_contrast_blanc(img, int(H * 0.55), H - 6)
-        assert avg_c >= 4.5, f"light/{title}: fond moyen {avg_c:.2f}:1 < 4.5:1"
-        assert worst_c >= 4.5, f"light/{title}: pire ligne {worst_c:.2f}:1 < 4.5:1"
-
-        # initiales blanches au centre du placeholder en light
-        pix = placeholder_pixmap(title, theme="light")
-        pimg = pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-        h = pimg.height()
-        avg_c, _ = _band_contrast_blanc(pimg, h // 2 - 30, h // 2 + 30)
-        assert avg_c >= 4.5, f"light/{title}: initiales {avg_c:.2f}:1 < 4.5:1"
-
 
 def test_placeholder_pixmap_initials_false_has_no_text_pixels(app):
     """N1 : placeholder_pixmap(initials=False) = dégradé seul — aucun pixel
