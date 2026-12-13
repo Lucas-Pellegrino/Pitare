@@ -114,12 +114,15 @@ def _extract_magnet(html_text: str) -> str:
 
 
 def _title_score(title: str, torrent_name: str) -> float:
-    """Fraction des tokens du titre (>= 3 caracteres alphanumeriques) presents
-    dans le nom du torrent. 0.0 = aucun rapport, 1.0 = titre entier retrouve."""
-    toks = [t for t in re.split(r"[^a-z0-9]+", (title or "").lower()) if len(t) >= 3]
+    """Fraction des tokens du titre (>= 3 caracteres alphanumeriques ascii) presents
+    dans le nom du torrent, accents-insensibles (repli ascii des deux cotes :
+    'Opération' matche 'Operation'). 0.0 = aucun rapport, 1.0 = titre entier retrouve."""
+    from ..search_queries import fold_ascii
+
+    toks = [t for t in re.split(r"[^a-z0-9]+", fold_ascii(title)) if len(t) >= 3]
     if not toks:
         return 0.0
-    name = (torrent_name or "").lower()
+    name = fold_ascii(torrent_name)
     return sum(1 for t in toks if t in name) / len(toks)
 
 
@@ -254,11 +257,22 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
     )
 
 
-def _sort_movie_streams(results: list, title: str) -> list:
-    """Tri de pertinence film : torrents dont le nom reprend le titre du film
-    d'abord (par score puis seeders) ; le contenu sans rapport (reponses junk
-    des providers) est repousse en bas."""
-    return sorted(results, key=lambda r: (-_title_score(title, r.title), -(r.seeders or 0)))
+def _sort_movie_streams(results: list, title: str, alt_titles: list | None = None,
+                        year: int | str | None = None) -> list:
+    """Tri de pertinence film : score = max du score de titre (accents-insensible)
+    sur le titre principal et chaque titre alternatif (original/anglais) ; +0.25 si
+    l'année du film apparait dans le nom du torrent. Le contenu sans rapport
+    (score 0, reponses junk des providers) est repousse en bas, jamais supprime."""
+    titles = [title] + [t for t in (alt_titles or []) if t and t != title]
+    y = str(year).strip()[:4] if year else ""
+
+    def _score(r) -> float:
+        s = max((_title_score(t, r.title) for t in titles), default=0.0)
+        if y and re.search(rf"\b{re.escape(y)}\b", r.title or ""):
+            s += 0.25
+        return s
+
+    return sorted(results, key=lambda r: (-_score(r), -(r.seeders or 0)))
 
 
 def _norm_title(title: str) -> str:

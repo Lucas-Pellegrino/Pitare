@@ -1071,3 +1071,32 @@ def test_list_and_search_still_return_plain_lists():
     assert [r.title for r in c.list("movies", "popular")] == ["A"]
     both = c.search("b")  # media_type=None -> movie ET show, fusionnes
     assert [r.media_type for r in both] == ["movie", "show"]
+
+
+def test_title_score_ignores_accents():
+    from pitare.daemon.client import _title_score
+    assert _title_score("Opération Kaboul", "Operation Kaboul 2026 HDRip") == 1.0
+    assert _title_score("Dune", "Dune 2021 1080p") == 1.0
+    assert _title_score("Dune", "Inception 2010 1080p") == 0.0
+    # sans repli ascii, "Élève" se découpe en tokens < 3 lettres -> score 0 ; avec repli -> 1.0
+    assert _title_score("Élève", "Eleve 2020 1080p") == 1.0
+
+
+def test_sort_movie_streams_alt_titles_and_year_bonus():
+    from pitare.daemon.client import TorrentResult, _sort_movie_streams
+
+    def r(title, seeds=0):
+        return TorrentResult(title=title, uri="magnet:?xt=urn:btih:" + "a" * 40, seeders=seeds)
+
+    res = [r("Random junk 1080p", 999), r("Operation Kaboul 2025 1080p", 10), r("Operation Kaboul 1080p", 50)]
+    out = _sort_movie_streams(res, "Opération Kaboul", alt_titles=["Operation Kaboul"], year=2025)
+    assert out[0].title.startswith("Operation Kaboul 2025")  # score 1 + bonus année, malgré moins de seeds
+    assert out[1].title.startswith("Operation Kaboul 1080p")
+    assert out[-1].title.startswith("Random junk")  # bruit repoussé en bas, jamais supprimé
+
+
+def test_sort_movie_streams_signature_compatible_sans_alt():
+    from pitare.daemon.client import TorrentResult, _sort_movie_streams
+    res = [TorrentResult(title="Junk", uri="u1", seeders=5), TorrentResult(title="Dune 2021", uri="u2", seeders=1)]
+    out = _sort_movie_streams(res, "Dune")  # appel historique à 2 args
+    assert out[0].title == "Dune 2021"
