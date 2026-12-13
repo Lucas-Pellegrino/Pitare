@@ -40,8 +40,8 @@ Règle : aucun hex en dur dans les vues — tout passe par `tokens(theme)` / `GR
 - Règle d'imbrication : rayon externe = rayon interne + padding + bordure
 
 ## Composants
-- **Sidebar** (200px) : logo en haut, sections « Navigation » / « Bibliothèque », item actif = pilule accent soft + barre gauche accent, pied = pilule daemon + roue paramètres
-- **Top bar** : logo + nom à gauche, recherche centrée (max 480px), état daemon à droite
+- **Sidebar** (224 px dépliée, rail 64 px) : identité (logo + nom) dans la **titlebar uniquement** ; recherche en haut (plein large, icône seule en rail), nav en pilules transparentes (pas de panneau, item actif = pilule accent soft **sans barre gauche**), pied de page = pastille daemon (point coloré en rail) + bouton replier plein large centré
+- **Top bar** : supprimée — recherche + état daemon vivent dans la sidebar (le contenu gagne ~60 px de hauteur)
 - **Carte média** (catalogue) : poster 2:3, overlay dégradé en bas avec titre + méta peints SUR l'image, chip qualité en haut à droite, rayon 14, hover = bordure accent
 - **Ligne de résultat** : vignette 56x32 + titre + source, colonnes qualité/taille/seeders alignées droite, hauteur 44
 - **Panneau détails** (360px) : poster 2:3, titre, chips méta, synopsis, actions empilées (Lecture pleine largeur, secondaires en ligne)
