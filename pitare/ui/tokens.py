@@ -196,22 +196,26 @@ def tokens(theme: str, accent: str | None = None, mica: bool = False) -> dict:
     """Tokens du thème, avec accent personnalisable (settings.accent_color).
 
     Sans accent fourni, on retombe sur l'accent indigo de la palette (AA 4.5:1).
-    `mica=True` (Win11 réel uniquement) : fond fenêtre transparent (le Mica DWM transparaît)
-    et surfaces translucides — les panneaux laissent voir le matériau derrière.
+    `mica=True` (Win11 réel uniquement) : fond fenêtre quasi-transparent alpha 0.04
+    (le Mica DWM transparaît ; alpha jamais 0 sinon le hit-test DWM des fenêtres
+    WS_EX_LAYERED laisse passer la souris) et surfaces translucides.
     """
     base = DARK_TOKENS if theme == "dark" else LIGHT_TOKENS
     merged = dict(base)
     if accent:
         merged.update(derive_accent(accent, theme))
     if mica:
+        # win_bg quasi-transparent (alpha 0.04, jamais 0) : le Mica DWM transparaît,
+        # MAIS une fenêtre WS_EX_LAYERED est hit-testée par le DWM pixel par pixel
+        # (alpha 0 = click-through vers le bureau) -> alpha > 0 partout, même minime.
         if theme == "dark":
-            merged["win_bg"] = "rgba(10,12,16,0)"  # transparent : le Mica DWM montre à travers
+            merged["win_bg"] = _rgba(GRAY_DARK[950], 0.04)
             merged["bg_rail"] = _rgba(GRAY_DARK[900], 0.72)
             merged["surface"] = _rgba(GRAY_DARK[800], 0.82)
             merged["surface_2"] = _rgba(GRAY_DARK[700], 0.88)
             merged["input"] = _rgba(GRAY_DARK[700], 0.90)
         else:
-            merged["win_bg"] = "rgba(246,247,249,0)"
+            merged["win_bg"] = _rgba("#F6F7F9", 0.04)
             merged["bg_rail"] = _rgba(GRAY_LIGHT[100], 0.75)
             merged["surface"] = _rgba("#FFFFFF", 0.85)
             merged["surface_2"] = _rgba(GRAY_LIGHT[100], 0.90)

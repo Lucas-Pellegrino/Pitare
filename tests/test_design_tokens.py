@@ -229,11 +229,19 @@ def test_qss_variable_system_font_motion_tokens_surface_highlight():
         assert k in MOTION and MOTION[k] > 0
 
 
+def _qss_alpha(rgba: str) -> float:
+    return float(rgba.rsplit(",", 1)[1].rstrip(")"))
+
+
 def test_mica_tokens_translucent_window_and_surfaces():
-    """tokens(mica=True) : fond fenêtre transparent (Mica DWM à travers) + surfaces rgba."""
+    """tokens(mica=True) : fond fenêtre quasi-transparent (Mica DWM à travers) + surfaces rgba.
+    L'alpha de win_bg ne doit JAMAIS être 0 : une fenêtre WS_EX_LAYERED est hit-testée
+    par le DWM pixel par pixel, alpha 0 = click-through vers le bureau."""
     for theme in ("dark", "light"):
         t = tokens(theme, mica=True)
-        assert t["win_bg"].startswith("rgba(") and t["win_bg"].endswith(",0)"), theme
+        assert t["win_bg"].startswith("rgba("), theme
+        a = _qss_alpha(t["win_bg"])
+        assert 0 < a <= 0.1, f"{theme}: win_bg alpha={a} (0 = click-through DWM, >0.1 = Mica masqué)"
         assert t["surface"].startswith("rgba("), theme
         assert t["bg_rail"].startswith("rgba("), theme
         # sans mica : win_bg = fond opaque
@@ -254,7 +262,10 @@ def test_mica_contrast_on_simulated_wallpaper():
 def test_stylesheet_mica_mainwindow_transparent():
     qss = stylesheet("dark", mica=True)
     block = qss.split("QMainWindow {")[1].split("}")[0]
-    assert "rgba(10,12,16,0)" in block
+    # fond fenêtre Mica : rgba avec alpha > 0 (jamais 0, sinon click-through DWM)
+    import re
+    m = re.search(r"rgba\(\d+,\d+,\d+,([\d.]+)\)", block)
+    assert m and 0 < float(m.group(1)) <= 0.1
     # QDialog reste opaque (fenêtre à part, lisibilité)
     block_d = qss.split("QDialog {")[1].split("}")[0]
-    assert "rgba(10,12,16,0)" not in block_d
+    assert "rgba(" not in block_d

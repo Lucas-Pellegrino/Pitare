@@ -430,6 +430,33 @@ class MainWindow(QMainWindow):
         if self.mini.isVisible():
             self._toggle_pause()
 
+    def paintEvent(self, event) -> None:  # noqa: N802 (override Qt)
+        """Peint explicitement le fond fenetre (win_bg) sur TOUTE la rect, alpha > 0 garanti.
+
+        En Mica la fenetre est WS_EX_LAYERED et le DWM la hit-teste pixel par pixel :
+        alpha 0 = click-through vers les fenetres du dessous (clics "sous" la fenetre).
+        Le QSS ne garantit pas que le fond de la fenetre top-level translucide soit
+        peint dans le bitmap, donc on remplit nous-memes (win_bg alpha 0.04, jamais 0).
+        """
+        from PySide6.QtGui import QColor, QPainter
+
+        from .tokens import tokens
+
+        t = tokens(self.settings.theme, self.settings.accent_color, mica=self._mica)
+        bg = t["win_bg"]
+        if bg.startswith("rgba("):
+            parts = bg[len("rgba("):-1].split(",")
+            alpha = max(1, int(round(float(parts[3]) * 255)))  # jamais 0 : anti click-through
+            color = QColor(int(parts[0]), int(parts[1]), int(parts[2]), alpha)
+        else:
+            color = QColor(bg)
+            if color.alpha() == 0:
+                color.setAlpha(1)  # securite anti click-through
+        p = QPainter(self)
+        p.fillRect(self.rect(), color)
+        p.end()
+        super().paintEvent(event)
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         self._layout_busy()
