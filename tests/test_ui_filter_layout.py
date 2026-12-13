@@ -26,7 +26,9 @@ def app():
 
 
 def _direct_children(widget, cls=QWidget):
-    return widget.findChildren(cls, "", Qt.FindDirectChildrenOnly)
+    # children() (pas findChildren(cls, "") : en PySide6, name "" ne matche que les
+    # widgets SANS objectName — un #segControl nommé serait exclu à tort)
+    return [c for c in widget.children() if isinstance(c, cls)]
 
 
 def _pair_label_and_control(box):
@@ -235,18 +237,20 @@ def test_anime_drawer_pairs_stay_on_one_line_at_narrow_width(app, anime_tab):
     _assert_pairs_indivisible(anime_tab.drawer, 5, "volet anime")
 
 
-def test_anime_advanced_panel_pairs_and_compact_genre_list(app, anime_tab):
-    """Panneau avancé anime : paires source/pays/tag/durée/épisodes indivisibles,
-    et la liste des genres est compacte (scrollable, max 120 px) — plus de liste
-    géante inline de ~200 px collée au bord."""
+def test_anime_advanced_panel_pairs_and_genre_picker_chips(app, anime_tab):
+    """Panneau avancé anime : paires source/pays/langue/tag/durée/épisodes indivisibles,
+    et le sélecteur de genres est un GenrePicker en chips (FlowLayout wrap, segmented
+    Inclure/Exclure) — plus de QListWidget scrollable."""
+    from PySide6.QtWidgets import QPushButton
+
     anime_tab.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé est dedans
     anime_tab.advanced_btn.setChecked(True)
     anime_tab.resize(700, 600)
     QTest.qWait(50)
-    assert anime_tab.genre_list.maximumHeight() <= 120, (
-        f"liste genres trop grande: {anime_tab.genre_list.maximumHeight()} px"
-    )
-    assert anime_tab.genre_list.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+    chips = anime_tab.genre_picker.findChildren(QPushButton, "chipSoft")
+    assert len(chips) == 3  # Action, Drama, Comédie (genre_collection fake)
+    seg = anime_tab.genre_picker.findChildren(QPushButton, "segBtn")
+    assert len(seg) == 2    # Inclure / Exclure
     _assert_pairs_indivisible(anime_tab.advanced_panel, 6, "panneau avancé anime")
 
 
