@@ -159,3 +159,41 @@ def test_nchit_test_boutons_cliquables_a_150pct():
     assert hit_test(lx, ly, wl, hl, title, btns) == HTRIGHT
     lx, ly = physical_to_logical(int((wl - 20) * dpr), int(300 * dpr), dpr)
     assert hit_test(lx, ly, wl, hl, title, btns) == HTCLIENT
+
+
+@pytest.mark.skipif(not sys.platform.startswith("win"), reason="win32 seulement")
+def test_native_event_repond_toujours_htclient(app):
+    """Régression click-through Mica : WM_NCHITTEST doit TOUJOURS être répondu par nous,
+    même HTCLIENT. Sinon DefWindowProc retombe sur le hit-test alpha des fenêtres
+    WS_EX_LAYERED (fond Mica alpha=0) et les pixels transparents laissent passer la
+    souris jusqu'aux fenêtres du dessous (clics « en dessous de la fenêtre »)."""
+    import ctypes
+    from ctypes import wintypes
+
+    from PySide6.QtCore import QPoint
+
+    from test_ui_tabs import _close_window, _make_main_window
+
+    from pitare.ui.titlebar import HTCAPTION, HTCLIENT, WM_NCHITTEST
+
+    window = _make_main_window()
+    window.resize(1280, 720)
+    window.show()
+    QTest.qWait(80)
+    window.layout().activate()
+    QTest.qWait(30)
+
+    def send_nchit(gx, gy):
+        msg = wintypes.MSG()
+        msg.hwnd = wintypes.HWND(int(window.winId()))
+        msg.message = WM_NCHITTEST
+        msg.lParam = ((gy & 0xFFFF) << 16) | (gx & 0xFFFF)
+        return window.nativeEvent(b"windows_generic_MSG", ctypes.addressof(msg))
+
+    # point client (DPR=1 en offscreen) -> (True, HTCLIENT), pas de retour à DefWindowProc
+    g = window.mapToGlobal(QPoint(640, 400))
+    assert send_nchit(g.x(), g.y()) == (True, HTCLIENT)
+    # point titlebar -> (True, HTCAPTION) : drag natif
+    g2 = window.mapToGlobal(QPoint(640, 20))
+    assert send_nchit(g2.x(), g2.y()) == (True, HTCAPTION)
+    _close_window(window)

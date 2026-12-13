@@ -379,8 +379,11 @@ class MainWindow(QMainWindow):
                     gx, gy = physical_to_logical(x, y, self.devicePixelRatioF())
                     pt = self.mapFromGlobal(QPoint(gx, gy))
                     ht = self._nchit_test(pt.x(), pt.y())
-                    if ht != HTCLIENT:
-                        return True, ht
+                    # TOUJOURS repondre nous-memes, y compris HTCLIENT : sinon on retombe
+                    # dans DefWindowProc, qui sur une fenetre WS_EX_LAYERED (Mica, fond
+                    # alpha=0) fait un hit-test par alpha -> les pixels transparents
+                    # laissent passer la souris jusqu'au bureau (clics "en dessous").
+                    return True, ht
             except Exception:
                 pass  # jamais de crash pour du hit-test
         return super().nativeEvent(eventType, message)
