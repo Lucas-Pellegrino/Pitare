@@ -172,6 +172,13 @@ QPushButton#chipSoft:checked {{
 QPushButton#chipSoft:checked:hover {{ background: {t['accent_hover']}; }}
 QPushButton#chipSoft:disabled {{ background: {t['surface_2']}; color: {t['faint']}; }}
 
+/* segmented control 2 boutons (GenrePicker) */
+QWidget#segControl {{ background: {t['input']}; border: 1px solid {t['border']}; border-radius: 8px; }}
+QWidget#segControl QPushButton {{ background: transparent; border: none; padding: 4px 10px; border-radius: 7px; color: {t['muted']}; }}
+QWidget#segControl QPushButton:hover {{ color: {t['text']}; }}
+QWidget#segControl QPushButton:checked {{ background: {t['accent_soft']}; color: {t['accent_text']}; }}
+QWidget#segControl QPushButton:focus {{ border: 2px solid {t['accent_text']}; }}
+
 
 /* --- tables --- */
 QTableWidget {{
