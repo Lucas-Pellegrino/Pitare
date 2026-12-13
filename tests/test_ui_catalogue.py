@@ -837,3 +837,4 @@ def test_catalogue_grid_dynamic_cards_and_compact_pager(app, catalogue):
     assert w.prev_btn.toolTip() == tr("pager.prev")
     assert w.page_label.text() == tr("pager.page_short").format(cur=1, total=1)
     assert w.isAncestorOf(w.prev_btn) and w.isAncestorOf(w.page_label)
+    assert w.prev_btn.isVisibleTo(w) and w.page_label.isVisibleTo(w) and w.next_btn.isVisibleTo(w)

@@ -200,13 +200,13 @@ class CatalogueWidget(QWidget):
         self.chips = FilterChips()
         dlay.addWidget(self.chips)
         # filtres en colonne pleine largeur : labels alignés, contrôles qui s'étirent
-        bar = QVBoxLayout()
-        bar.setSpacing(8)
+        fbar = QVBoxLayout()
+        fbar.setSpacing(8)
         self.genre_filter = QComboBox()
         self.genre_filter.addItem(tr("filter.genre.all"), None)  # peuplee depuis l'API (_start_genres)
         # la liste choisie reste la SOURCE : genre/année filtrent côté client (sauf "by_genre")
         self.genre_filter.currentIndexChanged.connect(self._on_source_filter_changed)
-        bar.addWidget(filter_pair(tr("filter.genre") + " :", self.genre_filter))
+        fbar.addWidget(filter_pair(tr("filter.genre") + " :", self.genre_filter))
 
         self.year_filter = QSpinBox()
         self.year_filter.setRange(1870, 2100)  # bornes validees cote serveur (catalog.go)
@@ -214,38 +214,38 @@ class CatalogueWidget(QWidget):
         self.year_filter.setMaximumWidth(110)
         # connect apres setRange : pas de valueChanged parasite pendant le __init__
         self.year_filter.valueChanged.connect(self._on_source_filter_changed)
-        bar.addWidget(filter_pair(tr("filter.year") + " :", self.year_filter))
+        fbar.addWidget(filter_pair(tr("filter.year") + " :", self.year_filter))
 
         self.rating_filter = QComboBox()
         self.rating_filter.addItem(tr("filter.rating.all"), None)
         for note in (6.0, 7.0, 8.0, 9.0):
             self.rating_filter.addItem(f"≥ {note:g}", note)
         self.rating_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(filter_pair(tr("filter.rating") + " :", self.rating_filter))
+        fbar.addWidget(filter_pair(tr("filter.rating") + " :", self.rating_filter))
 
         self.watched_filter = QComboBox()
         self.watched_filter.addItem(tr("filter.watched.all"), None)
         self.watched_filter.addItem(tr("filter.watched.unwatched"), "unwatched")
         self.watched_filter.addItem(tr("filter.watched.watched"), "watched")
         self.watched_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(filter_pair(tr("filter.watched") + " :", self.watched_filter))
+        fbar.addWidget(filter_pair(tr("filter.watched") + " :", self.watched_filter))
 
         self.library_filter = QComboBox()
         self.library_filter.addItem(tr("filter.library.all"), None)
         self.library_filter.addItem(tr("filter.library.in"), "in")
         self.library_filter.addItem(tr("filter.library.out"), "out")
         self.library_filter.currentIndexChanged.connect(self._render_page)
-        bar.addWidget(filter_pair(tr("filter.library") + " :", self.library_filter))
+        fbar.addWidget(filter_pair(tr("filter.library") + " :", self.library_filter))
 
-        bar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
+        fbar.addWidget(filter_pair(tr("filter.sort") + " :", self.sort_order))
 
         self.adv_btn = QPushButton(tr("catalog.filter.advanced"))
         self.adv_btn.setObjectName("secondary")
         self.adv_btn.setCheckable(True)
         self.adv_btn.toggled.connect(self._toggle_advanced)
-        bar.addWidget(self.adv_btn)
-        bar.addStretch(1)
-        dlay.addLayout(bar)
+        fbar.addWidget(self.adv_btn)
+        fbar.addStretch(1)
+        dlay.addLayout(fbar)
 
         # --- panneau « Découverte avancée » (repliable) : filtrage SERVEUR via
         # GET /api/{kind}/discover (patch daemon 0003) ; sur 404 (daemon non patché),
