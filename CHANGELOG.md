@@ -24,6 +24,7 @@
 - **`scripts/rebuild_all.py`** : rebuild complet en une commande — `py -3.12 scripts/rebuild_all.py [--shots] [--skip-tests] [--force-daemon] [--sync]` — kill des process, vérification/pull du daemon CI patché, build PyInstaller + zip, smoke (l'exe tourne encore à 12 s) + check live du daemon embarqué (`GET /api/movies/discover` → 200), suite pytest en 6 groupes parallèles, captures offscreen en option. Chaque étape est PASS/FAIL, exit 1 si échec.
 
 ### Supprimé
+- **Header de page « #pageTitle » (2026-12-13)** — spec : `docs/superpowers/specs/2026-12-13-grids-fullwidth-design.md` : supprimé sur toutes les pages principales (la sidebar suffit) — ~32 px de hauteur gagnés par page ; la page détail reste plein écran (marges à 0). Règle QSS `QLabel#pageTitle` retirée.
 - **Toast « Reprendre » au lancement** : supprimé — la section **Reprendre** de l'accueil (affichée au démarrage) suffit pour relancer une lecture en cours.
 - **Thème clair (2026-12-13)** : supprimé — dark est le seul thème. Plus de combo dans les paramètres, clés i18n retirées, `LIGHT_TOKENS`/`GRAY_LIGHT` et branches light nettoyées (`tokens.py`, `thumbnails.py`, `empty_state.py`), et les anciennes configs `"theme": "light"` sont normalisées à `"dark"` au chargement.
 
@@ -37,6 +38,9 @@
 ### Ajouté (suite 2026-12-13, sélecteur de genres en chips)
 
 - **GenrePicker : sélection des genres en chips toggle + segmented ET/OU (2026-12-13)** — spec : `docs/superpowers/specs/2026-12-13-genre-picker-chips-design.md`, plan : `docs/superpowers/plans/2026-12-13-genre-picker-chips.md` : nouveau composant `pitare/ui/genre_picker.py` (chips `QPushButton#chipSoft:checked` — style existant testé WCAG AA — dans un `FlowLayout`, + segmented control 2 boutons `#segControl` pour le mode OU/ET ou Inclure/Exclure), qui remplace les `QListWidget` à checkboxes peu lisibles de l'onglet **Anime** (`genre_list`/`genre_mode`) et du panneau avancé **Films/Séries** (`adv_genre_list`/`adv_genre_mode`). Sélection visible en permanence, clic direct, clavier OK. Les requêtes reçoivent exactement les genres cochés (AniList `genre_in`/`genre_not_in`, discover `with_genres` sep OU/ET, TMDB anime `with_genres=16,…`/`without_genres`). Captures : `07i-anime-filter-drawer.png`, `07g-films-advanced.png`, `07j-anime-tmdb.png`.
+
+### Ajouté (suite 2026-12-13, grilles pleine largeur)
+- **Grilles de posters pleine largeur + pagination compacte (2026-12-13)** — spec : `docs/superpowers/specs/2026-12-13-grids-fullwidth-design.md`, plan : `docs/superpowers/plans/2026-12-13-grids-fullwidth.md` : les cards sont à **taille dynamique** (200–300 px, ratio 2:3) calculée depuis la largeur de la fenêtre (`CarouselList.set_dynamic_cards(True)` + signal `card_size_changed`) — la grille occupe toute la largeur, plus de vide latéral. `compose_card(size=…)` + `ThumbnailLoader` en résolution originale (les consommateurs scalent au dessin). Recomposition des cards au resize. Actif sur Anime, Films/Séries, la filmographie de la fiche personne, et Recherche/Bibliothèque **en mode grille** (le carrousel horizontal garde la taille fixe 200 px). **Pagination** d'Anime/Catalogue déplacée dans la barre du haut en version compacte (chevrons seuls + « 1 / 3 », clé i18n `pager.page_short`) : la ligne du bas disparaît.
 
 ### Ajouté (suite 2026-12-13, filtres actifs en source TMDB)
 
