@@ -78,6 +78,17 @@ SORTS = [
     ("anime.sort.title", "TITLE_ROMAJI"),
     ("anime.sort.episodes", "EPISODES_DESC"),
 ]
+
+# Sorts TMDB (whitelist sort_by du daemon 0003) : TRENDING/EPISODES AniList n'ont pas d'équivalent.
+SORTS_TMDB = [
+    ("anime.sort.popularity", "popularity.desc"),
+    ("anime.sort.score", "vote_average.desc"),
+    ("anime.sort.votes", "vote_count.desc"),
+    ("anime.sort.start", "release_date.desc"),
+    ("anime.sort.title", "title.asc"),
+]
+LANGUAGES = [None, "ja"]  # langue originale (TMDB with_original_language)
+
 RATING_MIN = [None, 6.0, 7.0, 8.0, 9.0]  # note /10 -> averageScore_greater = note*10
 
 # Saisons AniList : WINTER = jan-mars, SPRING = avr-juin, SUMMER = juil-sept, FALL = oct-dec.
@@ -275,6 +286,13 @@ class AnimeTab(QWidget):
             self.country_filter.addItem(tr("anime.filter.all") if v is None else v, v)
         self.country_filter.currentIndexChanged.connect(self.reload)
         abar.addWidget(filter_pair(tr("anime.filter.country"), self.country_filter))
+
+        self.language_filter = QComboBox()
+        for v in LANGUAGES:
+            self.language_filter.addItem(tr("anime.filter.language.all") if v is None else tr("anime.filter.language.ja"), v)
+        self.language_filter.currentIndexChanged.connect(self.reload)
+        abar.addWidget(filter_pair(tr("anime.filter.language"), self.language_filter))
+
         self.tag_filter = QLineEdit()
         self.tag_filter.setPlaceholderText(tr("anime.filter.tag.placeholder"))
         self.tag_filter.setMaximumWidth(140)
@@ -364,20 +382,32 @@ class AnimeTab(QWidget):
         self.ensure_discover_caps()  # le daemon démarre APRÈS la MainWindow : le 1er fetch peut échouer
 
     def _start_genres(self) -> None:
-        """Charge la liste des genres AniList en arriere-plan (GenreCollection)."""
+        """Charge la liste des genres en arrière-plan selon la source : AniList
+        (genre_collection, noms) ou TMDB (client.genres(kind), id+name)."""
         from .workers import bind_worker
 
-        worker = _FetchWorker(lambda: genre_collection())
+        source = self._current_list()[1]
+        if source == "tmdb" and self._tmdb_discover:
+            kind = self._current_list()[2].get("kind", "shows")
+            fn = lambda: self.client.genres(kind)
+        else:
+            fn = lambda: genre_collection()
+        worker = _FetchWorker(fn)
         worker.done.connect(self._on_genres)
         worker.failed.connect(lambda msg: None)  # sans genres, le filtre reste sur 'Tous'
-        bind_worker(self, "_genre_worker", worker)  # ref gardée jusqu'au 'finished' réel (jamais de QThread détruit en vol)
+        bind_worker(self, "_genre_worker", worker)  # ref gardée jusqu'au 'finished' réel
         worker.start()
 
     def _on_genres(self, genres: list) -> None:
+        tmdb = self._current_list()[1] == "tmdb" and self._tmdb_discover
         self.genre_list.blockSignals(True)
         self.genre_list.clear()
         for g in genres:
-            item = QListWidgetItem(g)
+            if tmdb and isinstance(g, dict):
+                item = QListWidgetItem(str(g.get("name") or g.get("id")))
+                item.setData(Qt.ItemDataRole.UserRole, g.get("id"))
+            else:
+                item = QListWidgetItem(str(g))
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked)
             self.genre_list.addItem(item)
@@ -442,19 +472,32 @@ class AnimeTab(QWidget):
             self.list_filter.blockSignals(False)
             self.reload()
 
-    def _anilist_filter_widgets(self) -> list:
-        """Tous les contrôles de filtres AniList (grisés en source TMDB : pas de sens sur discover)."""
-        return [self.search_edit, self.format_filter, self.status_filter, self.year_filter,
-                self.rating_filter, self.sort_filter, self.advanced_btn, self.genre_mode,
-                self.genre_list, self.source_filter, self.country_filter, self.tag_filter,
-                self.duration_filter, self.episodes_filter, self.adult_check, self.filters_btn]
+    def _tmdb_on_widgets(self) -> list:
+        """Filtres communs, actifs en source TMDB ET AniList (année/note/tri/genre/pays)."""
+        return [self.year_filter, self.rating_filter, self.sort_filter, self.genre_mode,
+                self.genre_list, self.country_filter, self.filters_btn, self.advanced_btn]
+
+    def _tmdb_off_widgets(self) -> list:
+        """Contrôles grisés en source TMDB : pas d'équivalent discover (la route search
+        texte est en conflit /:tmdbId -> 400, mesuré)."""
+        return [self.search_edit, self.format_filter, self.status_filter, self.source_filter,
+                self.tag_filter, self.duration_filter, self.episodes_filter, self.adult_check]
 
     def _update_source_ui(self) -> None:
-        """A1 : en source TMDB, les filtres AniList sont grisés ; en source AniList, tout est actif."""
-        _key, source, _preset = self._current_list()
-        anilist_active = source == "anilist"
-        for w in self._anilist_filter_widgets():
-            w.setEnabled(anilist_active)
+        """A1 + filtres TMDB : les filtres communs restent actifs dans les deux sources ;
+        en TMDB, la langue est active et la recherche/format/statut/source/tag/durée/
+        épisodes/adulte sont grisés (pas d'équivalent discover) ; en AniList tout est actif."""
+        tmdb = self._current_list()[1] == "tmdb" and self._tmdb_discover
+        for w in self._tmdb_on_widgets():
+            w.setEnabled(True)
+        self.language_filter.setEnabled(tmdb)  # with_original_language : TMDB only
+        for w in self._tmdb_off_widgets():
+            w.setEnabled(not tmdb)
+        self.search_edit.setToolTip(tr("anime.tmdb.search.unavailable") if tmdb else "")
+        if tmdb and self.genre_mode.currentData() == "in":
+            self.genre_mode.setToolTip(tr("anime.tmdb.genre.in.tooltip"))
+        else:
+            self.genre_mode.setToolTip("")
 
     def _tmdb_request(self) -> tuple:
         """(kind, params discover) de l'entrée TMDB sélectionnée."""
@@ -528,6 +571,43 @@ class AnimeTab(QWidget):
         if rating:
             filters["averageScore_greater"] = int(float(rating) * 10)  # AniList: score sur 0-100
         return {k: v for k, v in filters.items() if v is not None}
+
+    def _tmdb_collect_filters(self) -> dict:
+        """Filtres UI actifs -> params /api/{kind}/discover (whitelist daemon 0003+0004,
+        mesuré en live). Le genre 16 (Animation) de base vient du preset ; en mode 'in'
+        on fait un AND explicite avec."""
+        params: dict = {}
+        ydata = self.year_filter.currentData()
+        if isinstance(ydata, (list, tuple)) and len(ydata) == 2 and ydata[0] == "year":
+            params["date.gte"] = params["date.lte"] = str(int(ydata[1]))
+        elif isinstance(ydata, (list, tuple)) and len(ydata) == 3 and ydata[0] == "range":
+            a, b = int(ydata[1]), int(ydata[2])
+            if a > 0:
+                params["date.gte"] = str(a)
+            params["date.lte"] = str(b)
+        note = self.rating_filter.currentData()
+        if note:
+            params["vote_average.gte"] = str(note)
+        sort = self.sort_filter.currentData()
+        if sort:
+            params["sort_by"] = str(sort)
+        ids = []
+        for i in range(self.genre_list.count()):
+            it = self.genre_list.item(i)
+            if it.checkState() == Qt.CheckState.Checked:
+                ids.append(it.data(Qt.ItemDataRole.UserRole) or it.text())
+        if ids:
+            if self.genre_mode.currentData() == "not":
+                params["without_genres"] = ",".join(str(v) for v in ids)
+            else:
+                params["with_genres"] = "16," + ",".join(str(v) for v in ids)  # AND avec Animation
+        country = self.country_filter.currentData()
+        if country:
+            params["with_origin_country"] = str(country)
+        lang = self.language_filter.currentData()
+        if lang:
+            params["with_original_language"] = str(lang)
+        return params
 
     def _toggle_drawer(self, checked: bool) -> None:
         """Bouton « Filtres » : ouvre/ferme le volet latéral (en surimpression, animé en slide)."""
@@ -655,8 +735,23 @@ class AnimeTab(QWidget):
                     self.sort_filter.blockSignals(True)
                     self.sort_filter.setCurrentIndex(i)
                     self.sort_filter.blockSignals(False)
+        self._repopulate_sort(source)
         self._update_source_ui()
+        self._start_genres()  # genres selon la source (AniList noms / TMDB ids)
         self.reload()
+
+    def _repopulate_sort(self, source: str) -> None:
+        """Repeuple la combo tri selon la source : SORTS_TMDB (sort_by daemon) en TMDB,
+        SORTS (enums AniList) sinon. La sélection courante est conservée si elle existe des deux côtés."""
+        sorts = SORTS_TMDB if source == "tmdb" else SORTS
+        current = self.sort_filter.currentData()
+        self.sort_filter.blockSignals(True)
+        self.sort_filter.clear()
+        for key, val in sorts:
+            self.sort_filter.addItem(tr(key), val)
+        idx = self.sort_filter.findData(current)
+        self.sort_filter.setCurrentIndex(idx if idx >= 0 else 0)
+        self.sort_filter.blockSignals(False)
 
     def _request_args(self) -> tuple:
         """(sort, search, filters) courants : preset de liste + filtres UI (source AniList)."""
@@ -688,6 +783,7 @@ class AnimeTab(QWidget):
         _key, source, _preset = self._current_list()
         if source == "tmdb" and self._tmdb_discover:
             kind, params = self._tmdb_request()
+            params = {**params, **self._tmdb_collect_filters()}  # filtres UI priment (sort_by)
             self._start(lambda: (True,) + self._tmdb_page(kind, params, 1))
         else:
             sort, search, filters = self._request_args()

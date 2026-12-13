@@ -633,6 +633,11 @@ class FakeTmdbClient(FakeClient):
         return MediaPage(items=items, page=page, limit=limit,
                          total_pages=self._total_pages, total_results=self._total_results)
 
+    def genres(self, media_kind):
+        """Genres TMDB factices (shape client.genres : list[dict] id/name)."""
+        return [{"id": 16, "name": "Animation"}, {"id": 28, "name": "Action"},
+                {"id": 35, "name": "Comedy"}]
+
 
 def _list_index(key):
     import pitare.ui.anime_tab as at
@@ -673,8 +678,9 @@ def test_tmdb_source_disables_anilist_filters_and_back(app, browse_calls, tmp_pa
     _wait_worker(w)
     assert not w.search_edit.isEnabled()
     assert not w.format_filter.isEnabled()
-    assert not w.genre_list.isEnabled()
-    assert not w.sort_filter.isEnabled()
+    # filtres supportés par discover restent actifs en TMDB (spec 2026-12-13-anime-tmdb-filters)
+    assert w.genre_list.isEnabled() and w.sort_filter.isEnabled()
+    assert w.year_filter.isEnabled() and w.rating_filter.isEnabled() and w.country_filter.isEnabled()
     w.list_filter.setCurrentIndex(0)  # retour AniList
     _wait_worker(w)
     assert w.search_edit.isEnabled() and w.format_filter.isEnabled()
@@ -770,6 +776,164 @@ def test_ensure_discover_caps_retries_after_failed_first_fetch(app, browse_calls
     w.ensure_discover_caps()  # idempotent : caps OK -> no-op
     _wait_worker(w)
     assert calls["n"] == 2, "pas de nouvel appel une fois les caps OK reçues"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_source_enables_tmdb_filters_only(app, browse_calls, tmp_path):
+    """En source TMDB : année/note/tri/genre/pays/langue actifs ; recherche + filtres sans
+    équivalent discover grisés. Retour AniList : tout redevient actif."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    for wd in (w.year_filter, w.rating_filter, w.sort_filter, w.genre_mode, w.genre_list,
+               w.country_filter, w.language_filter, w.filters_btn, w.advanced_btn):
+        assert wd.isEnabled(), f"{wd} devrait être actif en TMDB"
+    for wd in (w.search_edit, w.format_filter, w.status_filter, w.source_filter,
+               w.tag_filter, w.duration_filter, w.episodes_filter, w.adult_check):
+        assert not wd.isEnabled(), f"{wd} devrait être grisé en TMDB"
+    w.list_filter.setCurrentIndex(0)  # retour AniList
+    _wait_worker(w)
+    assert w.search_edit.isEnabled() and w.format_filter.isEnabled() and w.genre_list.isEnabled()
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_collect_filters_mapping(app, browse_calls, tmp_path):
+    """Mapping filtres UI -> params discover (whitelist daemon 0003+0004, mesuré en live)."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    # à défaut : seul le tri TMDB par défaut est présent (preset = popularity.desc aussi)
+    assert w._tmdb_collect_filters() == {"sort_by": "popularity.desc"}
+    # année exacte
+    w.year_filter.setCurrentIndex(w.year_filter.findText("2024"))
+    f = w._tmdb_collect_filters()
+    assert f["date.gte"] == "2024" and f["date.lte"] == "2024"
+    # décennie
+    w.year_filter.setCurrentIndex(w.year_filter.findText("2010s"))
+    f = w._tmdb_collect_filters()
+    assert f["date.gte"] == "2010" and f["date.lte"] == "2020"
+    # avant 1990 : pas de date.gte
+    from pitare.i18n import tr
+    w.year_filter.setCurrentIndex(w.year_filter.findText(tr("anime.filter.year.before1990")))
+    f = w._tmdb_collect_filters()
+    assert "date.gte" not in f and f["date.lte"] == "1990"
+    # note min
+    w.year_filter.setCurrentIndex(0)
+    w.rating_filter.setCurrentIndex(w.rating_filter.findData(8.0))
+    assert w._tmdb_collect_filters()["vote_average.gte"] == "8.0"
+    # tri TMDB
+    w.sort_filter.setCurrentIndex(w.sort_filter.findData("vote_average.desc"))
+    assert w._tmdb_collect_filters()["sort_by"] == "vote_average.desc"
+    # pays + langue originale
+    w.country_filter.setCurrentIndex(w.country_filter.findData("JP"))
+    w.language_filter.setCurrentIndex(w.language_filter.findData("ja"))
+    f = w._tmdb_collect_filters()
+    assert f["with_origin_country"] == "JP" and f["with_original_language"] == "ja"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_collect_filters_genres_in_not(app, browse_calls, tmp_path):
+    """Genre mode in -> with_genres='16,<ids>' (AND avec Animation) ; mode not -> without_genres."""
+    import pitare.ui.anime_tab as at
+    from PySide6.QtWidgets import QListWidgetItem
+
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    w.genre_list.blockSignals(True)
+    w.genre_list.clear()
+    for name, gid in (("Action", 28), ("Comedy", 35)):
+        it = QListWidgetItem(name)
+        it.setData(Qt.ItemDataRole.UserRole, gid)
+        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+        it.setCheckState(Qt.CheckState.Checked)
+        w.genre_list.addItem(it)
+    w.genre_list.blockSignals(False)
+    w.genre_mode.setCurrentIndex(w.genre_mode.findData("in"))
+    assert w._tmdb_collect_filters()["with_genres"] == "16,28,35"
+    w.genre_mode.setCurrentIndex(w.genre_mode.findData("not"))
+    f = w._tmdb_collect_filters()
+    assert f["without_genres"] == "28,35" and "with_genres" not in f
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_reload_tmdb_merges_ui_filters_over_preset(app, browse_calls, tmp_path):
+    """Les filtres UI TMDB sont fusionnés dans les params discover ; le sort UI prime sur le preset."""
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient()
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))  # preset air_days=30, min_votes=5, sort popularity.desc
+    _wait_worker(w)
+    client.discover_calls.clear()
+    w.sort_filter.setCurrentIndex(w.sort_filter.findData("vote_average.desc"))
+    w.rating_filter.setCurrentIndex(w.rating_filter.findData(8.0))
+    assert _wait_worker(w)
+    p = client.discover_calls[-1]["params"]
+    assert p["sort_by"] == "vote_average.desc"                       # filtre UI prime sur le preset
+    assert p["vote_average.gte"] == "8.0"                            # filtre note ajouté
+    assert p["with_genres"] == "16" and p["with_keywords"] == "210024"  # base anime conservée
+    assert "air_date.gte" in p and p["vote_count.gte"] == "5"        # preset « récentes » conservé
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_sort_combo_repopulated_per_source(app, browse_calls, tmp_path):
+    """La combo tri est repeuplée selon la source : enums AniList <-> sort_by TMDB."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    assert w.sort_filter.findData("POPULARITY_DESC") >= 0  # AniList au départ
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    assert w.sort_filter.findData("popularity.desc") >= 0  # TMDB
+    assert w.sort_filter.findData("POPULARITY_DESC") == -1
+    w.list_filter.setCurrentIndex(0)
+    _wait_worker(w)
+    assert w.sort_filter.findData("POPULARITY_DESC") >= 0
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_genres_tmdb_ids_in_userrole(app, browse_calls, tmp_path, monkeypatch):
+    """En source TMDB, genre_list est peuplée depuis client.genres(kind) avec l'id TMDB
+    en UserRole ; retour AniList : genre_collection (noms, pas d'id)."""
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient()
+    monkeypatch.setattr(client, "genres",
+                        lambda kind: [{"id": 16, "name": "Animation"}, {"id": 28, "name": "Action"}],
+                        raising=False)
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    items = {w.genre_list.item(i).text(): w.genre_list.item(i).data(Qt.ItemDataRole.UserRole)
+             for i in range(w.genre_list.count())}
+    assert items.get("Action") == 28 and items.get("Animation") == 16
+    w.list_filter.setCurrentIndex(0)  # retour AniList
+    _wait_worker(w)
+    assert w.genre_list.count() > 0
+    assert w.genre_list.item(0).data(Qt.ItemDataRole.UserRole) is None
     w.stop()
     w.loader.stop()
     w.deleteLater()
