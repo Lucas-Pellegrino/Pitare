@@ -346,30 +346,34 @@ class AnimeTab(QWidget):
         self.grid.setIconSize(CARD_SIZE)
         self.grid.setSpacing(16)
         self.grid.setWordWrap(True)
+        self.grid.set_dynamic_cards(True)  # cards pleine largeur (2026-12-13)
+        self.grid.card_size_changed.connect(self._refit_cards)
         self.grid.clicked.connect(self._on_open)
         self.grid.itemActivated.connect(self._on_open)  # Entrée clavier
         layout.addWidget(self.grid, 1)
 
-        pager = QHBoxLayout()
+        # pagination compacte dans la barre du haut, à droite (2026-12-13) :
+        # chevrons seuls (tooltips conservés) + label "1 / 3" ; la ligne du bas disparaît
         from . import icons as ui_icons
         from .empty_state import ICON_COLOR
 
-        self.prev_btn = QPushButton(tr("pager.prev"))
+        self.prev_btn = QPushButton()
         self.prev_btn.setObjectName("secondary")
         self.prev_btn.setIcon(ui_icons.icon("chevron-left", 14, ICON_COLOR))
-        self.next_btn = QPushButton(tr("pager.next"))
+        self.prev_btn.setToolTip(tr("pager.prev"))
+        self.prev_btn.setAccessibleName(tr("pager.prev"))
+        self.next_btn = QPushButton()
         self.next_btn.setObjectName("secondary")
         self.next_btn.setIcon(ui_icons.icon("chevron-right", 14, ICON_COLOR))
+        self.next_btn.setToolTip(tr("pager.next"))
+        self.next_btn.setAccessibleName(tr("pager.next"))
         self.page_label = QLabel("")
         self.page_label.setObjectName("subtitle")
         self.prev_btn.clicked.connect(self._prev_page)
         self.next_btn.clicked.connect(self._next_page)
-        pager.addStretch(1)
-        pager.addWidget(self.prev_btn)
-        pager.addWidget(self.page_label)
-        pager.addWidget(self.next_btn)
-        pager.addStretch(1)
-        layout.addLayout(pager)
+        bar.addWidget(self.prev_btn)
+        bar.addWidget(self.page_label)
+        bar.addWidget(self.next_btn)
 
         self._genre_worker: _FetchWorker | None = None
         self.reload()
@@ -864,7 +868,7 @@ class AnimeTab(QWidget):
                 r = anime_to_result(e, tmdb_id)
                 cover = e.cover
             item = QListWidgetItem()
-            item.setSizeHint(CARD_SIZE + QSize(4, 4))
+            item.setSizeHint(self.grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             self.grid.addItem(item)
@@ -872,7 +876,7 @@ class AnimeTab(QWidget):
             self._card_icon(item)
             if cover:
                 self.loader.request(r.title, cover, r.title)
-        self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
+        self.page_label.setText(tr("pager.page_short").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1 or self._has_more)  # hasNextPage AniList
         count = tr("anime.count").format(n=len(items))
@@ -924,6 +928,13 @@ class AnimeTab(QWidget):
     def _retheme_cards(self) -> None:
         """u12 : recompose l'icône de chaque carte affichée avec self._theme (via _card_icon)."""
         for item in list(self._thumb_items.values()):
+            self._card_icon(item)
+
+    def _refit_cards(self, size: QSize) -> None:
+        """Cards dynamiques (2026-12-13) : nouvelle taille -> sizeHint + recomposition de chaque carte."""
+        hint = size + QSize(4, 4)
+        for item in list(self._thumb_items.values()):
+            item.setSizeHint(hint)
             self._card_icon(item)
 
     def _on_thumbnail(self, key: str, pix) -> None:

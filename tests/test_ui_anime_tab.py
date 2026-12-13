@@ -929,3 +929,34 @@ def test_genres_tmdb_ids_in_userrole(app, browse_calls, tmp_path, monkeypatch):
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_anime_grid_dynamic_cards_fill_width(app, browse_calls, tmp_path):
+    """Grille pleine largeur (2026-12-13) : cards dynamiques, sizeHint à la bonne taille,
+    recomposition au resize ; pager compact dans la barre du haut."""
+    from PySide6.QtCore import QSize
+
+    import pitare.ui.anime_tab as at
+    from pitare.i18n import tr
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w._on_loaded(_entries(5))
+    assert w.grid.card_size() == w.grid.iconSize()
+    w.show()
+    w.resize(1400, 800)
+    QTest.qWait(60)
+    app.processEvents()
+    assert w.grid.card_size().width() > 200  # fenêtre large -> cards plus grosses que 200
+    assert w.grid.iconSize() == w.grid.card_size()
+    item = w.grid.item(0)
+    assert item.sizeHint() == w.grid.card_size() + QSize(4, 4)  # refit appliqué aux items
+    # pager compact : chevrons sans texte, label "1 / 1", widgets dans la barre du haut (parent = onglet)
+    assert w.prev_btn.text() == "" and w.next_btn.text() == ""
+    assert w.prev_btn.toolTip() == tr("pager.prev")
+    assert w.page_label.text() == tr("pager.page_short").format(cur=1, total=1)
+    assert w.prev_btn.parentWidget() is w and w.page_label.parentWidget() is w
+    w.stop()
+    w.loader.stop()
+    w.close()
+    w.deleteLater()
