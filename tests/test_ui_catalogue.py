@@ -700,11 +700,10 @@ def test_grid_wraps_items_to_next_row(app, tmp_path, monkeypatch):
     w.resize(1200, 900)
     w.show()
     QTest.qWait(50)
-    item_w = w.grid.card_size().width() + 4  # sizeHint = card_size + QSize(4, 4) (dynamique depuis 2026-12-13)
-    sp = w.grid.spacing()
-    cols = max(1, (w.grid.viewport().width() - 2 * sp - 1) // (item_w + sp))  # wrap: marges sp x2, n*(sizeHint+sp) <= vp-2sp
-    assert cols >= 2, "fenêtre de test trop étroite pour conclure"
     r0 = w.grid.visualItemRect(w.grid.item(0))
+    y0 = r0.y()
+    cols = sum(1 for i in range(w.grid.count()) if w.grid.visualItemRect(w.grid.item(i)).y() == y0)
+    assert cols >= 2, "fenêtre de test trop étroite pour conclure"
     r1 = w.grid.visualItemRect(w.grid.item(1))
     rc = w.grid.visualItemRect(w.grid.item(cols))
     assert r1.y() == r0.y() and r1.x() > r0.x()       # même ligne, à droite

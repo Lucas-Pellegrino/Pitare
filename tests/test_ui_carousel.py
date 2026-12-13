@@ -57,11 +57,12 @@ def test_clear_oublie_le_hover_sans_rappeler_la_fn(app):
 
 def _expected_card(w, sp=16):
     from PySide6.QtCore import QSize
-    pad = 4  # sizeHint = card + QSize(4,4) ; wrap si sp + n*(sizeHint+sp) > viewport (mesuré)
-    avail = max(1, w - 2 * sp - 1)
-    cols = max(1, avail // (200 + pad + sp))
-    cols = max(cols, -(-avail // (300 + pad + sp)))
-    cw = max(200, min(300, avail // cols - pad - sp))
+    from pitare.ui.carousel import CELL_PAD
+    # avec gridSize = card + CELL_PAD, le wrap est n*cell <= viewport (mesuré)
+    w = max(1, w - 1)  # wrap strict
+    cols = max(1, w // (200 + CELL_PAD))
+    cols = max(cols, -(-w // (300 + CELL_PAD)))
+    cw = max(200, min(300, w // cols - CELL_PAD))
     return QSize(cw, round(cw * 267 / 200))
 
 
@@ -127,6 +128,8 @@ def test_dynamic_cards_row_actually_fills_width(app):
     from PySide6.QtCore import QSize
     from PySide6.QtTest import QTest
 
+    from pitare.ui.carousel import CELL_PAD
+
     grid = CarouselList()
     grid.setSpacing(16)
     grid.setViewMode(QListWidget.ViewMode.IconMode)
@@ -143,8 +146,9 @@ def test_dynamic_cards_row_actually_fills_width(app):
     grid.resize(1400, 800)
     grid.show()
     app.processEvents()
-    QTest.qWait(80)
+    QTest.qWait(120)
     app.processEvents()
+    QTest.qWait(60)
     vp = grid.viewport().width()
     size = grid.card_size()
     y0 = grid.visualItemRect(grid.item(0)).y()
@@ -152,7 +156,60 @@ def test_dynamic_cards_row_actually_fills_width(app):
             if grid.visualItemRect(grid.item(i)).y() == y0]
     right = max(r.x() + r.width() for r in row0)
     gap = vp - right
-    assert gap <= size.width() + grid.spacing(), f"gap trop grand: {gap} (card={size.width()}, vp={vp})"
-    # la ligne couvre au moins les 2/3 de la largeur
-    assert right >= vp * 0.66, f"ligne trop courte: right={right} vp={vp}"
+    # invariant robuste : le gap résiduel ne dépasse pas une cellule + spacing
+    # (la régression 2026-12-13 laissait ~300 px ; le remplissage exact vise ~10 px)
+    assert gap <= size.width() + CELL_PAD + grid.spacing() + 2, f"gap trop grand: {gap} (card={size.width()}, vp={vp}, cols={len(row0)})"
+    # marge visuelle de chaque côté = CELL_PAD/2 (icône centrée dans la cellule)
+    assert row0[0].x() <= (size.width() + CELL_PAD) // 2 + 2, f"marge gauche trop grande: {row0[0].x()}"
     grid.close()
+
+
+def test_dynamic_cards_refit_on_show_after_hidden_resize(app):
+    """Régression 2026-12-13 : un onglet caché (page détail) ne reçoit pas resizeEvent ;
+    au retour (showEvent), la taille des cards est recalculée et les lignes sont pleines."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+
+    grid = CarouselList()
+    grid.setSpacing(16)
+    grid.setViewMode(QListWidget.ViewMode.IconMode)
+    grid.setFlow(QListWidget.Flow.LeftToRight)
+    grid.setWrapping(True)
+    grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+    grid.set_dynamic_cards(True)
+    grid.card_size_changed.connect(
+        lambda size: [grid.item(i).setSizeHint(size + QSize(4, 4)) for i in range(grid.count())])
+    for i in range(24):
+        item = QListWidgetItem()
+        item.setSizeHint(grid.card_size() + QSize(4, 4))
+        grid.addItem(item)
+    stack = QStackedWidget()
+    stack.addWidget(grid)
+    stack.addWidget(QWidget())  # "page détail"
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    lay.addWidget(stack)
+    host.resize(1400, 800)
+    host.show()
+    QTest.qWait(80)
+    app.processEvents()
+    size_1400 = grid.card_size()
+    assert size_1400.width() > 200
+    stack.setCurrentWidget(stack.widget(1))  # on va sur la fiche : grille cachée
+    QTest.qWait(50)
+    host.resize(1800, 900)  # resize pendant que la grille est cachée
+    QTest.qWait(100)
+    stack.setCurrentWidget(grid)  # retour sur le listing
+    QTest.qWait(120)
+    app.processEvents()
+    vp = grid.viewport().width()
+    assert grid.card_size() == _expected_card(vp), (grid.card_size(), vp)
+    assert grid.card_size() != size_1400  # le refit a suivi le resize caché
+    y0 = grid.visualItemRect(grid.item(0)).y()
+    row0 = [grid.visualItemRect(grid.item(i)) for i in range(grid.count())
+            if grid.visualItemRect(grid.item(i)).y() == y0]
+    right = max(r.x() + r.width() for r in row0)
+    from pitare.ui.carousel import CELL_PAD as _CP
+    assert vp - right <= grid.card_size().width() + _CP + grid.spacing() + 2, f"ligne incomplète après retour de fiche: gap={vp - right}"
+    host.close()

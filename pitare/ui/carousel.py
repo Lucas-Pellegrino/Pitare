@@ -25,6 +25,7 @@ from .thumbnails import CARD_SIZE
 # largeur du viewport, clampée dans [CARD_MIN_W, CARD_MAX_W], ratio 2:3 conservé.
 CARD_MIN_W = 200
 CARD_MAX_W = 300
+CELL_PAD = 20  # cellule (gridSize) = card + 20 : gap visuel 16 entre cards, marge visuelle 8 de chaque côté
 
 
 class CarouselList(QListWidget):
@@ -56,6 +57,7 @@ class CarouselList(QListWidget):
             return
         self._dynamic_cards = on
         if not on:
+            self.setGridSize(QSize())  # carrousel : retour au pitch iconSize + spacing
             self._set_card_size(CARD_SIZE)
         self._refit()
 
@@ -68,18 +70,19 @@ class CarouselList(QListWidget):
             return
         self._card_size = size
         self.setIconSize(size)
+        # gridSize = cell : pitch exact (n*cell <= viewport), icône centrée dans la
+        # cellule -> marge visuelle de CELL_PAD/2 de chaque côté, gap de 16 entre cards
+        self.setGridSize(size + QSize(CELL_PAD, CELL_PAD))
         self.card_size_changed.emit(size)
 
     def _compute_card_size(self, w: int) -> QSize:
-        # QListView IconMode wrappe si sp + n*(sizeHint + sp) > viewport (marge de
-        # `spacing` des deux côtés, sizeHint = card + QSize(4,4)) — mesuré offscreen.
-        # On calcule la card pour que la ligne remplisse exactement, sans gap à droite.
-        sp = self.spacing()
-        pad = 4
-        avail = max(1, w - 2 * sp - 1)  # marges gauche+droite = sp chacune, wrap strict (-1)
-        cols = max(1, avail // (CARD_MIN_W + pad + sp))
-        cols = max(cols, -(-avail // (CARD_MAX_W + pad + sp)))  # assez de colonnes pour rester <= max
-        cw = avail // cols - pad - sp
+        # Avec gridSize posé, QListView IconMode wrappe si n*cell > viewport (mesuré
+        # offscreen) : on calcule la card pour que n*cell remplisse exactement la
+        # largeur (gap résiduel < 1 px par colonne), cell = card + CELL_PAD.
+        w = max(1, w - 1)  # wrap strict : n*cell < viewport
+        cols = max(1, w // (CARD_MIN_W + CELL_PAD))
+        cols = max(cols, -(-w // (CARD_MAX_W + CELL_PAD)))  # assez de colonnes pour rester <= max
+        cw = w // cols - CELL_PAD
         cw = max(CARD_MIN_W, min(CARD_MAX_W, cw))
         return QSize(cw, round(cw * 267 / 200))
 
@@ -102,6 +105,12 @@ class CarouselList(QListWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._refit()
+
+    def showEvent(self, event) -> None:
+        # un onglet caché (page détail) ne reçoit pas resizeEvent : au retour,
+        # recalculer la taille des cards (lignes sinon incomplètes)
+        super().showEvent(event)
         self._refit()
 
     def set_card_icon_fn(self, fn) -> None:
