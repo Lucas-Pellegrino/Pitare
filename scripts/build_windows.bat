@@ -7,7 +7,7 @@ REM PySide6, PyInstaller construit un exe qui plante au lancement (ImportError).
 pip install pyinstaller .
 
 REM 1. Binaire Elementum embarque, PULLE DE LA CI (artefact elementum-windows-x64 du
-REM dernier run build-packages.yml en succes) — le daemon n'est PAS compile en local.
+REM dernier run build-packages.yml en succes) - le daemon n'est PAS compile en local.
 REM scripts/ensure_daemon.py verifie que le binaire contient les routes de nos patches
 REM (patches/elementum/*.patch). Le binaire publie upstream (v0.1.119) n'a PAS l'API
 REM /api : ne jamais l'utiliser.
@@ -43,13 +43,13 @@ if not exist build\mpv.exe (
 )
 
 REM Exe LEGER volontairement : mpv n'est PAS embarque, il est telecharge au
-REM premier lancement dans %APPDATA%\pitare\bin\mpv — voir ensure_portable_mpv.
+REM premier lancement dans %APPDATA%\pitare\bin\mpv - voir ensure_portable_mpv.
 if not exist build\mpv.exe (
   echo INFO: mpv non embarque - choix exe leger, telecharge au premier lancement
 )
 
 REM 3. Exe onefile via le SPEC versionne (pitare.spec) : collect_submodules/
-REM collect_data_files pour subliminal/babelfish/guessit — sinon l'exe CI aurait
+REM collect_data_files pour subliminal/babelfish/guessit - sinon l'exe CI aurait
 REM 'subliminal non installe' (imports dans des try/except non detectes).
 REM Daemon embarque : build\bin\elementum.exe (binaire par defaut du spec).
 REM mpv NON embarque (exe leger) : telecharge au premier lancement.
