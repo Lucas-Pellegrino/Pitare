@@ -428,7 +428,7 @@ LISTS = [
 - [ ] Run en background : `nohup env QT_QPA_PLATFORM=offscreen QT_QPA_FONTDIR=/c/Windows/Fonts PYTHONPATH=/c/Users/hz230/dev/Pitare py -3.12 scripts/capture_screenshots.py > C:\Users\hz230\.vibe\tmp\caps.log 2>&1 &` → lire le log, vérifier les PNG générés.
 - [ ] Commit des PNG + modif du script.
 
-## Task 5 — [EN COURS] (CHANGELOG a16064d, rebuild TOUT EST VERT ; run CI 49111724299 en attente pour valider le fix build_windows.bat 5b349a5) — CHANGELOG + rebuild exe + push final
+## Task 5 — [FAIT] (CHANGELOG a16064d ; rebuild_all TOUT EST VERT ; run CI 49111724299 = success, tous jobs verts incl. exe-windows avec le fix build_windows.bat 533af9b+5b349a5) — CHANGELOG + rebuild exe + push final
 
 - [ ] `CHANGELOG.md` : entrée (listes TMDB anime dans l'onglet Animés, sorties récentes via air_date, patch daemon 0004, fallback daemon ancien).
 - [ ] Rebuild exe en background : `nohup py -3.12 scripts/rebuild_all.py > C:\Users\hz230\.vibe\tmp\rebuild.log 2>&1 &` → verdict « TOUT EST VERT ».
