@@ -1,0 +1,267 @@
+diff --git a/api/json/discover.go b/api/json/discover.go
+index 792d3df..8e33e02 100644
+--- a/api/json/discover.go
++++ b/api/json/discover.go
+@@ -4,6 +4,7 @@ import (
+ 	"net/http"
+ 	"regexp"
+ 	"strconv"
++	"strings"
+ 
+ 	"github.com/gin-gonic/gin"
+ 	"github.com/jmcvetta/napping"
+@@ -17,6 +18,11 @@ import (
+ 
+ var discoverYearRe = regexp.MustCompile(`^\d{4}$`)
+ 
++// Pitare patch 0004: full dates (YYYY-MM-DD) for date.*/air_date.*, keyword ids for
++// with_keywords/without_keywords (comma = AND, pipe = OR, like with_genres).
++var discoverDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
++var discoverKeywordsRe = regexp.MustCompile(`^[\d|,]+$`)
++
+ // discoverSorts whitelists sort_by and maps the generic names to the media type's fields:
+ // release_date.* -> primary_release_date.* (movies) / first_air_date.* (shows), title.* -> title.* / name.*.
+ func discoverSorts(dateField, titleField string) map[string]string {
+@@ -31,37 +37,66 @@ func discoverSorts(dateField, titleField string) map[string]string {
+ 
+ // discoverParams maps the query params of /api/{movies|shows}/discover to TMDB discover params:
+ // with_genres (comma = AND, pipe = OR), with_original_language, with_origin_country, with_cast
+-// (movies only, TMDB discover/tv has no cast filter), vote_average.gte, vote_count.gte,
+-// date.gte/date.lte (a year, expanded to <date field>.gte/.lte), sort_by (whitelisted, an unknown
+-// value falls back to popularity.desc and is never forwarded). A bad year fails 400 before any
+-// upstream call.
++// (movies only, TMDB discover/tv has no cast filter), with_keywords/without_keywords (patch 0004,
++// keyword ids, comma = AND, pipe = OR), vote_average.gte, vote_count.gte,
++// date.gte/date.lte (a year YYYY expanded to <date field>.gte/.lte, or a full date YYYY-MM-DD
++// forwarded as-is), air_date.gte/air_date.lte (patch 0004, shows only, filters on
++// last_air_date = date of the latest aired episode), sort_by (whitelisted, an unknown
++// value falls back to popularity.desc and is never forwarded). A bad value fails 400 before
++// any upstream call.
+ func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure) {
+ 	dateField, titleField := "primary_release_date", "title"
+ 	if mediaType == "shows" {
+ 		dateField, titleField = "first_air_date", "name"
+ 	}
+ 	p := napping.Params{}
+-	keys := []string{"with_genres", "with_original_language", "with_origin_country", "vote_average.gte", "vote_count.gte"}
++	keys := []string{"with_genres", "with_original_language", "with_origin_country",
++		"with_keywords", "without_keywords", "vote_average.gte", "vote_count.gte"}
+ 	if mediaType == "movies" {
+ 		keys = append(keys, "with_cast")
+ 	}
+ 	for _, k := range keys {
+-		if v := c.Query(k); v != "" {
+-			p[k] = v
++		v := c.Query(k)
++		if v == "" {
++			continue
++		}
++		if (k == "with_keywords" || k == "without_keywords") && !discoverKeywordsRe.MatchString(v) {
++			return nil, bad(k + " must be keyword ids (digits, comma=AND, pipe=OR)")
+ 		}
++		p[k] = v
+ 	}
+ 	for _, k := range []string{"date.gte", "date.lte"} {
+ 		v := c.Query(k)
+ 		if v == "" {
+ 			continue
+ 		}
+-		if !discoverYearRe.MatchString(v) || v < "1870" || v > "2100" {
+-			return nil, bad(k + " must be a year between 1870 and 2100")
++		switch {
++		case discoverYearRe.MatchString(v):
++			if v < "1870" || v > "2100" {
++				return nil, bad(k + " must be a year between 1870 and 2100")
++			}
++			if k == "date.gte" {
++				p[dateField+".gte"] = v + "-01-01"
++			} else {
++				p[dateField+".lte"] = v + "-12-31"
++			}
++		case discoverDateRe.MatchString(v):
++			p[dateField+"."+strings.TrimPrefix(k, "date.")] = v
++		default:
++			return nil, bad(k + " must be a year (YYYY) or a date (YYYY-MM-DD)")
+ 		}
+-		if k == "date.gte" {
+-			p[dateField+".gte"] = v + "-01-01"
+-		} else {
+-			p[dateField+".lte"] = v + "-12-31"
++	}
++	if mediaType == "shows" {
++		// air_date.gte/lte: TMDB filters on last_air_date (latest aired episode date)
++		for _, k := range []string{"air_date.gte", "air_date.lte"} {
++			v := c.Query(k)
++			if v == "" {
++				continue
++			}
++			if !discoverDateRe.MatchString(v) {
++				return nil, bad(k + " must be a date (YYYY-MM-DD)")
++			}
++			p[k] = v
+ 		}
+ 	}
+ 	sorts := discoverSorts(dateField, titleField)
+@@ -130,3 +165,25 @@ func (Server) DiscoverShows(c *gin.Context) {
+ 		return showItems(shows), total
+ 	})
+ }
++
++// discoverSupportedParams lists the query params accepted by /api/{movies|shows}/discover
++// for the given media type (patch 0004).
++func discoverSupportedParams(mediaType string) []string {
++	keys := []string{"with_genres", "with_original_language", "with_origin_country",
++		"with_keywords", "without_keywords", "vote_average.gte", "vote_count.gte",
++		"date.gte", "date.lte", "sort_by", "page", "limit", "lang"}
++	if mediaType == "movies" {
++		return append(keys, "with_cast")
++	}
++	return append(keys, "air_date.gte", "air_date.lte")
++}
++
++// DiscoverParams : GET /api/discover/params (Pitare patch 0004) — capabilities of the discover
++// endpoints, so clients can detect an older daemon (with_keywords missing) instead of silently
++// getting unfiltered results.
++func (Server) DiscoverParams(c *gin.Context) {
++	c.JSON(http.StatusOK, gin.H{
++		"movies": discoverSupportedParams("movies"),
++		"shows":  discoverSupportedParams("shows"),
++	})
++}
+diff --git a/api/json/discover_test.go b/api/json/discover_test.go
+index 00d1d05..e7c9c72 100644
+--- a/api/json/discover_test.go
++++ b/api/json/discover_test.go
+@@ -289,3 +289,119 @@ func TestDiscoverRoutesRegistered(t *testing.T) {
+ 		}
+ 	}
+ }
++
++// Pitare patch 0004: with_keywords/without_keywords are forwarded (validated ids only).
++func TestDiscoverParamsKeywords(t *testing.T) {
++	p, f := discoverParams(discoverContext("with_genres=16&with_keywords=210024&without_keywords=9863|123"), "shows")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	if p["with_keywords"] != "210024" || p["without_keywords"] != "9863|123" {
++		t.Errorf("keywords = %v / %v (all: %v)", p["with_keywords"], p["without_keywords"], p)
++	}
++	if _, f := discoverParams(discoverContext("with_keywords=abc;DROP"), "shows"); f == nil {
++		t.Error("invalid with_keywords must fail 400 before any upstream call")
++	}
++	if _, f := discoverParams(discoverContext("with_keywords=210024&"), "movies"); f != nil {
++		t.Errorf("keywords must also work on movies: %+v", f)
++	}
++}
++
++// Pitare patch 0004: air_date.gte/lte (shows only) filters on last_air_date, full dates only.
++func TestDiscoverParamsAirDate(t *testing.T) {
++	p, f := discoverParams(discoverContext("air_date.gte=2026-12-06&air_date.lte=2026-12-13"), "shows")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	if p["air_date.gte"] != "2026-12-06" || p["air_date.lte"] != "2026-12-13" {
++		t.Errorf("air_date = %q / %q (all: %v)", p["air_date.gte"], p["air_date.lte"], p)
++	}
++	if _, f := discoverParams(discoverContext("air_date.gte=06/12/2026"), "shows"); f == nil {
++		t.Error("malformed air_date must fail 400")
++	}
++	// movies have no last_air_date: air_date is ignored there, like with_cast on shows
++	p, f = discoverParams(discoverContext("air_date.gte=2026-12-06"), "movies")
++	if f != nil {
++		t.Fatalf("movies ignore air_date silently: %+v", f)
++	}
++	if _, ok := p["air_date.gte"]; ok {
++		t.Errorf("air_date must not be forwarded on movies: %v", p)
++	}
++}
++
++// Pitare patch 0004: date.gte/lte accept a full date YYYY-MM-DD in addition to a year.
++func TestDiscoverParamsFullDate(t *testing.T) {
++	p, f := discoverParams(discoverContext("date.gte=2020-05-01&date.lte=2021"), "movies")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	if p["primary_release_date.gte"] != "2020-05-01" || p["primary_release_date.lte"] != "2021-12-31" {
++		t.Errorf("date mix = %q / %q (all: %v)", p["primary_release_date.gte"], p["primary_release_date.lte"], p)
++	}
++	p, f = discoverParams(discoverContext("date.gte=2020-05-01"), "shows")
++	if f != nil || p["first_air_date.gte"] != "2020-05-01" {
++		t.Errorf("shows full date = %q (fail %v)", p["first_air_date.gte"], f)
++	}
++	if _, f := discoverParams(discoverContext("date.gte=2020-13-45"), "movies"); f == nil {
++		t.Error("invalid date must fail 400")
++	}
++}
++
++// Pitare patch 0004: GET /api/discover/params exposes the supported params per media type.
++func TestDiscoverParamsEndpoint(t *testing.T) {
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/discover/params")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	var body map[string][]string
++	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
++		t.Fatalf("decode: %v: %s", err, w.Body)
++	}
++	for _, want := range []string{"with_keywords", "without_keywords", "air_date.gte", "air_date.lte"} {
++		found := false
++		for _, s := range body["shows"] {
++			if s == want {
++				found = true
++			}
++		}
++		if !found {
++			t.Errorf("%q absent from shows params: %v", want, body["shows"])
++		}
++	}
++	if len(body["movies"]) == 0 {
++		t.Errorf("movies params empty: %v", body)
++	}
++}
++
++// Pitare patch 0004: the upstream TMDB request carries with_keywords and air_date verbatim.
++func TestDiscoverShowsHandlerForwardsKeywordsAndAirDate(t *testing.T) {
++	seen := stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/discover/tv":
++			fmt.Fprint(w, `{"page":1,"results":[],"total_pages":1,"total_results":0}`)
++		case "/genre/tv/list":
++			fmt.Fprint(w, `{"genres":[{"id":16,"name":"Animation"}]}`)
++		default:
++			http.NotFound(w, r)
++		}
++	})
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/shows/discover?with_genres=16&with_keywords=210024&air_date.gte=2026-12-06&sort_by=popularity.desc&limit=20")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	all := seen()
++	var disco *url.Values
++	for i, q := range all {
++		if q.Get("with_keywords") != "" {
++			disco = &all[i]
++		}
++	}
++	if disco == nil {
++		t.Fatalf("no /discover/tv request with with_keywords seen: %v", all)
++	}
++	if disco.Get("with_keywords") != "210024" || disco.Get("air_date.gte") != "2026-12-06" || disco.Get("with_genres") != "16" {
++		t.Errorf("upstream discover params = %v", *disco)
++	}
++}
+diff --git a/api/json/server.go b/api/json/server.go
+index 06394a1..590b554 100644
+--- a/api/json/server.go
++++ b/api/json/server.go
+@@ -58,6 +58,8 @@ func Register(r *gin.Engine, s *bittorrent.Service) {
+ 	// Pitare patch: TMDB discover (filtrage serveur avance) hors spec OpenAPI generee.
+ 	group.GET("/movies/discover", Server{}.DiscoverMovies)
+ 	group.GET("/shows/discover", Server{}.DiscoverShows)
++	// Pitare patch 0004: discover capabilities (with_keywords, air_date.* support detection).
++	group.GET("/discover/params", Server{}.DiscoverParams)
+ 	// OpenAPI 3.0 can't declare HEAD; the stream handler serves it like GET (players probe with it).
+ 	group.HEAD("/stream/:id/:file_index", (&ServerInterfaceWrapper{Handler: Server{}, ErrorHandler: paramError}).GetStream)
+ 
