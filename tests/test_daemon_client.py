@@ -1100,3 +1100,54 @@ def test_sort_movie_streams_signature_compatible_sans_alt():
     res = [TorrentResult(title="Junk", uri="u1", seeders=5), TorrentResult(title="Dune 2021", uri="u2", seeders=1)]
     out = _sort_movie_streams(res, "Dune")  # appel historique à 2 args
     assert out[0].title == "Dune 2021"
+
+
+def test_search_movies_progressive_merges_raw_queries_and_native_streams():
+    from pitare.daemon.client import TorrentResult
+
+    c = client_with(lambda m, u, params=None, payload=None: make_response({}))
+
+    def fake_search(query, progress_cb=None, streams_cb=None):
+        if "2025" in query:
+            res = [TorrentResult(title="Operation Kaboul 2025 1080p", uri="magnet:?xt=urn:btih:" + "b" * 40,
+                                 seeders=10, extra={"info_hash": "b" * 40})]
+        else:
+            res = [TorrentResult(title="Junk release 1080p", uri="magnet:?xt=urn:btih:" + "c" * 40,
+                                 seeders=99, extra={"info_hash": "c" * 40})]
+        if streams_cb:
+            streams_cb(res)
+        return res
+
+    c.search_torrents = fake_search
+    c.movie = lambda tmdb_id, lang=None: (
+        {"title": "Operation Kabul", "original_title": "Sárkányok Kabul felett"}
+        if lang is None else {"title": "Operation Kabul"}
+    )
+    # route native /api/movies/{id}/streams : un pertinent + un doublon du raw (même info_hash)
+    c.streams = lambda tmdb_id, media_type="movie", **kw: [
+        TorrentResult(title="Operation Kabul (2026) HDRip 720p", uri="magnet:?xt=urn:btih:" + "b" * 40,
+                      seeders=677, extra={"info_hash": "b" * 40}),
+        TorrentResult(title="Operation Kabul 2026 1080p", uri="magnet:?xt=urn:btih:" + "d" * 40,
+                      seeders=400, extra={"info_hash": "d" * 40}),
+    ]
+    emissions = []
+    out = c.search_movies_progressive(1481600, "Opération Kaboul", year=2025,
+                                      streams_cb=lambda s: emissions.append(list(s)))
+    hashes = [r.extra.get("info_hash") for r in out]
+    assert len(out) == len(set(hashes)) == 3  # b*40 partagé raw+natif dédupliqué
+    assert emissions, "émissions progressives attendues"
+    assert out[0].extra.get("info_hash") == "b" * 40  # pertinent (score alt titre + 677 seeds) d'abord
+    assert out[-1].title == "Junk release 1080p"  # bruit en bas
+
+
+def test_search_movies_progressive_all_fail_raises():
+    c = client_with(lambda m, u, params=None, payload=None: make_response({}))
+
+    def boom(query, progress_cb=None, streams_cb=None):
+        raise DaemonError("down")
+
+    c.search_torrents = boom
+    c.movie = lambda tmdb_id, lang=None: (_ for _ in ()).throw(DaemonError("down"))
+    c.streams = lambda *a, **kw: (_ for _ in ()).throw(DaemonError("down"))
+    with pytest.raises(DaemonError):
+        c.search_movies_progressive(1, "X", year=2020)

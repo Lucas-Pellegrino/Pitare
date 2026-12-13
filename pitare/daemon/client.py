@@ -581,9 +581,12 @@ class ElementumClient:
         """Saison avec ses episodes : GET /api/shows/{id}/seasons/{s}."""
         return self._get(f"api/shows/{int(tmdb_id)}/seasons/{int(season_number)}", timeout=60.0)
 
-    def movie(self, tmdb_id: int) -> dict:
-        """Fiche film : GET /api/movies/{id} (details + cast/crew/videos/images comme les shows)."""
-        return self._get(f"api/movies/{int(tmdb_id)}", timeout=60.0)
+    def movie(self, tmdb_id: int, lang: str | None = None) -> dict:
+        """Fiche film : GET /api/movies/{id} (details + cast/crew/videos/images comme les shows).
+        `lang` force la langue TMDB de la fiche (ex. "en" pour le titre anglais,
+        que les trackers indexent) et surcharge le lang global du client."""
+        params = {"lang": lang} if lang else None
+        return self._get(f"api/movies/{int(tmdb_id)}", params=params, timeout=60.0)
 
     def person(self, tmdb_id: int) -> dict:
         """Fiche personne (acteur/réalisateur) : GET /api/people/{id}."""
@@ -807,6 +810,104 @@ class ElementumClient:
             t.join()  # sans timeout : search_torrents a son propre timeout (180 s)
         if answered == 0 and errors:
             raise DaemonError(errors[0])  # aucune query n'a répondu
+        return _sort_current()
+
+    def search_movies_progressive(self, tmdb_id: int, title: str, year=None,
+                                  extra: dict | None = None,
+                                  progress_cb=None, streams_cb=None,
+                                  cancel_event: "threading.Event | None" = None) -> list[TorrentResult]:
+        """Streams d'un film depuis la fiche : multi-query raw (build_movie_queries :
+        titre+année, variante ascii, titres alternatifs original/EN lus dans la fiche
+        TMDB) EN PARALLÈLE de la route native /api/movies/{id}/streams (Burst par imdb —
+        trouve les films que la recherche texte rate, ex. « Operation Kabul »), fusion
+        dedup + tri de pertinence (_sort_movie_streams multi-titres + bonus année), émis
+        au fur et à mesure via streams_cb.
+
+        cancel_event : si posé, aucun streams_cb n'est émis après annulation et les
+        threads sont rejoints sans timeout (ils ont leur propre timeout HTTP)."""
+        from ..search_queries import build_movie_queries
+        from ..episode_queries import alt_titles_for
+
+        def _cancelled() -> bool:
+            return cancel_event is not None and cancel_event.is_set()
+
+        alt = alt_titles_for(title, extra or {})
+        if tmdb_id:
+            for lang in (None, "en"):
+                try:
+                    detail = self.movie(tmdb_id, lang=lang)
+                except DaemonError:
+                    continue
+                if not isinstance(detail, dict):
+                    continue
+                alt += alt_titles_for(title, detail)
+                if lang == "en" and detail.get("title"):
+                    alt += alt_titles_for(title, {"title_english": detail["title"]})
+        queries = build_movie_queries(title, year, alt_titles=alt)
+        lock = threading.Lock()
+        seen: list = []
+        errors: list[str] = []
+        answered = 0
+        total = len(queries) + (1 if tmdb_id else 0)  # +1 pour la route native
+
+        def _sort_current() -> list:
+            return _sort_movie_streams(dedup_streams(list(seen)), title, alt_titles=alt, year=year)
+
+        def _emit() -> None:
+            if streams_cb is not None and not _cancelled():
+                streams_cb(_sort_current())
+
+        def _progress() -> None:
+            if progress_cb is not None and not _cancelled():
+                progress_cb(answered, total, [])
+
+        def _run_query(q: str) -> None:
+            nonlocal answered
+            def _on_partial(partial: list) -> None:
+                with lock:
+                    if _cancelled():
+                        return
+                    seen.extend(partial)
+                    _emit()
+            try:
+                res = self.search_torrents(q, streams_cb=_on_partial if streams_cb is not None else None)
+            except Exception as exc:  # cette query échoue, les autres continuent
+                with lock:
+                    errors.append(str(exc))
+                return
+            with lock:
+                if _cancelled():
+                    return
+                answered += 1
+                seen.extend(res)
+                _emit()
+                _progress()
+
+        def _run_native() -> None:
+            nonlocal answered
+            try:
+                res = self.streams(tmdb_id, "movie", title=title)
+            except Exception as exc:
+                with lock:
+                    errors.append(str(exc))
+                return
+            with lock:
+                if _cancelled():
+                    return
+                answered += 1
+                seen.extend(res)
+                _emit()
+                _progress()
+
+        threads = [threading.Thread(target=_run_query, args=(q,), daemon=True) for q in queries]
+        if tmdb_id:
+            threads.append(threading.Thread(target=_run_native, daemon=True))
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()  # sans timeout : search_torrents a son propre timeout (180 s)
+        if answered == 0 and errors:
+            raise DaemonError(errors[0])  # aucune source n'a répondu
         return _sort_current()
 
     def _resolve_uri(self, uri: str, info_hash: str = "", title: str = "") -> str:
