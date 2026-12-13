@@ -1059,6 +1059,27 @@ def test_discover_page_builds_query_params():
     assert "vote_average.gte" not in sent and "empty" not in sent  # None/empty filtres
 
 
+def test_discover_params_returns_caps():
+    client = _routed_client({"/api/discover/params": {
+        "movies": ["with_genres", "with_cast"],
+        "shows": ["with_genres", "with_keywords", "air_date.gte"],
+    }})
+    caps = client.discover_params()
+    assert "with_keywords" in caps["shows"] and "air_date.gte" in caps["shows"]
+    assert "with_cast" in caps["movies"]
+
+
+def test_discover_params_404_returns_empty_dict():
+    client = _routed_client({"/api/discover/params": (404, {"error": "not found"})})
+    assert client.discover_params() == {}
+
+
+def test_discover_params_other_error_raises():
+    client = _routed_client({"/api/discover/params": (500, {"error": "boom"})})
+    with pytest.raises(DaemonError):
+        client.discover_params()
+
+
 def test_list_and_search_still_return_plain_lists():
     def handler(method, url, params=None, payload=None):
         if url.endswith("/api/movies/lists/popular"):

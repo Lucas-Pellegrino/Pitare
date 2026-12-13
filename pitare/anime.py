@@ -7,6 +7,7 @@ TorrentResult compatible avec la MediaDetailPage existante.
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import os
@@ -19,6 +20,26 @@ import requests
 log = logging.getLogger(__name__)
 
 ANILIST_URL = "https://graphql.anilist.co"
+
+# TMDB : combo qui isole les animés (mesuré 2026-12-13 : discover/tv genres=16 + kw=210024
+# -> 4444 séries 100 % original_language=ja ; genre 16 seul -> pollué par Simpsons & co).
+ANIME_TMDB_GENRE = "16"        # genre TMDB Animation
+ANIME_TMDB_KEYWORD = "210024"  # keyword TMDB "anime"
+
+
+def anime_tmdb_params(air_days: int = 0, sort: str = "popularity.desc", min_votes: int = 0) -> dict:
+    """Params /api/{movies,shows}/discover pour isoler les animés TMDB. Nécessite le patch
+    daemon 0004 (with_keywords, air_date.*) : un daemon plus ancien les ignore silencieusement
+    (détecté via ElementumClient.discover_params). `air_days` filtre sur la date du dernier
+    épisode diffusé (air_date.gte/lte = last_air_date côté TMDB)."""
+    params = {"with_genres": ANIME_TMDB_GENRE, "with_keywords": ANIME_TMDB_KEYWORD, "sort_by": sort}
+    if air_days:
+        today = datetime.date.today()
+        params["air_date.gte"] = str(today - datetime.timedelta(days=air_days))
+        params["air_date.lte"] = str(today)
+    if min_votes:
+        params["vote_count.gte"] = str(int(min_votes))
+    return params
 
 _MEDIA_FIELDS = """
   id idMal

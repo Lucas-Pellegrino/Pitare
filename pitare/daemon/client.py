@@ -570,6 +570,18 @@ class ElementumClient:
         data = self._get(f"api/{kind}/discover", params=q, timeout=60.0)
         return self._page_of(data)
 
+    def discover_params(self) -> dict:
+        """GET /api/discover/params (patch daemon 0004) : {"movies": [...], "shows": [...]} des
+        query params supportés par /api/{movies|shows}/discover. Un daemon sans le patch 0004
+        répond 404 -> {} (le client traite with_keywords/air_date comme non supportés)."""
+        try:
+            data = self._get("api/discover/params", timeout=10.0)
+        except DaemonError as exc:
+            if getattr(exc, "status", None) == 404:
+                return {}
+            raise
+        return data if isinstance(data, dict) else {}
+
     def show(self, tmdb_id: int, lang: str | None = None) -> dict:
         """Fiche serie : GET /api/shows/{id} (details + resume des saisons).
         `lang` force la langue TMDB de la fiche (ex. "en" pour le titre anglais,
