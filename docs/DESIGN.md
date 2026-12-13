@@ -42,7 +42,7 @@ Règle : aucun hex en dur dans les vues — tout passe par `tokens(theme)` / `GR
 ## Composants
 - **Sidebar** (224 px dépliée, rail 64 px) : identité (logo + nom) dans la **titlebar uniquement** ; recherche en haut (plein large, icône seule en rail), nav en pilules transparentes (pas de panneau, item actif = pilule accent soft **sans barre gauche**), pied de page = pastille daemon (point coloré en rail) + bouton replier plein large centré
 - **Top bar** : supprimée — recherche + état daemon vivent dans la sidebar (le contenu gagne ~60 px de hauteur)
-- **Carte média** (catalogue) : poster 2:3, overlay dégradé en bas avec titre + méta peints SUR l'image, chip qualité en haut à droite, rayon 14, hover = bordure accent
+- **Carte média** (partout : catalogue, anime, recherche, bibliothèque, fiche détail) : poster 2:3 **plein cadre (rayon 0)**, overlay dégradé en bas avec titre peint SUR l'image, chip qualité + badge année en haut à droite, badges vu/bibliothèque. **Hover = overlay qui remonte à 30 % + ligne meta** « ★ note · année · 2 genres max » (anime : « N ép. · format ») au-dessus du titre + bordure accent (QSS) — pattern Jellyfin/Overseerr en grille, **pas de scale** (reflow). `compose_card(..., radius=0, hover=True, meta=card_meta(r))`, hover géré par `CarouselList.set_card_icon_fn` ; en recherche, le backdrop préchargé remplace le poster au hover (R14)
 - **Ligne de résultat** : vignette 56x32 + titre + source, colonnes qualité/taille/seeders alignées droite, hauteur 44
 - **Panneau détails** (360px) : poster 2:3, titre, chips méta, synopsis, actions empilées (Lecture pleine largeur, secondaires en ligne)
 - **Mini-lecteur** : 3 zones — média (vignette+titre), contrôles+progression avec temps, volume
