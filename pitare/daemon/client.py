@@ -712,16 +712,20 @@ class ElementumClient:
         """Streams d'un media via la recherche brute NDJSON (patch daemon) : les
         resultats arrivent provider par provider, dedupliques et tries a chaque
         event, et sont pousses via streams_cb(liste_courante). Retourne la liste
-        finale. Query construite depuis le titre : film -> titre, episode ->
-        'titre SxxEyy'."""
+        finale. Query construite depuis le titre : episode -> 'titre SxxEyy' ;
+        film -> délègue à search_movies_progressive (multi-query titre+année/alternatifs
+        + route native /api/movies/{id}/streams par imdb, fusion dedup + tri)."""
         if media_type in ("show", "serie", "tv", "episode") or (season is not None and episode is not None):
             if season is None or episode is None:
                 raise DaemonError("saison et episode requis pour les series")
             query = f"{title} S{int(season):02d}E{int(episode):02d}".strip()
             kind = "episode"
         else:
-            query = title
-            kind = "movie"
+            # film : multi-query + route native (titres alternatifs lus dans la fiche TMDB)
+            if not title:
+                return []
+            return self.search_movies_progressive(tmdb_id, title, progress_cb=progress_cb,
+                                                  streams_cb=streams_cb)
         if not query:
             return []
         seen: list = []
@@ -836,10 +840,12 @@ class ElementumClient:
             for lang in (None, "en"):
                 try:
                     detail = self.movie(tmdb_id, lang=lang)
-                except DaemonError:
+                except Exception:  # fiche détail best-effort : la recherche continue sans
                     continue
                 if not isinstance(detail, dict):
                     continue
+                if lang is None and year is None:
+                    year = detail.get("year") or detail.get("release_date")
                 alt += alt_titles_for(title, detail)
                 if lang == "en" and detail.get("title"):
                     alt += alt_titles_for(title, {"title_english": detail["title"]})
