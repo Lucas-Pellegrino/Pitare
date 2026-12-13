@@ -665,8 +665,35 @@ class AnimeTab(QWidget):
         filtres anime partent côté serveur : le reset remet le widget à défaut et
         le signal connecté appelle reload(). En source TMDB : aucun filtre AniList actif."""
         if self._current_list()[1] == "tmdb":
-            self.chips.set_chips([])
-            self.filters_btn.setText(tr("catalog.filters"))
+            # chips des filtres TMDB actifs (année/note/tri/genre/pays/langue)
+            chips = []
+            if self.year_filter.currentData() is not None:
+                chips.append(("year", f"{tr('anime.filter.year')} {self.year_filter.currentText()}",
+                              lambda: self.year_filter.setCurrentIndex(0)))
+            if self.rating_filter.currentData() is not None:
+                chips.append(("rating", f"{tr('anime.filter.rating')} {self.rating_filter.currentText()}",
+                              lambda: self.rating_filter.setCurrentIndex(0)))
+            _key, _src, kwargs = LISTS[self.list_filter.currentIndex()]
+            preset_sort = (kwargs.get("params") or {}).get("sort")
+            if preset_sort and self.sort_filter.currentData() != preset_sort:
+                idx = self.sort_filter.findData(preset_sort)
+                chips.append(("sort", f"{tr('anime.filter.sort')} {self.sort_filter.currentText()}",
+                              lambda: self.sort_filter.setCurrentIndex(idx if idx >= 0 else 0)))
+            checked = [self.genre_list.item(i).text() for i in range(self.genre_list.count())
+                       if self.genre_list.item(i).checkState() == Qt.CheckState.Checked]
+            if checked:
+                label = f"{tr('anime.filter.genre')} {', '.join(checked)}"
+                if self.genre_mode.currentData() == "not":
+                    label += f" ({tr('anime.filter.genre.mode.exclude')})"
+                chips.append(("genres", label, self._reset_genres))
+            if self.country_filter.currentData() is not None:
+                chips.append(("country", f"{tr('anime.filter.country')} {self.country_filter.currentText()}",
+                              lambda: self.country_filter.setCurrentIndex(0)))
+            if self.language_filter.currentData() is not None:
+                chips.append(("language", f"{tr('anime.filter.language')} {self.language_filter.currentText()}",
+                              lambda: self.language_filter.setCurrentIndex(0)))
+            self.chips.set_chips(chips)
+            self.filters_btn.setText(tr("catalog.filters") + (f" ({len(chips)})" if chips else ""))
             return
         chips = []
         if self.format_filter.currentData() is not None:

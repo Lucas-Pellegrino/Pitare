@@ -22,6 +22,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 OUT = REPO / "docs" / "screenshots"
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QTabWidget  # noqa: E402
 
 from pitare.config import Settings  # noqa: E402
@@ -124,8 +125,9 @@ class Stub(BaseHTTPRequestHandler):
                                 total_results=70))
         elif path.endswith("/genres"):
             if "/shows/" in path:
-                self._json([{"id": 10759, "name": "Action & Aventure"}, {"id": 18, "name": "Drame"},
-                            {"id": 35, "name": "Comédie"}, {"id": 10765, "name": "Info"}])
+                self._json([{"id": 16, "name": "Animation"}, {"id": 10759, "name": "Action & Aventure"},
+                            {"id": 18, "name": "Drame"}, {"id": 35, "name": "Comédie"},
+                            {"id": 10765, "name": "Info"}])
             else:
                 self._json([{"id": 28, "name": "Action"}, {"id": 12, "name": "Aventure"}, {"id": 18, "name": "Drame"},
                             {"id": 35, "name": "Comédie"}, {"id": 16, "name": "Animation"}])
@@ -417,7 +419,26 @@ def main() -> int:
     window.anime_tab.list_filter.setCurrentIndex(tmdb_idx)
     wait_worker(window.anime_tab._worker, 8000)
     pump(app, 120)
+    # filtres TMDB actifs pour la capture : volet ouvert, année 2024 + note >= 8 + Action exclu
+    tab = window.anime_tab
+    tab.filters_btn.setChecked(True)
+    tab.year_filter.setCurrentIndex(tab.year_filter.findText("2024"))
+    tab.rating_filter.setCurrentIndex(tab.rating_filter.findData(8.0))
+    wait_worker(tab._worker, 8000)
+    tab.genre_mode.setCurrentIndex(tab.genre_mode.findData("not"))
+    for i in range(tab.genre_list.count()):
+        it = tab.genre_list.item(i)
+        if it.text() == "Action & Aventure":
+            it.setCheckState(Qt.CheckState.Checked)
+    wait_worker(tab._worker, 8000)
+    pump(app, 150)
     window.grab().save(str(OUT / "07j-anime-tmdb.png"))
+    tab.filters_btn.setChecked(False)
+    tab.year_filter.setCurrentIndex(0)
+    tab.rating_filter.setCurrentIndex(0)
+    tab.genre_mode.setCurrentIndex(0)
+    wait_worker(tab._worker, 8000)
+    pump(app, 60)
     window.anime_tab.list_filter.setCurrentIndex(0)
     wait_worker(window.anime_tab._worker, 8000)
     pump(app, 60)
