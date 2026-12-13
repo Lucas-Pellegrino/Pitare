@@ -62,9 +62,10 @@ QWidget#segControl QPushButton:focus { border: 2px solid {t['accent_text']}; }
   `_update_chips` (chip genres), `_tmdb_on_widgets` (`genre_picker` au lieu de `genre_mode`/`genre_list`),
   tooltip « in restrictif » sur le picker (setToolTip sur le segControl ou le label).
 - `_on_genres` → `genre_picker.set_genres([(name, id or name), ...])` (AniList : value = nom ; TMDB : value = id).
-- `_set_checked_genres(names, exclude=False)` (wrapper gardé pour compatibilité tests) →
-  `genre_picker.set_mode("not" if exclude else "in")` + `genre_picker.set_checked(names)` + `reload()`.
-  **Changement de sémantique** : les noms absents de la liste sont ignorés (avant : item créé à la volée).
+- `_set_checked_genres(names, exclude=False)` (wrapper gardé pour compatibilité tests/appels externes) →
+  `genre_picker.set_mode("not" if exclude else "in")` + création à la volée des genres absents
+  (comportement existant préservé, test `test_multi_genre_include_and_exclude`) + `set_checked(names)` + `reload()`.
+  `set_checked` seul ignore les valeurs absentes (pas de création).
 - `_reset_genres` → `genre_picker.set_checked([])` + `reload()`.
 
 ### Intégration catalogue (`pitare/ui/catalogue.py`, onglets Films/Séries)
