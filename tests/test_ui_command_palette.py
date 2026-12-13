@@ -206,3 +206,115 @@ def test_ctrl_k_opens_palette(app, window, monkeypatch):
     QTest.qWait(30)
     assert opened and opened[0].edit is not None
     opened[0].close()
+
+
+def test_palette_paints_own_background_when_translucent(app, window):
+    """Régression fond transparent (win32 WA_TranslucentBackground) : la palette peint
+    elle-même son fond — même sans aucune règle QSS de fond sur le dialogue."""
+    from PySide6.QtGui import QImage, QPainter
+
+    # translucide (win32) : la palette peint elle-même fond + bordure + coins arrondis
+    pal = CommandPalette(window)
+    pal.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    pal.resize(640, 460)
+    img = QImage(pal.size(), QImage.Format.Format_ARGB32_Premultiplied)
+    img.fill(Qt.GlobalColor.transparent)
+    p = QPainter(img)
+    pal._paint_background(p)
+    p.end()
+    c = img.pixelColor(img.width() // 2, img.height() // 2)
+    assert c.alpha() > 0, "fond non peint : la palette doit peindre elle-même son fond translucide"
+    pal.close()
+
+
+def test_palette_keyboard_navigation_from_edit(app, window):
+    """↑/↓ depuis le champ déplacent la sélection (wrap-around), Home/End aux extrémités."""
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    pal.edit.setText("matrix")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    selectable = [i for i in range(pal.list.count())
+                  if pal.list.item(i).flags() & Qt.ItemFlag.ItemIsSelectable]
+    assert len(selectable) >= 2
+    assert pal.list.currentRow() == selectable[0]  # 1er résultat auto-sélectionné
+    QTest.keyClick(pal.edit, Qt.Key.Key_Down)
+    assert pal.list.currentRow() == selectable[1]
+    QTest.keyClick(pal.edit, Qt.Key.Key_Up)
+    assert pal.list.currentRow() == selectable[0]
+    QTest.keyClick(pal.edit, Qt.Key.Key_Up)  # wrap -> dernier
+    assert pal.list.currentRow() == selectable[-1]
+    QTest.keyClick(pal.edit, Qt.Key.Key_Down)  # wrap -> premier
+    assert pal.list.currentRow() == selectable[0]
+    QTest.keyClick(pal.edit, Qt.Key.Key_End)
+    assert pal.list.currentRow() == selectable[-1]
+    QTest.keyClick(pal.edit, Qt.Key.Key_Home)
+    assert pal.list.currentRow() == selectable[0]
+    pal.close()
+
+
+def test_palette_hover_selects_row(app, window):
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    pal.edit.setText("matrix")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    target = None
+    for i in range(pal.list.count()):
+        if pal.list.item(i).flags() & Qt.ItemFlag.ItemIsSelectable:
+            target = i
+            break
+    pal.list.itemEntered.emit(pal.list.item(target))
+    assert pal.list.currentRow() == target
+    pal.close()
+
+
+def test_palette_rows_have_widget_thumb_and_sub(app, window):
+    """Chaque résultat a un PaletteRow : titre + sous-ligne enrichie (type·année / q·seeds·taille)."""
+    from pitare.i18n import tr as _tr
+    from pitare.ui.command_palette import PaletteRow
+
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    pal.edit.setText("matrix")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    seen_media = seen_torrent = False
+    for i in range(pal.list.count()):
+        item = pal.list.item(i)
+        d = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(d, tuple):
+            continue
+        w = pal.list.itemWidget(item)
+        assert isinstance(w, PaletteRow)
+        if d[0] == "media":
+            seen_media = True
+            assert w.title_lbl.text() == "The Matrix"
+            assert _tr("kind.movie") in w.sub_lbl.text()
+            assert item.data(Qt.ItemDataRole.UserRole + 1) == "poster:603"  # clé vignette
+        elif d[0] == "torrent":
+            seen_torrent = True
+            assert "1080p" in w.sub_lbl.text() and "42" in w.sub_lbl.text()
+    assert seen_media and seen_torrent
+    pal.close()
+
+
+def test_palette_empty_state(app, window, monkeypatch):
+    from pitare.i18n import tr as _tr
+
+    monkeypatch.setattr(window.client, "search", lambda q: [])
+    monkeypatch.setattr(window.client, "search_torrents", lambda q, progress_cb=None: [])
+    monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    pal.edit.setText("zzzzrien")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    QTest.qWait(100)
+    texts = [pal.list.item(i).text() for i in range(pal.list.count())]
+    assert _tr("palette.empty") in texts
+    pal.close()

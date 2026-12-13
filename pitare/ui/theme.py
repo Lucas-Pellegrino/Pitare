@@ -466,7 +466,8 @@ QLabel#heroProgressLabel {{ color: rgba(255,255,255,0.7); font-size: 11px; font-
 QDialog#commandPalette {{ background: {t['surface']}; border: 1px solid {t['border_strong']}; border-top: 1px solid {t['surface_highlight']}; border-radius: 14px; }}
 QLineEdit#paletteInput {{ padding: 10px 12px; font-size: 15px; }}
 QListWidget#paletteList {{ background: transparent; border: none; outline: none; }}
-QListWidget#paletteList::item {{ padding: 8px 10px; border-radius: 8px; color: {t['text']}; }}
+QListWidget#paletteList::item {{ padding: 2px 4px; border-radius: 8px; color: {t['text']}; }}
+QLabel#paletteFooter {{ color: {t['faint']}; font-size: {ty['caption']}px; padding: 2px 10px 0px 10px; }}
 QListWidget#paletteList::item:hover {{ background: {t['surface_2']}; }}
 QListWidget#paletteList::item:selected {{ background: {t['accent_soft']}; color: {t['text']}; }}
 QLabel#paletteHeader {{ color: {t['faint']}; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 4px 10px; }}
