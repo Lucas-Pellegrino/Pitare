@@ -328,3 +328,29 @@ def test_library_tabs_are_chipsoft_exclusive(app, tmp_path):
     assert view._section_blocks[key].isVisibleTo(view)
     assert not any(view._section_blocks[k].isVisibleTo(view) for k in view.sections if k != key)
     view.close()
+
+
+def test_grid_mode_uses_dynamic_cards(app, tmp_path):
+    """Mode grille (2026-12-13) : cards dynamiques pleine largeur ; carrousel = taille fixe CARD_SIZE."""
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    lib = _lib(tmp_path)
+    lib.set_favorite("tmdb:movie:1", True, title="Film", kind="movie", tmdb_id=1)
+    view = LibraryView(lib)
+    view.resize(1400, 800)
+    view.show()
+    QTest.qWait(50)
+    grid = view.sections["favorites"]
+    assert grid.card_size() == CARD_SIZE  # carrousel par défaut : taille fixe
+    sec = view._section_blocks["favorites"]
+    sec.set_grid_mode(True)
+    QTest.qWait(50)
+    app.processEvents()
+    assert grid.isWrapping() is True
+    assert grid.card_size() == grid.iconSize()
+    assert grid.card_size().width() > 200  # pleine largeur
+    assert grid.item(0).sizeHint().width() == grid.card_size().width() + 4
+    sec.set_grid_mode(False)
+    QTest.qWait(50)
+    assert grid.card_size() == CARD_SIZE  # retour carrousel : taille fixe
+    view.close()

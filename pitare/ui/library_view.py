@@ -181,6 +181,7 @@ class LibraryView(QWidget):
         grid.setWordWrap(True)
         grid.setMinimumHeight(CARD_SIZE.height() + 24)
         grid.set_card_icon_fn(self._card_icon)  # hover : overlay + meta (2026-12-13)
+        grid.card_size_changed.connect(lambda size, g=grid: self._refit_grid(g, size))  # cards dynamiques (2026-12-13)
         grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
         grid.itemActivated.connect(lambda _it, g=grid: self._on_card_clicked(g))  # Entrée clavier
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -203,10 +204,12 @@ class LibraryView(QWidget):
             grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
             grid.setWrapping(True)
             grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            grid.set_dynamic_cards(True)  # cards pleine largeur en mode grille (2026-12-13)
         else:
             grid.setFlow(QListWidget.Flow.LeftToRight)
             grid.setWrapping(False)
             grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            grid.set_dynamic_cards(False)  # carrousel : taille fixe CARD_SIZE
         grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     # --- contenu ---------------------------------------------------------------
@@ -323,9 +326,17 @@ class LibraryView(QWidget):
                                   progress=float(w.get("_progress") or -1.0),
                                   theme=self._theme, hover=hover, meta=card_meta(w)))
 
+    def _refit_grid(self, grid, size) -> None:
+        """Cards dynamiques (2026-12-13) : nouvelle taille -> sizeHint + recomposition de chaque carte."""
+        hint = size + QSize(4, 4)
+        for i in range(grid.count()):
+            item = grid.item(i)
+            item.setSizeHint(hint)
+            self._card_icon(item)
+
     def _add_card(self, grid: QListWidget, w: dict) -> None:
         item = QListWidgetItem()
-        item.setSizeHint(CARD_SIZE + QSize(4, 4))
+        item.setSizeHint(grid.card_size() + QSize(4, 4))
         item.setData(Qt.ItemDataRole.UserRole, w)
         title = w.get("last_title") or w.get("title") or w.get("work_key", "?")
         item.setToolTip(title)
@@ -350,16 +361,17 @@ class LibraryView(QWidget):
             self.loader.request(key, url, title)
 
     def _adjust_heights(self) -> None:
-        cols = max(1, (self.scroll.viewport().width() - 8) // (CARD_SIZE.width() + 16))
         for key, grid in self.sections.items():
             n = grid.count()
             if not n or self._collapsed.get(key):
                 continue
+            card = grid.card_size()  # taille dynamique en mode grille (2026-12-13), CARD_SIZE en carrousel
             if self._grid_mode.get(key):
+                cols = max(1, (self.scroll.viewport().width() - 8) // (card.width() + 16))
                 rows = -(-n // cols)
-                grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
+                grid.setFixedHeight(rows * (card.height() + 4 + 16))
             else:
-                grid.setFixedHeight(CARD_SIZE.height() + 4 + 8)  # carrousel : une ligne
+                grid.setFixedHeight(card.height() + 4 + 8)  # carrousel : une ligne
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

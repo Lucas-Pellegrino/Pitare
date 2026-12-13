@@ -132,3 +132,26 @@ def test_resume_hero_hidden_when_nothing_resumable(app):
     tab._load_resume()
     assert not tab.resume_hero.isVisibleTo(tab)
     tab.close()
+
+
+def test_trend_grid_dynamic_only_in_grid_mode(app):
+    """Grille home (2026-12-13) : cards dynamiques seulement en mode grille, CARD_SIZE en carrousel."""
+    from PySide6.QtTest import QTest
+
+    from pitare.ui.thumbnails import CARD_SIZE
+
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab.resize(1400, 800)
+    tab.show()
+    QTest.qWait(50)
+    g = tab.trend_grid
+    assert g.card_size() == CARD_SIZE  # carrousel par défaut
+    tab._grid_mode["home_trends"] = True
+    tab._apply_grid_flow("home_trends")
+    QTest.qWait(50)
+    app.processEvents()
+    assert g.card_size() == g.iconSize() and g.card_size().width() > 200
+    tab._grid_mode["home_trends"] = False
+    tab._apply_grid_flow("home_trends")
+    assert g.card_size() == CARD_SIZE
+    tab.close()

@@ -969,7 +969,7 @@ class SearchTab(QWidget):
         self._home_thumb_items.clear()
         for r in results:
             item = QListWidgetItem()
-            item.setSizeHint(CARD_SIZE + QSize(4, 4))
+            item.setSizeHint(self.trend_grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             key = r.title
@@ -1173,6 +1173,15 @@ class SearchTab(QWidget):
         backdrop à la place du poster si préchargé (R14)."""
         self._card_grids.append((grid, thumb_map, chip_fn))
         grid.set_card_icon_fn(lambda item, hover, g=grid: self._card_icon(g, item, hover))
+        grid.card_size_changed.connect(lambda size, g=grid: self._refit_grid(g, size))  # cards dynamiques (2026-12-13)
+
+    def _refit_grid(self, grid, size) -> None:
+        """Cards dynamiques (2026-12-13) : nouvelle taille -> sizeHint + recomposition de chaque carte."""
+        hint = size + QSize(4, 4)
+        for i in range(grid.count()):
+            item = grid.item(i)
+            item.setSizeHint(hint)
+            self._card_icon(grid, item, False)
 
     def _card_icon(self, grid, item, hover: bool = False) -> None:
         """Icône d'une card de recherche (repos ou hover) : au hover, backdrop si en
@@ -1199,7 +1208,7 @@ class SearchTab(QWidget):
         thumb_map.clear()
         for r in items:
             item = QListWidgetItem()
-            item.setSizeHint(CARD_SIZE + QSize(4, 4))
+            item.setSizeHint(grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
             grid.addItem(item)
@@ -1294,10 +1303,12 @@ class SearchTab(QWidget):
             grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
             grid.setWrapping(True)
             grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            grid.set_dynamic_cards(True)  # cards pleine largeur en mode grille (2026-12-13)
         else:
             grid.setFlow(QListWidget.Flow.LeftToRight)
             grid.setWrapping(False)
             grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            grid.set_dynamic_cards(False)  # carrousel : taille fixe CARD_SIZE
         grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     def _claim_open(self, key: str, delay: float = 0.5) -> bool:

@@ -707,3 +707,24 @@ def test_back_button_in_top_row_and_action_icons_grouped(app, tmp_path, monkeypa
         assert gap <= hero.actions_row.spacing() + 2, f"gap {gap}px > spacing {hero.actions_row.spacing()}"
     page.close()
     page.deleteLater()
+
+
+def test_person_grid_dynamic_cards(app, tmp_path, monkeypatch):
+    """Fiche personne (2026-12-13) : filmographie en cards dynamiques pleine largeur."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = PersonClient()
+    page = MediaDetailPage(client=client)
+    page.resize(1400, 900)
+    page.show()
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    page.show_person(819)
+    _wait_workers(page)
+    QTest.qWait(60)
+    app.processEvents()
+    g = page.person_grid
+    assert g.card_size() == g.iconSize()
+    assert g.card_size().width() > 200
+    assert g.count() == 2
+    assert g.item(0).sizeHint().width() == g.card_size().width() + 4
+    page.close()

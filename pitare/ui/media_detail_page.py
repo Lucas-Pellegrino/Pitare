@@ -315,6 +315,8 @@ class MediaDetailPage(QWidget):
         self.person_grid.setSpacing(16)
         self.person_grid.setWordWrap(True)
         self.person_grid.set_card_icon_fn(self._person_card_icon)  # hover : overlay + meta
+        self.person_grid.set_dynamic_cards(True)  # cards pleine largeur (2026-12-13)
+        self.person_grid.card_size_changed.connect(self._refit_person_cards)
         self.person_grid.clicked.connect(self._on_person_card_clicked)
         self.person_grid.itemActivated.connect(self._on_person_card_clicked)
         self.person_grid.setVisible(False)
@@ -734,6 +736,13 @@ class MediaDetailPage(QWidget):
             if item is not None:
                 self._person_card_icon(item)
 
+    def _refit_person_cards(self, size) -> None:
+        """Cards dynamiques (2026-12-13) : nouvelle taille -> sizeHint + recomposition de la filmographie."""
+        hint = size + QSize(4, 4)
+        for item in list(self._person_thumb_items.values()):
+            item.setSizeHint(hint)
+            self._person_card_icon(item)
+
     def _person_card_icon(self, item, hover: bool = False) -> None:
         """Icône d'une card de la filmographie (page personne), repos ou hover
         (overlay + ligne meta). Sert au rendu, aux vignettes et au survol."""
@@ -1112,7 +1121,7 @@ class MediaDetailPage(QWidget):
             for m in items:
                 r = ElementumClient._media_to_result(m)
                 item = QListWidgetItem()
-                item.setSizeHint(CARD_SIZE + QSize(4, 4))
+                item.setSizeHint(self.person_grid.card_size() + QSize(4, 4))
                 item.setData(Qt.ItemDataRole.UserRole, r)
                 item.setToolTip(r.title)
                 self._person_card_icon(item)
