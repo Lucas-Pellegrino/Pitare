@@ -146,7 +146,7 @@ def test_ui_anime_tab_genres_loaded(app, browse_calls, tmp_path):
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
     _wait_worker(w)
-    labels = [w.genre_list.item(i).text() for i in range(w.genre_list.count())]
+    labels = [lbl for lbl, _v in w.genre_picker.genres()]
     assert "Action" in labels and "Drama" in labels
     w.stop()
     w.loader.stop()
@@ -679,7 +679,7 @@ def test_tmdb_source_disables_anilist_filters_and_back(app, browse_calls, tmp_pa
     assert not w.search_edit.isEnabled()
     assert not w.format_filter.isEnabled()
     # filtres supportés par discover restent actifs en TMDB (spec 2026-12-13-anime-tmdb-filters)
-    assert w.genre_list.isEnabled() and w.sort_filter.isEnabled()
+    assert w.genre_picker.isEnabled() and w.sort_filter.isEnabled()
     assert w.year_filter.isEnabled() and w.rating_filter.isEnabled() and w.country_filter.isEnabled()
     w.list_filter.setCurrentIndex(0)  # retour AniList
     _wait_worker(w)
@@ -790,7 +790,7 @@ def test_tmdb_source_enables_tmdb_filters_only(app, browse_calls, tmp_path):
     _wait_worker(w)
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
     _wait_worker(w)
-    for wd in (w.year_filter, w.rating_filter, w.sort_filter, w.genre_mode, w.genre_list,
+    for wd in (w.year_filter, w.rating_filter, w.sort_filter, w.genre_picker,
                w.country_filter, w.language_filter, w.filters_btn, w.advanced_btn):
         assert wd.isEnabled(), f"{wd} devrait être actif en TMDB"
     for wd in (w.search_edit, w.format_filter, w.status_filter, w.source_filter,
@@ -798,7 +798,7 @@ def test_tmdb_source_enables_tmdb_filters_only(app, browse_calls, tmp_path):
         assert not wd.isEnabled(), f"{wd} devrait être grisé en TMDB"
     w.list_filter.setCurrentIndex(0)  # retour AniList
     _wait_worker(w)
-    assert w.search_edit.isEnabled() and w.format_filter.isEnabled() and w.genre_list.isEnabled()
+    assert w.search_edit.isEnabled() and w.format_filter.isEnabled() and w.genre_picker.isEnabled()
     w.stop()
     w.loader.stop()
     w.deleteLater()
@@ -853,18 +853,11 @@ def test_tmdb_collect_filters_genres_in_not(app, browse_calls, tmp_path):
     _wait_worker(w)
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
     _wait_worker(w)
-    w.genre_list.blockSignals(True)
-    w.genre_list.clear()
-    for name, gid in (("Action", 28), ("Comedy", 35)):
-        it = QListWidgetItem(name)
-        it.setData(Qt.ItemDataRole.UserRole, gid)
-        it.setFlags(it.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-        it.setCheckState(Qt.CheckState.Checked)
-        w.genre_list.addItem(it)
-    w.genre_list.blockSignals(False)
-    w.genre_mode.setCurrentIndex(w.genre_mode.findData("in"))
+    w.genre_picker.set_genres([("Action", 28), ("Comedy", 35)])
+    w.genre_picker.set_checked([28, 35])
+    w.genre_picker.set_mode("in")
     assert w._tmdb_collect_filters()["with_genres"] == "16,28,35"
-    w.genre_mode.setCurrentIndex(w.genre_mode.findData("not"))
+    w.genre_picker.set_mode("not")
     f = w._tmdb_collect_filters()
     assert f["without_genres"] == "28,35" and "with_genres" not in f
     w.stop()
@@ -927,13 +920,12 @@ def test_genres_tmdb_ids_in_userrole(app, browse_calls, tmp_path, monkeypatch):
     _wait_worker(w)
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
     _wait_worker(w)
-    items = {w.genre_list.item(i).text(): w.genre_list.item(i).data(Qt.ItemDataRole.UserRole)
-             for i in range(w.genre_list.count())}
+    items = dict(w.genre_picker.genres())
     assert items.get("Action") == 28 and items.get("Animation") == 16
     w.list_filter.setCurrentIndex(0)  # retour AniList
     _wait_worker(w)
-    assert w.genre_list.count() > 0
-    assert w.genre_list.item(0).data(Qt.ItemDataRole.UserRole) is None
+    vals = [v for _l, v in w.genre_picker._chips]
+    assert len(vals) > 0 and all(isinstance(v, str) for v in vals)  # AniList : values = noms
     w.stop()
     w.loader.stop()
     w.deleteLater()

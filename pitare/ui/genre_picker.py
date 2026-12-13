@@ -78,6 +78,10 @@ class GenrePicker(QWidget):
             self._chips_layout.addWidget(chip)
             self._chips.append((chip, value))
 
+    def genres(self) -> list:
+        """Tous les genres actuellement affichés : [(label, value), ...]."""
+        return [(b.text(), v) for b, v in self._chips]
+
     def checked(self) -> list:
         return [v for b, v in self._chips if b.isChecked()]
 

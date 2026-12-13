@@ -42,6 +42,7 @@ from ..daemon.client import ElementumClient, TorrentResult
 from ..i18n import tr
 from .carousel import CarouselList
 from .filter_chips import FilterChips, filter_pair
+from .genre_picker import GenrePicker
 from .flow_layout import FlowLayout
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_pixmap, year_of
 
@@ -265,17 +266,11 @@ class AnimeTab(QWidget):
         abar = FlowLayout(self.advanced_panel)
         abar.setContentsMargins(0, 0, 0, 0)
         abar.setSpacing(8)
-        self.genre_mode = QComboBox()
-        self.genre_mode.addItem(tr("anime.filter.genre.mode.include"), "in")
-        self.genre_mode.addItem(tr("anime.filter.genre.mode.exclude"), "not")
-        self.genre_mode.currentIndexChanged.connect(self.reload)
-        abar.addWidget(filter_pair(tr("anime.filter.genre"), self.genre_mode))
-        self.genre_list = QListWidget()
-        self.genre_list.setMaximumHeight(120)  # liste compacte scrollable (plus de bloc géant inline)
-        self.genre_list.setMaximumWidth(230)
-        self.genre_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.genre_list.itemChanged.connect(self.reload)
-        abar.addWidget(self.genre_list)  # bloc propre : wrappe entier
+        self.genre_picker = GenrePicker("anime.filter.genre",
+                                        [("anime.filter.genre.mode.include", "in"),
+                                         ("anime.filter.genre.mode.exclude", "not")])
+        self.genre_picker.changed.connect(self.reload)
+        abar.addWidget(self.genre_picker)
         self.source_filter = QComboBox()
         for v in SOURCES:
             self.source_filter.addItem(tr("anime.filter.all") if v is None else v, v)
@@ -400,18 +395,14 @@ class AnimeTab(QWidget):
 
     def _on_genres(self, genres: list) -> None:
         tmdb = self._current_list()[1] == "tmdb" and self._tmdb_discover
-        self.genre_list.blockSignals(True)
-        self.genre_list.clear()
+        items = []
         for g in genres:
             if tmdb and isinstance(g, dict):
-                item = QListWidgetItem(str(g.get("name") or g.get("id")))
-                item.setData(Qt.ItemDataRole.UserRole, g.get("id"))
+                items.append((str(g.get("name") or g.get("id")), g.get("id")))
             else:
-                item = QListWidgetItem(str(g))
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Unchecked)
-            self.genre_list.addItem(item)
-        self.genre_list.blockSignals(False)
+                items.append((str(g), str(g)))
+        self.genre_picker.set_genres(items)
+
 
     # --- source TMDB (patch daemon 0004) : listes « TMDB · … », séparées d'AniList ---
 
@@ -474,8 +465,8 @@ class AnimeTab(QWidget):
 
     def _tmdb_on_widgets(self) -> list:
         """Filtres communs, actifs en source TMDB ET AniList (année/note/tri/genre/pays)."""
-        return [self.year_filter, self.rating_filter, self.sort_filter, self.genre_mode,
-                self.genre_list, self.country_filter, self.filters_btn, self.advanced_btn]
+        return [self.year_filter, self.rating_filter, self.sort_filter, self.genre_picker,
+                self.country_filter, self.filters_btn, self.advanced_btn]
 
     def _tmdb_off_widgets(self) -> list:
         """Contrôles grisés en source TMDB : pas d'équivalent discover (la route search
@@ -494,10 +485,10 @@ class AnimeTab(QWidget):
         for w in self._tmdb_off_widgets():
             w.setEnabled(not tmdb)
         self.search_edit.setToolTip(tr("anime.tmdb.search.unavailable") if tmdb else "")
-        if tmdb and self.genre_mode.currentData() == "in":
-            self.genre_mode.setToolTip(tr("anime.tmdb.genre.in.tooltip"))
+        if tmdb and self.genre_picker.mode() == "in":
+            self.genre_picker.setToolTip(tr("anime.tmdb.genre.in.tooltip"))
         else:
-            self.genre_mode.setToolTip("")
+            self.genre_picker.setToolTip("")
 
     def _tmdb_request(self) -> tuple:
         """(kind, params discover) de l'entrée TMDB sélectionnée."""
@@ -510,24 +501,17 @@ class AnimeTab(QWidget):
         return list(mp.items), int(mp.page) < int(mp.total_pages), int(mp.total_results)
 
     def _set_checked_genres(self, names: list, exclude: bool = False) -> None:
-        """Coche les genres voulus (crees si absents) + pose le mode in/excl, puis recharge."""
-        names = list(names)
-        self.genre_list.blockSignals(True)
-        for i in range(self.genre_list.count()):
-            item = self.genre_list.item(i)
-            item.setCheckState(Qt.CheckState.Checked if item.text() in names else Qt.CheckState.Unchecked)
-        existing = {self.genre_list.item(i).text() for i in range(self.genre_list.count())}
+        """Coche les genres du picker (créés à la volée si absents, comme avant),
+        pose le mode in/excl, puis recharge."""
+        self.genre_picker.set_mode("not" if exclude else "in")
+        current = {v for _l, v in self.genre_picker._chips}
+        items = self.genre_picker.genres()
         for n in names:
-            if n not in existing:
-                item = QListWidgetItem(n)
-                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                item.setCheckState(Qt.CheckState.Checked)
-                self.genre_list.addItem(item)
-        self.genre_list.blockSignals(False)
-        idx = self.genre_mode.findData("not" if exclude else "in")
-        self.genre_mode.blockSignals(True)
-        self.genre_mode.setCurrentIndex(idx if idx >= 0 else 0)
-        self.genre_mode.blockSignals(False)
+            if n not in current:
+                items.append((str(n), n))
+        if len(items) != len(self.genre_picker._chips):
+            self.genre_picker.set_genres(items)
+        self.genre_picker.set_checked(list(names))
         self.reload()
 
     def stop(self) -> None:
@@ -563,10 +547,9 @@ class AnimeTab(QWidget):
             if a > 0:
                 filters["startDate_greater"] = a * 10000
             filters["startDate_lesser"] = b * 10000
-        checked = [self.genre_list.item(i).text() for i in range(self.genre_list.count())
-                   if self.genre_list.item(i).checkState() == Qt.CheckState.Checked]
+        checked = [lbl for lbl, _v in self.genre_picker.checked_items()]
         if checked:  # multi-genres : genre_in (AND) ou genre_not_in selon le mode
-            filters["genre_not_in" if self.genre_mode.currentData() == "not" else "genre_in"] = checked
+            filters["genre_not_in" if self.genre_picker.mode() == "not" else "genre_in"] = checked
         rating = self.rating_filter.currentData()
         if rating:
             filters["averageScore_greater"] = int(float(rating) * 10)  # AniList: score sur 0-100
@@ -591,13 +574,9 @@ class AnimeTab(QWidget):
         sort = self.sort_filter.currentData()
         if sort:
             params["sort_by"] = str(sort)
-        ids = []
-        for i in range(self.genre_list.count()):
-            it = self.genre_list.item(i)
-            if it.checkState() == Qt.CheckState.Checked:
-                ids.append(it.data(Qt.ItemDataRole.UserRole) or it.text())
+        ids = self.genre_picker.checked()
         if ids:
-            if self.genre_mode.currentData() == "not":
+            if self.genre_picker.mode() == "not":
                 params["without_genres"] = ",".join(str(v) for v in ids)
             else:
                 params["with_genres"] = "16," + ",".join(str(v) for v in ids)  # AND avec Animation
@@ -643,11 +622,8 @@ class AnimeTab(QWidget):
         self.advanced_panel.setVisible(checked)
 
     def _reset_genres(self) -> None:
-        """Décoche tous les genres du panneau avancé puis recharge (filtre serveur)."""
-        self.genre_list.blockSignals(True)
-        for i in range(self.genre_list.count()):
-            self.genre_list.item(i).setCheckState(Qt.CheckState.Unchecked)
-        self.genre_list.blockSignals(False)
+        """Décoche tous les genres du picker puis recharge (filtre serveur)."""
+        self.genre_picker.set_checked([])
         self.reload()
 
     def _reset_tag(self) -> None:
@@ -679,11 +655,10 @@ class AnimeTab(QWidget):
                 idx = self.sort_filter.findData(preset_sort)
                 chips.append(("sort", f"{tr('anime.filter.sort')} {self.sort_filter.currentText()}",
                               lambda: self.sort_filter.setCurrentIndex(idx if idx >= 0 else 0)))
-            checked = [self.genre_list.item(i).text() for i in range(self.genre_list.count())
-                       if self.genre_list.item(i).checkState() == Qt.CheckState.Checked]
+            checked = [lbl for lbl, _v in self.genre_picker.checked_items()]
             if checked:
                 label = f"{tr('anime.filter.genre')} {', '.join(checked)}"
-                if self.genre_mode.currentData() == "not":
+                if self.genre_picker.mode() == "not":
                     label += f" ({tr('anime.filter.genre.mode.exclude')})"
                 chips.append(("genres", label, self._reset_genres))
             if self.country_filter.currentData() is not None:
@@ -715,11 +690,10 @@ class AnimeTab(QWidget):
             idx = self.sort_filter.findData(preset_sort)
             chips.append(("sort", f"{tr('anime.filter.sort')} {self.sort_filter.currentText()}",
                           lambda: self.sort_filter.setCurrentIndex(idx if idx >= 0 else 0)))
-        checked = [self.genre_list.item(i).text() for i in range(self.genre_list.count())
-                   if self.genre_list.item(i).checkState() == Qt.CheckState.Checked]
+        checked = [lbl for lbl, _v in self.genre_picker.checked_items()]
         if checked:
             label = f"{tr('anime.filter.genre')} {', '.join(checked)}"
-            if self.genre_mode.currentData() == "not":
+            if self.genre_picker.mode() == "not":
                 label += f" ({tr('anime.filter.genre.mode.exclude')})"
             chips.append(("genres", label, self._reset_genres))
         if self.source_filter.currentData() is not None:
