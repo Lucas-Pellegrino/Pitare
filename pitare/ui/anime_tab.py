@@ -138,7 +138,8 @@ class AnimeTab(QWidget):
         self._has_more = False   # PageInfo.hasNextPage
         self._total = 0          # PageInfo.total
         self._worker: _FetchWorker | None = None
-        self._tmdb_discover = True   # corrigé par /api/discover/params (patch 0004) au démarrage
+        self._tmdb_discover = True   # optimiste ; corrigé par /api/discover/params (patch 0004)
+        self._caps_received = False  # caps reçues au moins une fois (même si daemon vieux)
         self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
@@ -360,7 +361,7 @@ class AnimeTab(QWidget):
         self._genre_worker: _FetchWorker | None = None
         self.reload()
         self._start_genres()
-        self._start_discover_caps()
+        self.ensure_discover_caps()  # le daemon démarre APRÈS la MainWindow : le 1er fetch peut échouer
 
     def _start_genres(self) -> None:
         """Charge la liste des genres AniList en arriere-plan (GenreCollection)."""
@@ -398,7 +399,20 @@ class AnimeTab(QWidget):
         bind_worker(self, "_caps_worker", worker)
         worker.start()
 
+    def ensure_discover_caps(self) -> None:
+        """Retente /api/discover/params si les caps n'ont jamais été reçues OK (le 1er
+        fetch au __init__ a pu échouer : le daemon démarre APRÈS la MainWindow) ou si le
+        daemon a été redémarré/mis à jour depuis. Idempotent : worker en cours ou caps
+        déjà OK -> no-op."""
+        wk = getattr(self, "_caps_worker", None)
+        if wk is not None and wk.isRunning():
+            return
+        if self._caps_received and self._tmdb_discover:
+            return
+        self._start_discover_caps()
+
     def _on_discover_caps(self, params: dict) -> None:
+        self._caps_received = True
         shows = params.get("shows") or []
         self._tmdb_discover = "with_keywords" in shows and "air_date.gte" in shows
         self._apply_tmdb_availability()

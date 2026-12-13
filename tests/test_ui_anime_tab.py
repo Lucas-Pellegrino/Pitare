@@ -738,3 +738,38 @@ def test_tmdb_source_does_not_resolve_by_title(app, browse_calls, tmp_path, monk
     w.stop()
     w.loader.stop()
     w.deleteLater()
+
+
+def test_ensure_discover_caps_retries_after_failed_first_fetch(app, browse_calls, tmp_path):
+    """Le 1er fetch des caps au __init__ a pu échouer (daemon pas encore up) -> entrées
+    TMDB grisées ; ensure_discover_caps() retente quand le daemon est là -> réactivées,
+    puis idempotent (plus de nouvel appel une fois les caps OK reçues)."""
+    import pitare.ui.anime_tab as at
+    from pitare.daemon.client import DaemonError
+
+    client = FakeTmdbClient()
+    calls = {"n": 0}
+    real = client.discover_params
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise DaemonError("daemon injoignable")
+        return real()
+
+    client.discover_params = flaky
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)  # 1er caps échoue -> grisé
+    model = w.list_filter.model()
+    idx = _list_index("anime.list.tmdb_recent")
+    assert not (model.item(idx).flags() & Qt.ItemFlag.ItemIsEnabled), "grisée après échec"
+    w.ensure_discover_caps()  # retente (daemon up maintenant)
+    _wait_worker(w)
+    assert calls["n"] == 2
+    assert model.item(idx).flags() & Qt.ItemFlag.ItemIsEnabled, "réactivée après retry"
+    w.ensure_discover_caps()  # idempotent : caps OK -> no-op
+    _wait_worker(w)
+    assert calls["n"] == 2, "pas de nouvel appel une fois les caps OK reçues"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()

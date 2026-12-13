@@ -654,6 +654,8 @@ class MainWindow(QMainWindow):
             self.films.ensure_loaded()  # chargement lazy à l'ouverture de l'onglet
         elif row == 2:
             self.series.ensure_loaded()
+        if row == 3:
+            self.anime_tab.ensure_discover_caps()  # retente les caps si le 1er fetch a échoué (daemon absent)
         if row == 4:
             self.downloads.start()
         else:
@@ -680,9 +682,11 @@ class MainWindow(QMainWindow):
 
     def _on_daemon_ready(self) -> None:
         """Le daemon vient de devenir joignable : retente le chargement des genres
-        (le 1er fetch des onglets, au __init__, a pu échouer daemon absent)."""
+        et des caps discover (le 1er fetch des onglets, au __init__, a pu échouer
+        daemon absent)."""
         for tab in (self.films, self.series):
             tab.ensure_genres()
+        self.anime_tab.ensure_discover_caps()
         self.search_tab._load_media_genres()
 
     def _refresh_daemon_label(self) -> None:
