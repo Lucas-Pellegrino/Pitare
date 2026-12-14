@@ -617,6 +617,11 @@ class FakeTmdbClient(FakeClient):
         self._caps = caps if caps is not None else {
             "movies": ["with_genres", "with_cast"],
             "shows": ["with_genres", "with_keywords", "air_date.gte"],
+            "sort_by": {"movies": ["popularity.desc", "vote_average.desc", "vote_count.desc",
+                                   "release_date.desc", "title.asc"],
+                        "shows": ["popularity.desc", "vote_average.desc", "vote_count.desc",
+                                  "release_date.desc", "title.asc",
+                                  "last_air_date.desc", "last_air_date.asc"]},
         }
         self._total_pages = total_pages
         self._total_results = total_results
@@ -660,6 +665,7 @@ def test_tmdb_list_calls_discover_with_anime_params(app, browse_calls, tmp_path)
     assert last["params"]["with_keywords"] == "210024"
     assert "air_date.gte" in last["params"] and "air_date.lte" in last["params"]
     assert last["params"]["vote_count.gte"] == "5"
+    assert last["params"]["sort_by"] == "last_air_date.desc"  # patch daemon 0005
     assert w.grid.count() == 24  # items TMDB rendus en cards
     r = w.grid.item(0).data(Qt.ItemDataRole.UserRole)
     assert r.title == "Anime TMDB 1" and r.extra["tmdb_id"] == 1001
@@ -872,8 +878,9 @@ def test_reload_tmdb_merges_ui_filters_over_preset(app, browse_calls, tmp_path):
     client = FakeTmdbClient()
     w = at.AnimeTab(client, cache_dir=tmp_path)
     _wait_worker(w)
-    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))  # preset air_days=30, min_votes=5, sort popularity.desc
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))  # preset air_days=30, min_votes=5, sort last_air_date.desc
     _wait_worker(w)
+    assert client.discover_calls[-1]["params"]["sort_by"] == "last_air_date.desc"  # preset 0005
     client.discover_calls.clear()
     w.sort_filter.setCurrentIndex(w.sort_filter.findData("vote_average.desc"))
     w.rating_filter.setCurrentIndex(w.rating_filter.findData(8.0))
@@ -883,6 +890,30 @@ def test_reload_tmdb_merges_ui_filters_over_preset(app, browse_calls, tmp_path):
     assert p["vote_average.gte"] == "8.0"                            # filtre note ajouté
     assert p["with_genres"] == "16" and p["with_keywords"] == "210024"  # base anime conservée
     assert "air_date.gte" in p and p["vote_count.gte"] == "5"        # preset « récentes » conservé
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_recent_falls_back_to_popularity_without_patch_0005(app, browse_calls, tmp_path):
+    """Daemon < patch 0005 (last_air_date absent de /discover/params sort_by) : la liste
+    « Sorties récentes » retombe sur popularity.desc et la combo tri n'offre pas l'option."""
+    import pitare.ui.anime_tab as at
+
+    caps = {"movies": ["with_genres"],
+            "shows": ["with_genres", "with_keywords", "air_date.gte"],
+            "sort_by": {"movies": ["popularity.desc"], "shows": ["popularity.desc"]}}
+    client = FakeTmdbClient(caps=caps)
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    assert w._tmdb_last_air is False
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    assert client.discover_calls[-1]["params"]["sort_by"] == "popularity.desc"
+    assert w.sort_filter.findData("last_air_date.desc") == -1  # option masquée
+    # même si une valeur last_air_date arrive au filtre, le fallback s'applique
+    assert at._fallback_tmdb_sort("last_air_date.desc") == "popularity.desc"
+    assert at._fallback_tmdb_sort("vote_average.desc") == "vote_average.desc"
     w.stop()
     w.loader.stop()
     w.deleteLater()
@@ -898,6 +929,7 @@ def test_sort_combo_repopulated_per_source(app, browse_calls, tmp_path):
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
     _wait_worker(w)
     assert w.sort_filter.findData("popularity.desc") >= 0  # TMDB
+    assert w.sort_filter.findData("last_air_date.desc") >= 0  # patch 0005
     assert w.sort_filter.findData("POPULARITY_DESC") == -1
     w.list_filter.setCurrentIndex(0)
     _wait_worker(w)

@@ -59,7 +59,7 @@ LISTS = [
     ("anime.list.season", "anilist", {"sort": "TRENDING_DESC", "current_season": True, "status": "RELEASING"}),
     ("anime.list.top", "anilist", {"sort": "SCORE_DESC"}),
     # TMDB : with_genres=16 (Animation) + with_keywords=210024 ("anime") -> 100% ja (mesuré 2026-12-13)
-    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "min_votes": 5, "sort": "popularity.desc"}}),
+    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "min_votes": 5, "sort": "last_air_date.desc"}}),
     ("anime.list.tmdb_popular", "tmdb", {"kind": "shows", "params": {"sort": "popularity.desc"}}),
     ("anime.list.tmdb_top", "tmdb", {"kind": "shows", "params": {"sort": "vote_average.desc", "min_votes": 100}}),
     ("anime.list.tmdb_movies", "tmdb", {"kind": "movies", "params": {"sort": "popularity.desc"}}),
@@ -82,12 +82,23 @@ SORTS = [
 
 # Sorts TMDB (whitelist sort_by du daemon 0003) : TRENDING/EPISODES AniList n'ont pas d'équivalent.
 SORTS_TMDB = [
+    ("anime.sort.last_air", "last_air_date.desc"),  # patch daemon 0005 (shows) ; filtré sinon
     ("anime.sort.popularity", "popularity.desc"),
     ("anime.sort.score", "vote_average.desc"),
     ("anime.sort.votes", "vote_count.desc"),
     ("anime.sort.start", "release_date.desc"),
     ("anime.sort.title", "title.asc"),
 ]
+
+
+def _fallback_tmdb_sort(sort):
+    """last_air_date.* n'est whitelisté que par le patch daemon 0005 (shows) ; un daemon plus
+    ancien le remplacerait silencieusement par popularity.desc — fallback explicite côté client."""
+    if isinstance(sort, str) and sort.startswith("last_air_date."):
+        return "popularity.desc"
+    return sort
+
+
 LANGUAGES = [None, "ja"]  # langue originale (TMDB with_original_language)
 
 RATING_MIN = [None, 6.0, 7.0, 8.0, 9.0]  # note /10 -> averageScore_greater = note*10
@@ -151,6 +162,7 @@ class AnimeTab(QWidget):
         self._total = 0          # PageInfo.total
         self._worker: _FetchWorker | None = None
         self._tmdb_discover = True   # optimiste ; corrigé par /api/discover/params (patch 0004)
+        self._tmdb_last_air = True   # optimiste ; corrigé par /api/discover/params (patch 0005)
         self._caps_received = False  # caps reçues au moins une fois (même si daemon vieux)
         self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
@@ -430,6 +442,10 @@ class AnimeTab(QWidget):
         self._caps_received = True
         shows = params.get("shows") or []
         self._tmdb_discover = "with_keywords" in shows and "air_date.gte" in shows
+        sorts = params.get("sort_by") or {}
+        self._tmdb_last_air = "last_air_date.desc" in (sorts.get("shows") or [])
+        if self._current_list()[1] == "tmdb":
+            self._repopulate_sort("tmdb")  # retire « Dernier épisode » si daemon < 0005
         self._apply_tmdb_availability()
         self._update_source_ui()
 
@@ -485,9 +501,13 @@ class AnimeTab(QWidget):
             self.genre_picker.setToolTip("")
 
     def _tmdb_request(self) -> tuple:
-        """(kind, params discover) de l'entrée TMDB sélectionnée."""
+        """(kind, params discover) de l'entrée TMDB sélectionnée. last_air_date.* (patch
+        0005) retombe sur popularity.desc si le daemon ne le whiteliste pas."""
         _key, _source, preset = self._current_list()
-        return preset.get("kind", "shows"), anime_tmdb_params(**preset.get("params", {}))
+        params = anime_tmdb_params(**preset.get("params", {}))
+        if not self._tmdb_last_air:
+            params["sort_by"] = _fallback_tmdb_sort(params.get("sort_by"))
+        return preset.get("kind", "shows"), params
 
     def _tmdb_page(self, kind: str, params: dict, page: int) -> tuple:
         """Une page discover TMDB -> (items, has_more, total) dans le format d'_on_loaded."""
@@ -567,7 +587,7 @@ class AnimeTab(QWidget):
             params["vote_average.gte"] = str(note)
         sort = self.sort_filter.currentData()
         if sort:
-            params["sort_by"] = str(sort)
+            params["sort_by"] = str(sort) if self._tmdb_last_air else _fallback_tmdb_sort(sort)
         ids = self.genre_picker.checked()
         if ids:
             if self.genre_picker.mode() == "not":
@@ -713,8 +733,8 @@ class AnimeTab(QWidget):
         self.filters_btn.setText(tr("catalog.filters") + (f" ({len(chips)})" if chips else ""))
 
     def _on_list_changed(self, idx: int) -> None:
-        """A5 : le preset de tri de la liste choisie synchronise la combo tri (AniList
-        seulement). Changement de source -> filtres AniList grisés/actifs, puis reload."""
+        """A5 : le preset de tri de la liste choisie synchronise la combo tri (AniList et
+        TMDB). Changement de source -> filtres AniList grisés/actifs, puis reload."""
         _key, source, kwargs = LISTS[idx]
         if source == "tmdb" and not self._tmdb_discover:
             # entrée TMDB forcée alors que le daemon est trop ancien : retour AniList (index 0)
@@ -722,6 +742,7 @@ class AnimeTab(QWidget):
             self.list_filter.setCurrentIndex(0)
             self.list_filter.blockSignals(False)
             return
+        self._repopulate_sort(source)  # d'abord : la combo doit contenir les bons sorts
         if source == "anilist":
             sort = kwargs.get("sort")
             if sort:
@@ -730,7 +751,14 @@ class AnimeTab(QWidget):
                     self.sort_filter.blockSignals(True)
                     self.sort_filter.setCurrentIndex(i)
                     self.sort_filter.blockSignals(False)
-        self._repopulate_sort(source)
+        elif source == "tmdb":
+            preset_sort = (kwargs.get("params") or {}).get("sort")
+            if preset_sort:
+                i = self.sort_filter.findData(preset_sort)
+                if i >= 0:
+                    self.sort_filter.blockSignals(True)
+                    self.sort_filter.setCurrentIndex(i)
+                    self.sort_filter.blockSignals(False)
         self._update_source_ui()
         self._start_genres()  # genres selon la source (AniList noms / TMDB ids)
         self.reload()
@@ -739,6 +767,8 @@ class AnimeTab(QWidget):
         """Repeuple la combo tri selon la source : SORTS_TMDB (sort_by daemon) en TMDB,
         SORTS (enums AniList) sinon. La sélection courante est conservée si elle existe des deux côtés."""
         sorts = SORTS_TMDB if source == "tmdb" else SORTS
+        if source == "tmdb" and not self._tmdb_last_air:
+            sorts = [(k, v) for k, v in sorts if not str(v).startswith("last_air_date.")]
         current = self.sort_filter.currentData()
         self.sort_filter.blockSignals(True)
         self.sort_filter.clear()
