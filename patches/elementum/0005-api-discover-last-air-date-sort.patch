@@ -97,10 +97,10 @@ index 8e33e02..4ed6b07 100644
  	})
  }
 diff --git a/api/json/discover_test.go b/api/json/discover_test.go
-index e7c9c72..42271d1 100644
+index e7c9c72..83080ce 100644
 --- a/api/json/discover_test.go
 +++ b/api/json/discover_test.go
-@@ -354,24 +354,138 @@ func TestDiscoverParamsEndpoint(t *testing.T) {
+@@ -354,24 +354,145 @@ func TestDiscoverParamsEndpoint(t *testing.T) {
  	if w.Code != http.StatusOK {
  		t.Fatalf("status %d: %s", w.Code, w.Body)
  	}
@@ -175,10 +175,17 @@ index e7c9c72..42271d1 100644
 +	stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
 +		switch r.URL.Path {
 +		case "/discover/tv":
++			// list results carry NO last_air_date (only first_air_date), like the real API
 +			fmt.Fprint(w, `{"page":1,"total_pages":1,"total_results":3,"results":[
-+				{"id":1,"name":"A","last_air_date":"2026-12-01","vote_average":7.0,"vote_count":10,"genre_ids":[16]},
-+				{"id":2,"name":"B","last_air_date":"2026-12-10","vote_average":8.0,"vote_count":20,"genre_ids":[16]},
-+				{"id":3,"name":"C","last_air_date":"2026-12-05","vote_average":6.0,"vote_count":5,"genre_ids":[16]}]}`)
++				{"id":1,"name":"A","first_air_date":"2020-01-01","vote_average":7.0,"vote_count":10,"genre_ids":[16]},
++				{"id":2,"name":"B","first_air_date":"2021-01-01","vote_average":8.0,"vote_count":20,"genre_ids":[16]},
++				{"id":3,"name":"C","first_air_date":"2019-01-01","vote_average":6.0,"vote_count":5,"genre_ids":[16]}]}`)
++		case "/tv/1":
++			fmt.Fprint(w, `{"id":1,"last_air_date":"2026-12-01"}`)
++		case "/tv/2":
++			fmt.Fprint(w, `{"id":2,"last_air_date":"2026-12-10"}`)
++		case "/tv/3":
++			fmt.Fprint(w, `{"id":3,"last_air_date":"2026-12-05"}`)
 +		case "/genre/tv/list":
 +			fmt.Fprint(w, `{"genres":[{"id":16,"name":"Animation"}]}`)
 +		default:
@@ -245,15 +252,17 @@ index e7c9c72..42271d1 100644
  // Pitare patch 0004: the upstream TMDB request carries with_keywords and air_date verbatim.
 diff --git a/tmdb/discover_lastair.go b/tmdb/discover_lastair.go
 new file mode 100644
-index 0000000..e2568a9
+index 0000000..0e3e811
 --- /dev/null
 +++ b/tmdb/discover_lastair.go
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,113 @@
 +package tmdb
 +
 +import (
++	"fmt"
 +	"maps"
 +	"strconv"
++	"sync"
 +
 +	"github.com/jmcvetta/napping"
 +
@@ -277,9 +286,47 @@ index 0000000..e2568a9
 +	TotalResults int              `json:"total_results"`
 +}
 +
++// lastAirDetail is the only field needed from the /tv/{id} detail: discover/tv list results
++// do NOT carry last_air_date (only first_air_date), so it is fetched per pool item, lightly
++// (no append_to_response), cached (CacheExpireMedium), 8 at a time.
++type lastAirDetail struct {
++	LastAirDate string `json:"last_air_date"`
++}
++
++// fillLastAirDates fills Show.LastAirDate of the pool from /tv/{id} details, in parallel.
++func fillLastAirDates(shows []*Show, language string) {
++	var wg sync.WaitGroup
++	sem := make(chan struct{}, 8)
++	for i, s := range shows {
++		if s == nil || s.ID == 0 {
++			continue
++		}
++		wg.Add(1)
++		go func(i int, id int) {
++			defer wg.Done()
++			sem <- struct{}{}
++			defer func() { <-sem }()
++			var d *lastAirDetail
++			req := reqapi.Request{
++				API:         reqapi.TMDBAPI,
++				URL:         fmt.Sprintf("/tv/%d", id),
++				Params:      napping.Params{"api_key": apiKey, "language": language}.AsUrlValues(),
++				Result:      &d,
++				Description: "show last_air_date",
++				Cache:       true,
++				CacheExpire: cache.CacheExpireMedium,
++			}
++			if err := req.Do(); err == nil && d != nil {
++				shows[i].LastAirDate = d.LastAirDate
++			}
++		}(i, s.ID)
++	}
++	wg.Wait()
++}
++
 +// DiscoverShowsLastAir fetches a pool of up to perPage discover/tv results (upstream page order,
-+// starting at page 1) with LastAirDate kept from the raw list response. Sequential: at most
-+// (perPage/20) upstream pages for a 100-item pool, all cached (CacheExpireMedium).
++// starting at page 1) with LastAirDate filled from the /tv/{id} details (list results don't
++// carry it). Sequential list pages: at most (perPage/20) upstream pages for a 100-item pool.
 +func DiscoverShowsLastAir(params napping.Params, language string, perPage int) ([]*Show, int) {
 +	params["api_key"] = apiKey
 +	params["language"] = language
@@ -319,5 +366,6 @@ index 0000000..e2568a9
 +	if len(shows) > perPage {
 +		shows = shows[:perPage]
 +	}
++	fillLastAirDates(shows, language)
 +	return shows, total
 +}
