@@ -1,0 +1,151 @@
+diff --git a/api/json/discover_test.go b/api/json/discover_test.go
+index e073d41..9f903e8 100644
+--- a/api/json/discover_test.go
++++ b/api/json/discover_test.go
+@@ -479,6 +479,69 @@ func TestDiscoverShowsAnimePoolMergesAndSorts(t *testing.T) {
+ 	}
+ }
+ 
++// Pitare patch 0007: anime_pool=JP,FR must issue ONE upstream /discover/tv per origin with a
++// single with_origin_country code each (a comma list is AND upstream: JP,FR -> 1 result, which
++// evicted FR anime like Dreamland from every page), plus the keyword side, and merge them all.
++func TestDiscoverShowsAnimePoolPerOrigin(t *testing.T) {
++	seen := stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/discover/tv":
++			q := r.URL.Query()
++			oc := q.Get("with_origin_country")
++			if oc != "" && len(oc) != 2 {
++				t.Errorf("upstream with_origin_country must be a single 2-letter code, got %q", oc)
++			}
++			switch {
++			case q.Get("with_keywords") != "":
++				fmt.Fprint(w, `{"page":1,"total_pages":1,"total_results":1,"results":[{"id":1,"name":"A","popularity":9.0,"vote_average":7,"vote_count":10,"genre_ids":[16]}]}`)
++			case oc == "JP":
++				fmt.Fprint(w, `{"page":1,"total_pages":1,"total_results":1,"results":[{"id":2,"name":"B","popularity":8.0,"vote_average":7,"vote_count":10,"genre_ids":[16]}]}`)
++			case oc == "FR":
++				fmt.Fprint(w, `{"page":1,"total_pages":1,"total_results":1,"results":[{"id":3,"name":"Dreamland","popularity":5.0,"vote_average":6,"vote_count":4,"genre_ids":[16]}]}`)
++			default:
++				http.NotFound(w, r)
++			}
++		case "/genre/tv/list":
++			fmt.Fprint(w, `{"genres":[{"id":16,"name":"Animation"}]}`)
++		default:
++			http.NotFound(w, r)
++		}
++	})
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/shows/discover?with_genres=16&with_keywords=210024&anime_pool=JP,FR&sort_by=popularity.desc&limit=20&page=1")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	var page struct {
++		Items []struct {
++			TmdbId int `json:"tmdb_id"`
++		} `json:"items"`
++		TotalResults int `json:"total_results"`
++	}
++	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
++		t.Fatalf("decode: %v: %s", err, w.Body)
++	}
++	got := make([]int, 0, len(page.Items))
++	for _, it := range page.Items {
++		got = append(got, it.TmdbId)
++	}
++	if fmt.Sprint(got) != "[1 2 3]" { // keyword + JP + FR sides merged, dedup, popularity desc
++		t.Errorf("anime_pool=JP,FR order = %v, want [1 2 3] (FR side must not be evicted)", got)
++	}
++	if page.TotalResults != 3 {
++		t.Errorf("total_results = %d, want 3 (merged pool size)", page.TotalResults)
++	}
++	codes := map[string]bool{}
++	for _, q := range seen() {
++		if oc := q.Get("with_origin_country"); oc != "" {
++			codes[oc] = true
++		}
++	}
++	if len(codes) != 2 || !codes["JP"] || !codes["FR"] {
++		t.Errorf("upstream with_origin_country codes = %v, want exactly one call each for JP and FR", codes)
++	}
++}
++
+ // Pitare patch 0005: sort_by=last_air_date.* re-sorts a popularity pool by last_air_date
+ // (TMDB /discover/tv ignores that sort_by value and falls back to popularity).
+ func TestDiscoverShowsLastAirDatePoolSort(t *testing.T) {
+diff --git a/tmdb/discover_lastair.go b/tmdb/discover_lastair.go
+index 65c88fe..48e9c4a 100644
+--- a/tmdb/discover_lastair.go
++++ b/tmdb/discover_lastair.go
+@@ -121,32 +121,52 @@ func DiscoverShowsPool(params napping.Params, language string, perPage int) ([]*
+ 	return shows, total
+ }
+ 
+-// animePoolSize caps each side of the anime pool (patch 0006): keyword 210024 side and
+-// genre-16 + origins side, merged and de-duplicated before the local sort.
++// animePoolSize caps each side of the anime pool (patches 0006/0007): the keyword 210024 side
++// and EACH origin side (one upstream call per origin code), merged and de-duplicated before the
++// local sort.
+ const animePoolSize = 100
+ 
+-// DiscoverShowsAnimePool (Pitare patch 0006): « anime » = keyword 210024 (Japanese productions)
+-// OR (genre 16 Animation + with_origin_country=<origins>, e.g. FR for French anime like
+-// Dreamland). TMDB discover cannot express that cross-param OR, so two pools are fetched in
+-// popularity order, merged by id, locally re-sorted by sortBy, and the requested page is served
+-// from the merged pool. total = merged pool size so the pager stays exact.
++// DiscoverShowsAnimePool (Pitare patches 0006/0007): « anime » = keyword 210024 (Japanese
++// productions) OR (genre 16 Animation + with_origin_country=<origins>, e.g. FR for French
++// anime like Dreamland). TMDB discover cannot express that cross-param OR — and
++// with_origin_country takes a SINGLE code: a comma list is read as AND upstream (measured
++// 2026-12-14: with_origin_country=JP,FR -> 1 result, so Dreamland vanished from every page as
++// soon as anime_pool held 2+ origins) — so one pool is fetched PER ORIGIN, plus the keyword
++// pool, all in popularity order, merged by id, locally re-sorted by sortBy, and the requested
++// page is served from the merged pool. total = merged pool size so the pager stays exact.
+ func DiscoverShowsAnimePool(params napping.Params, language string, page, limit int, sortBy string) ([]*Show, int) {
+-	origins := params["anime_pool"]
++	origins := strings.Split(params["anime_pool"], ",")
+ 	delete(params, "anime_pool")
+-	poolA, _ := DiscoverShowsPool(params, language, animePoolSize)
+-	q := napping.Params{}
+-	maps.Copy(q, params)
+-	delete(q, "with_keywords")
+-	q["with_origin_country"] = origins
+-	poolB, _ := DiscoverShowsPool(q, language, animePoolSize)
+-	seen := map[int]bool{}
+-	pool := make([]*Show, 0, len(poolA)+len(poolB))
+-	for _, s := range append(poolA, poolB...) {
+-		if s == nil || s.ID == 0 || seen[s.ID] {
++	poolA, totalA := DiscoverShowsPool(params, language, animePoolSize)
++	if totalA < 0 {
++		return nil, totalA
++	}
++	pools := [][]*Show{poolA}
++	for _, origin := range origins {
++		origin = strings.TrimSpace(origin)
++		if origin == "" {
+ 			continue
+ 		}
+-		seen[s.ID] = true
+-		pool = append(pool, s)
++		q := napping.Params{}
++		maps.Copy(q, params)
++		delete(q, "with_keywords")
++		q["with_origin_country"] = origin // one single code per upstream call (comma = AND upstream)
++		poolB, totalB := DiscoverShowsPool(q, language, animePoolSize)
++		if totalB < 0 {
++			return nil, totalB // a failed origin side must not silently shrink the pool to the keyword side
++		}
++		pools = append(pools, poolB)
++	}
++	seen := map[int]bool{}
++	pool := make([]*Show, 0, animePoolSize*len(pools))
++	for _, side := range pools {
++		for _, s := range side {
++			if s == nil || s.ID == 0 || seen[s.ID] {
++				continue
++			}
++			seen[s.ID] = true
++			pool = append(pool, s)
++		}
+ 	}
+ 	SortShowPool(pool, sortBy, language)
+ 	start := (page - 1) * limit

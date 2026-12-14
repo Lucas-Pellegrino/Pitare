@@ -419,6 +419,68 @@ def test_tmdb_next_page_displays_fetched_page_directly(app, browse_calls, tmp_pa
     w.deleteLater()
 
 
+def test_tmdb_next_page_keeps_same_params_as_page1(app, browse_calls, tmp_path):
+    """Régression 2026-12-14 : la page 2+ TMDB part avec les MÊMES params que la page 1
+    (preset + filtres UI fusionnés) — avant, _next_page repartait de _tmdb_request() seul
+    et perdait les filtres UI actifs (note/tri/pays/langue/année)."""
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient(total_pages=5, total_results=114)
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    w.rating_filter.setCurrentIndex(w.rating_filter.findData(8.0))  # filtre UI actif -> reload page 1
+    assert _wait_worker(w)
+    page1 = dict(client.discover_calls[-1]["params"])
+    assert page1.get("vote_average.gte") == "8.0"
+    client.discover_calls.clear()
+    w._next_page()
+    assert _wait_worker(w)
+    call2 = client.discover_calls[-1]
+    assert call2["page"] == 2
+    p2 = dict(call2["params"])
+    assert p2 == page1, f"page 2 params identiques à page 1 (hors page) : {p2} vs {page1}"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_next_page_displays_dreamland_card(app, browse_calls, tmp_path):
+    """Dreamland (tmdb 204084) est page 2 index 19 côté serveur (mesuré 2026-12-14) : après un
+    clic sur ›, la 20e card affichée porte bien le tmdb_id 204084 (identité, pas juste un nombre)."""
+    import pitare.ui.anime_tab as at
+    from pitare.daemon.client import MediaPage, TorrentResult
+
+    client = FakeTmdbClient(total_pages=5, total_results=114)
+    dreamland = TorrentResult(title="Dreamland", uri="", media_type="show",
+                              extra={"id": 204084, "tmdb_id": 204084, "poster": ""})
+
+    def discover_page(media_kind, params, page=1, limit=100):
+        client.discover_calls.append({"kind": media_kind, "params": dict(params), "page": page, "limit": limit})
+        if page == 2:
+            items = [_tmdb_item(i) for i in range(25, 49)]
+            items[19] = dreamland  # 20e card de la page 2 serveur
+        else:
+            items = [_tmdb_item(i) for i in range(1, 25)]
+        return MediaPage(items=items, page=page, limit=limit, total_pages=5, total_results=114)
+
+    client.discover_page = discover_page
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    assert w.page == 0 and w.grid.count() == 24
+    w._next_page()
+    assert _wait_worker(w)
+    assert w.page == 1 and w.grid.count() == 24
+    r = w.grid.item(19).data(Qt.ItemDataRole.UserRole)
+    assert r.extra["tmdb_id"] == 204084 and r.title == "Dreamland"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
 def test_reload_replaces_entries_no_duplicates_when_first_page(app, tmp_path, monkeypatch):
     """A2c : reload (first=True) REMPLACE la grille : avec hasNextPage=False sur la page 1,
     le flag 'first' doit etre lu dans le bon slot -> len == taille de la page fake (pas 2x)."""

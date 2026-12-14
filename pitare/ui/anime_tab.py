@@ -519,6 +519,14 @@ class AnimeTab(QWidget):
             params["sort_by"] = _fallback_tmdb_sort(params.get("sort_by"))
         return preset.get("kind", "shows"), params
 
+    def _tmdb_effective_request(self) -> tuple:
+        """(kind, params) effectifs de la liste TMDB courante : preset + filtres UI fusionnés
+        (les filtres priment, ex. sort_by). Utilisé par reload() ET _next_page() : toutes les
+        pages partent avec les MÊMES params (seul `page` change) — sinon une page 2 fetchée
+        sans les filtres UI actifs produirait une pagination incohérente (2026-12-14)."""
+        kind, params = self._tmdb_request()
+        return kind, {**params, **self._tmdb_collect_filters()}
+
     def _tmdb_page(self, kind: str, params: dict, page: int) -> tuple:
         """Une page discover TMDB -> (items, has_more, total) dans le format d'_on_loaded."""
         mp = self.client.discover_page(kind, params, page=page, limit=PAGE_SIZE)
@@ -817,8 +825,7 @@ class AnimeTab(QWidget):
         self._update_chips()  # les chips reflètent les filtres dès le changement (avant le retour serveur)
         _key, source, _preset = self._current_list()
         if source == "tmdb" and self._tmdb_discover:
-            kind, params = self._tmdb_request()
-            params = {**params, **self._tmdb_collect_filters()}  # filtres UI priment (sort_by)
+            kind, params = self._tmdb_effective_request()
             self._start(lambda: (True,) + self._tmdb_page(kind, params, 1))
         else:
             sort, search, filters = self._request_args()
@@ -935,7 +942,7 @@ class AnimeTab(QWidget):
         _key, source, _preset = self._current_list()
         if source == "tmdb" and self._tmdb_discover:
             self._pending_page = self._tmdb_page_num + 1
-            kind, params = self._tmdb_request()
+            kind, params = self._tmdb_effective_request()  # mêmes params que la page 1 (filtres UI inclus)
             self._start(lambda: (False,) + self._tmdb_page(kind, params, self._pending_page))
             return
         sort, search, filters = self._request_args()
