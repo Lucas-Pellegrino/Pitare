@@ -88,6 +88,9 @@
 - **Réglage `anime_tmdb_origins`** (défaut `["FR"]`) dans `settings.json` + section **Anime** des paramètres (cases Japon/France/Chine/Corée/Taïwan) ; l'onglet anime recharge la liste si la valeur change. i18n fr/en.
 - Tests Python : presets sans `vote_count.gte`, `anime_pool` dans les params, `set_origins` + reload ; tests Go (patch 0006) : validation `anime_pool`, fusion/dédup/tri du pool.
 
+### Corrigé (2026-12-14, pager anime — la page suivante s'affiche en un seul clic)
+- **Bug du bouton « Suivant »** (`anime_tab.py`) : quand la page courante était la dernière chargée et que le serveur avait une suite, le 1er clic fetchait la page suivante mais **restait sur la page courante** (`_on_loaded` appendait sans avancer `self.page`) — il fallait un 2e clic pour la voir, et le label « 1 / 2 » était affiché alors que le contenu était encore la page 1. Désormais la page fetchée est affichée directement (`self.page += 1` dans la branche append). Test de régression `test_tmdb_next_page_displays_fetched_page_directly` + assertion dans le test AniList existant. (Diagnostic posé par analyse agent : Dreamland tmdb 204084 est page 2, 20ᵉ card, total 114 — invisible en page 1 à cause de ce bug de pager.)
+
 ## 0.4.1 — 2026-12-12
 
 ### Catalogue Films/Séries — exploitation des API daemon TMDB/Trakt

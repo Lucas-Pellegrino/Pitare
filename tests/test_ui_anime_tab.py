@@ -389,9 +389,34 @@ def test_next_page_fetches_anilist_page_2_when_client_page_exhausted(app, browse
     assert len(tab.entries) == 24 + 5, len(tab.entries)
     assert tab._has_more is False
     assert tab._total == 47
+    assert tab.page == 1, "la page fetchée doit être affichée directement (un seul clic sur ›)"
     tab.stop()
     tab.loader.stop()
     tab.deleteLater()
+
+
+def test_tmdb_next_page_displays_fetched_page_directly(app, browse_calls, tmp_path):
+    """Régression 2026-12-14 : › sur la dernière page chargée fetch la page serveur suivante
+    ET l'affiche en un seul clic (avant : il fallait 2 clics, la 1re page restait affichée)."""
+    import pitare.ui.anime_tab as at
+    from pitare.i18n import tr
+
+    client = FakeTmdbClient(total_pages=5, total_results=114)
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    _wait_worker(w)
+    assert w.page == 0 and w.grid.count() == 24
+    client.discover_calls.clear()
+    w._next_page()  # page client pleine + has_more -> fetch page 2 serveur
+    assert _wait_worker(w)
+    assert client.discover_calls[-1]["page"] == 2
+    assert w.page == 1, "la page 2 fetchée doit être affichée directement"
+    assert w.grid.count() == 24
+    assert w.page_label.text() == tr("pager.page_short").format(cur=2, total=2)
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
 
 
 def test_reload_replaces_entries_no_duplicates_when_first_page(app, tmp_path, monkeypatch):

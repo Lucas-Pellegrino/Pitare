@@ -853,10 +853,11 @@ class AnimeTab(QWidget):
         if first:
             self.entries = list(entries)
             self.page = 0
-        else:  # page suivante (AniList ou discover TMDB) : on append a la grille
+        else:  # page suivante (AniList ou discover TMDB) : on append ET on affiche la nouvelle page
             self.entries.extend(entries)
             self._anilist_page = self._pending_page
             self._tmdb_page_num = self._pending_page
+            self.page += 1  # un seul clic sur › doit montrer la page fetchée (sinon 2 clics)
         self._has_more = bool(has_more)
         self._total = total
         self._render_page()
