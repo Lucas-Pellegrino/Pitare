@@ -43,6 +43,41 @@ def test_work_key_of():
     assert work_key_of(raw) == "local:magnet:?xt=urn:btih:raw"
 
 
+def test_work_key_of_show_serie_episode_sont_du_tv():
+    """Les types 'show'/'serie'/'episode' du daemon s'aplatissent sur tv
+    (avant : 'show' -> tmdb:movie:<id>, favoris et épisodes dispersés)."""
+    from pitare.daemon.client import TorrentResult
+
+    for mt in ("show", "serie", "tv", "episode"):
+        r = TorrentResult(title="S", uri="magnet:?xt=urn:btih:x", media_type=mt, extra={"tmdb_id": 42})
+        assert work_key_of(r) == "tmdb:tv:42", mt
+
+
+def test_work_key_of_anime_politique():
+    """Anime : AniList prioritaire, sinon fiche TMDB en tmdb:tv (jamais tmdb:movie)."""
+    from pitare.daemon.client import TorrentResult
+
+    both = TorrentResult(title="A", uri="", media_type="anime", extra={"anilist_id": 21, "tmdb_id": 204084})
+    assert work_key_of(both) == "anilist:21"
+    tmdb_only = TorrentResult(title="A", uri="", media_type="show", extra={"tmdb_id": 204084})
+    assert work_key_of(tmdb_only) == "tmdb:tv:204084"
+    none = TorrentResult(title="A", uri="magnet:?xt=urn:btih:z", media_type="anime", extra={})
+    assert work_key_of(none) == "local:magnet:?xt=urn:btih:z"
+
+
+def test_alias_lecture_cles_legacy(tmp_path):
+    """Une œuvre enregistrée avant 2026-12-15 sous tmdb:movie:<id> (type 'show')
+    reste lisible sous sa clé canonique tmdb:tv:<id> ; l'écriture reste canonique."""
+    lib = Library(tmp_path / "library.json")
+    lib.set_favorite("tmdb:movie:42", True)
+    lib.mark_episode_watched("tmdb:movie:42", 1, 1)
+    assert lib.is_favorite_key("tmdb:tv:42")
+    assert lib.is_episode_watched("tmdb:tv:42", 1, 1)
+    assert lib.next_unwatched_episode("tmdb:tv:42", [{"season_number": 1, "episode_count": 2}]) == (1, 2)
+    lib.set_tracking("tmdb:tv:42", True)
+    assert lib.is_tracking("tmdb:tv:42") and "tmdb:tv:42" in lib.data["works"]
+
+
 def test_persistence(tmp_path):
     path = tmp_path / "library.json"
     lib = Library(path)

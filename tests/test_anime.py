@@ -156,6 +156,39 @@ def test_resolver_survives_daemon_down(tmp_path):
     assert r.resolve(AnimeEntry(anilist_id=7, title="X", year=2001)) == 0
 
 
+def test_resolver_does_not_cache_zero_on_daemon_error(tmp_path):
+    """Constat #7 : une panne daemon ne fige pas un tmdb_id=0 en cache —
+    au prochain resolve (daemon revenu), la recherche est retentée."""
+    class DownClient:
+        def search(self, q, t):
+            raise RuntimeError("daemon injoignable")
+
+    cache = tmp_path / "c.json"
+    r = TmdbResolver(DownClient(), cache_path=cache)
+    assert r.resolve(AnimeEntry(anilist_id=7, title="X", year=2001)) == 0
+    assert not cache.exists() or json.loads(cache.read_text(encoding="utf-8")) == {}
+
+    class UpClient:
+        def search(self, q, t):
+            return [TorrentResult(title="X (2001)", uri="", extra={"tmdb_id": 555, "year": 2001})]
+
+    r2 = TmdbResolver(UpClient(), cache_path=cache)
+    assert r2.resolve(AnimeEntry(anilist_id=7, title="X", year=2001)) == 555
+    assert json.loads(cache.read_text(encoding="utf-8")) == {"7": 555}
+
+
+def test_resolve_by_title_does_not_cache_zero_on_daemon_error(tmp_path):
+    """Constat #7 (resolve_by_title) : daemon down -> 0 retourné mais JAMAIS persisté."""
+    class DownClient:
+        def search(self, q, t):
+            raise RuntimeError("down")
+
+    cache = tmp_path / "c.json"
+    r = TmdbResolver(DownClient(), cache_path=cache)
+    assert r.resolve_by_title("Inconnu", 2020) == 0
+    assert not cache.exists() or json.loads(cache.read_text(encoding="utf-8")) == {}
+
+
 def test_anime_to_result_extra_compatible_detail_page():
     e = AnimeEntry(anilist_id=21, title="ONE PIECE", year=1999, episodes=1100,
                    format="TV", score=8.7, genres=["Action"], cover="c", banner="b",

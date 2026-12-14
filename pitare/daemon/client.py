@@ -7,13 +7,15 @@ elgatito/elementum) : /api/system/info, /api/search (TMDB), /api/movies/{id}/str
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 
@@ -110,6 +112,67 @@ def _extract_magnet(html_text: str) -> str:
         mm = re.search(r"xt=urn:btih:([0-9a-fA-F]{40}|[A-Za-z2-7]{32})", m)
         if mm:
             return f"magnet:?xt=urn:btih:{mm.group(1)}"
+    return ""
+
+
+# --- SSRF : une URI fournie par un provider ne doit pas pouvoir interroger
+# n'importe quoi (métadonnées cloud 169.254.169.254, réseau interne...) — constat #9.
+# Les IP privées/boucle locale RESTENT autorisées : indexeurs locaux légitimes
+# (ex. Jackett sur 127.0.0.1 ou le LAN). Bloquées : link-local, multicast,
+# unspecified, reserved ; schémas autres que http(s) ; userinfo dans l'URL.
+_MAX_PROVIDER_REDIRECTS = 5
+_MAX_PROVIDER_PAGE_BYTES = 5 * 1024 * 1024
+
+
+def _provider_url_safe(url: str) -> bool:
+    """Valide une URL de provider (anti-SSRF) : schéma http(s), pas d'userinfo,
+    hôte (IP littérale ou résolue) ni link-local, ni multicast, ni unspecified/reserved."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    if parts.username or parts.password:
+        return False
+    try:
+        candidates = [ipaddress.ip_address(parts.hostname)]
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(parts.hostname, None, proto=socket.IPPROTO_TCP)
+        except socket.gaierror:
+            return False
+        candidates = [ipaddress.ip_address(sa[0]) for _f, _t, _p, _c, sa in infos]
+    return not any(ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
+                   for ip in candidates)
+
+
+def _fetch_provider_page(session, url: str, headers: dict, timeout: float = 20.0) -> str:
+    """Télécharge une page HTML de provider : redirects suivis MANUELLEMENT
+    (chacun revalidé, max _MAX_PROVIDER_REDIRECTS) et taille plafonnée — constat #9."""
+    current = url
+    for _ in range(_MAX_PROVIDER_REDIRECTS + 1):
+        if not _provider_url_safe(current):
+            return ""
+        resp = session.get(current, headers=headers, timeout=timeout, allow_redirects=False, stream=True)
+        if resp.status_code in (301, 302, 303, 307, 308):
+            loc = resp.headers.get("Location")
+            resp.close()
+            if not loc:
+                return ""
+            current = urljoin(current, loc)
+            continue
+        if resp.status_code != 200:
+            resp.close()
+            return ""
+        chunks, total = [], 0
+        for chunk in resp.iter_content(65536):
+            chunks.append(chunk)
+            total += len(chunk)
+            if total >= _MAX_PROVIDER_PAGE_BYTES:
+                break
+        resp.close()
+        return b"".join(chunks)[:_MAX_PROVIDER_PAGE_BYTES].decode("utf-8", errors="replace")
     return ""
 
 
@@ -431,6 +494,17 @@ class ElementumClient:
 
     def _delete(self, path: str, params: dict[str, Any] | None = None) -> Any:
         return self._request("DELETE", path, params=params)
+
+    def build_info(self) -> dict:
+        """GET /api/build_info (patch daemon 0008) : identité du build {"patches_digest": ...}.
+        Daemon sans la route -> 404 -> {} (daemon trop ancien pour être identifié)."""
+        try:
+            data = self._get_fast("api/build_info")
+        except DaemonError as exc:
+            if getattr(exc, "status", None) == 404:
+                return {}
+            raise
+        return data if isinstance(data, dict) else {}
 
     def ping(self) -> bool:
         try:
@@ -947,9 +1021,9 @@ class ElementumClient:
                     k, v = p.split("=", 1)
                     headers[k] = v
             try:
-                resp = self._session.get(url, headers=headers, timeout=20)
-                if resp.status_code == 200:
-                    found = _extract_magnet(resp.text)
+                text = _fetch_provider_page(self._session, url, headers)
+                if text:
+                    found = _extract_magnet(text)
                     if found:
                         return found
             except requests.RequestException:

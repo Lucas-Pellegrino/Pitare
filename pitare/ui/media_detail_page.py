@@ -429,7 +429,8 @@ class MediaDetailPage(QWidget):
         anime = self._anime_fallback_media()
         if anime is not None:
             count = int((anime.extra or {}).get("episodes_count") or 0)
-            payload = {"episodes": [
+            # season_number dans le payload : sinon les clics/menus retombaient sur S00 (constat #8)
+            payload = {"season_number": int(season_number), "episodes": [
                 {"episode_number": i, "name": tr("detail.episode_n").format(n=i), "overview": "", "air_date": ""}
                 for i in range(1, max(1, count) + 1)
             ]}
@@ -612,16 +613,20 @@ class MediaDetailPage(QWidget):
         self._detail_worker = None
         self._cancel_event = threading.Event()  # nouvel event pour la prochaine recherche
 
-    def _start_detail_fetch(self, fn: Callable) -> None:
+    def _start_detail_fetch(self, fn: Callable, on_failed: Callable | None = None) -> None:
         """Fetch de la fiche détaillée (movie/show) en parallèle : n'affecte que le
-        header (tagline, cast, vidéos...), jamais la vue courante (streams/seasons)."""
+        header (tagline, cast, vidéos...), jamais la vue courante (streams/seasons).
+
+        `on_failed(msg)` (mutations vu/bibliothèque) : appelé si la requête échoue,
+        pour restaurer l'état local au lieu d'une mise à jour optimiste fantôme."""
+
         from .workers import cancel_worker
 
         cancel_worker(self._detail_worker, self._graveyard)
         self._detail_media = self._media_result()  # identité pour la garde anti-fantôme
         worker = _FetchWorker(fn)
         worker.done.connect(self._on_media_detail_done)
-        worker.failed.connect(lambda _msg: None)  # détail optionnel : pas d'erreur UI
+        worker.failed.connect(on_failed if on_failed is not None else (lambda _msg: None))
         self._detail_worker = worker
         worker.start()
 
@@ -822,8 +827,16 @@ class MediaDetailPage(QWidget):
             return
         kind = "show" if media.media_type in SHOW_TYPES else "movie"
         fn = (lambda: self.client.mark_watched(kind, tmdb_id)) if on else (lambda: self.client.mark_unwatched(kind, tmdb_id))
-        self._start_detail_fetch(fn)  # appel court, en thread
-        extra["watched"] = bool(on)
+        prev = bool(extra.get("watched"))
+
+        def rollback(msg, _prev=prev, _extra=extra, _media=media):
+            _extra["watched"] = _prev  # la requête a échoué : on restaure l'ancien état
+            _media.extra = _extra
+            self._update_watched_button()
+            self.notify(tr("toast.action_failed").format(message=msg), "error")
+
+        self._start_detail_fetch(fn, on_failed=rollback)  # appel court, en thread
+        extra["watched"] = bool(on)  # optimiste ; restauré par rollback si échec (constat #19)
         media.extra = extra
         self._update_watched_button()
 
@@ -850,8 +863,16 @@ class MediaDetailPage(QWidget):
             return
         kind = "shows" if media.media_type in SHOW_TYPES else "movies"
         fn = (lambda: self.client.library_add(kind, tmdb_id)) if on else (lambda: self.client.library_remove(kind, tmdb_id))
-        self._start_detail_fetch(fn)  # appel court, en thread
-        extra["in_library"] = bool(on)
+        prev = bool(extra.get("in_library"))
+
+        def rollback(msg, _prev=prev, _extra=extra, _media=media):
+            _extra["in_library"] = _prev
+            _media.extra = _extra
+            self._update_daemon_library_button()
+            self.notify(tr("toast.action_failed").format(message=msg), "error")
+
+        self._start_detail_fetch(fn, on_failed=rollback)  # appel court, en thread
+        extra["in_library"] = bool(on)  # optimiste ; restauré par rollback si échec (constat #19)
         media.extra = extra
         self._update_daemon_library_button()
 
@@ -862,9 +883,17 @@ class MediaDetailPage(QWidget):
             fn = lambda: self.client.mark_watched(kind, tmdb_id, season=season, episode=episode)
         else:
             fn = lambda: self.client.mark_unwatched(kind, tmdb_id, season=season, episode=episode)
-        self._start_detail_fetch(fn)
+        prev = bool(holder.get("watched")) if isinstance(holder, dict) else None
+
+        def rollback(msg, _prev=prev, _holder=holder):
+            if isinstance(_holder, dict):
+                _holder["watched"] = _prev
+            self.notify(tr("toast.action_failed").format(message=msg), "error")
+            self._render()
+
+        self._start_detail_fetch(fn, on_failed=rollback)
         if isinstance(holder, dict):
-            holder["watched"] = bool(watched)
+            holder["watched"] = bool(watched)  # optimiste ; restauré par rollback si échec (constat #19)
         self._render()
 
     def _set_view(self, view: str) -> None:
@@ -1053,7 +1082,13 @@ class MediaDetailPage(QWidget):
             lib = self.library
             media = next((p for n, p in self._stack if n == "media"), None)
             from ..library import work_key_of
-            wkey = work_key_of(media) if (lib is not None and isinstance(media, TorrentResult) and media.uri) else ""
+            # pas de condition sur media.uri : une fiche TMDB a uri="" mais un tmdb_id
+            # valide -> badges « vu » locaux aussi applicables (constat #16)
+            wkey = ""
+            if lib is not None and isinstance(media, TorrentResult):
+                candidate = work_key_of(media)
+                if not candidate.startswith("local:") or media.uri:
+                    wkey = candidate
             for ep in season.get("episodes", []):
                 item = QListWidgetItem()
                 item.setSizeHint(QSize(0, 64))
@@ -1233,8 +1268,12 @@ class MediaDetailPage(QWidget):
         lib = self.library
         media = next((p for n, p in self._stack if n == "media"), None)
         from ..library import work_key_of
-        if lib is not None and isinstance(media, TorrentResult) and media.uri:
-            wkey = work_key_of(media)
+        wkey = ""
+        if lib is not None and isinstance(media, TorrentResult):
+            candidate = work_key_of(media)
+            if not candidate.startswith("local:") or media.uri:
+                wkey = candidate
+        if wkey:
             if lib.is_episode_watched(wkey, season_number, ep_number):
                 menu.addAction(tr("episode.ctx.mark_unwatched"),
                                lambda: self._mark_episode(wkey, season_number, ep_number, False, ep=ep))

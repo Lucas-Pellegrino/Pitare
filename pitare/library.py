@@ -18,10 +18,26 @@ import time
 from pathlib import Path
 
 
+# Aliases de types : le daemon renvoie "show" pour les series TMDB, l'onglet
+# anime "show"/"anime", la lecture d'episode "episode" — tout doit s'aplatir
+# sur movie/tv, sinon une serie etait enregistree sous "tmdb:movie:<id>"
+# (revue globale 2026-12-15, constat #1).
+MEDIA_TYPE_ALIASES = {
+    "movie": "movie", "film": "movie",
+    "tv": "tv", "show": "tv", "serie": "tv", "shows": "tv", "episode": "tv",
+    "anime": "anime", "torrent": "torrent",
+}
+
+
+def normalize_media_type(media_type: str) -> str:
+    """Type canonique : alias aplatis (show/serie/episode -> tv), sinon le brut."""
+    mt = (media_type or "").strip().lower()
+    return MEDIA_TYPE_ALIASES.get(mt, mt or "movie")
+
+
 def make_media_key(media_type: str, tmdb_id: int, anilist_id: int = 0) -> str | None:
     """Cle d'oeuvre a partir du type de media et des ids externes."""
-    if media_type == "episode":
-        media_type = "tv"
+    media_type = normalize_media_type(media_type)
     if tmdb_id and media_type in ("movie", "tv"):
         return f"tmdb:{media_type}:{tmdb_id}"
     if anilist_id:
@@ -34,11 +50,22 @@ def _episode_tag(season: int, episode: int) -> str:
 
 
 def work_key_of(result) -> str:
-    """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>."""
+    """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>.
+
+    Politique anime : AniList prioritaire (identité d'origine de l'onglet Anime) ;
+    à défaut la fiche TMDB (un anime est une série côté TMDB : tmdb:tv:<id>) ;
+    à défaut local:<uri>.
+    """
     extra = result.extra if isinstance(result.extra, dict) else {}
     tmdb_id = int(extra.get("tmdb_id") or 0)
     anilist_id = int(extra.get("anilist_id") or 0)
-    kind = result.media_type if result.media_type in ("movie", "tv", "episode", "anime") else "movie"
+    kind = normalize_media_type(result.media_type)
+    if kind == "anime":
+        if anilist_id:
+            return f"anilist:{anilist_id}"
+        if tmdb_id:
+            return f"tmdb:tv:{tmdb_id}"
+        return f"local:{result.uri}"
     key = make_media_key(kind, tmdb_id, anilist_id)
     if key:
         return key
@@ -135,8 +162,20 @@ class Library:
     def set_favorite(self, work_key: str, on: bool, **meta) -> None:
         self._set_work_flag(work_key, "favorite", on, **meta)
 
+    @staticmethod
+    def _alias_keys(work_key: str) -> list[str]:
+        """Clés legacy à consulter EN LECTURE : avant 2026-12-15, une série (type
+        "show") était enregistrée sous tmdb:movie:<id> — on lit les deux clés.
+        L'écriture reste sur la clé canonique (pas de migration destructive)."""
+        keys = [work_key]
+        if work_key.startswith("tmdb:tv:"):
+            keys.append("tmdb:movie:" + work_key[len("tmdb:tv:") :])
+        elif work_key.startswith("tmdb:movie:"):
+            keys.append("tmdb:tv:" + work_key[len("tmdb:movie:") :])
+        return keys
+
     def is_favorite_key(self, work_key: str) -> bool:
-        return bool(self.data["works"].get(work_key, {}).get("favorite"))
+        return any(bool(self.data["works"].get(k, {}).get("favorite")) for k in self._alias_keys(work_key))
 
     def set_tracking(self, work_key: str, on: bool, **meta) -> None:
         self._set_work_flag(work_key, "tracking", on, **meta)
@@ -152,7 +191,7 @@ class Library:
                 self._save_locked()
 
     def is_tracking(self, work_key: str) -> bool:
-        return bool(self.data["works"].get(work_key, {}).get("tracking"))
+        return any(bool(self.data["works"].get(k, {}).get("tracking")) for k in self._alias_keys(work_key))
 
     def mark_episode_watched(self, work_key: str, season: int, episode: int) -> None:
         w = self.work(work_key)
@@ -170,7 +209,9 @@ class Library:
             self.save()
 
     def is_episode_watched(self, work_key: str, season: int, episode: int) -> bool:
-        return _episode_tag(season, episode) in self.data["works"].get(work_key, {}).get("watched_episodes", [])
+        tag = _episode_tag(season, episode)
+        return any(tag in self.data["works"].get(k, {}).get("watched_episodes", [])
+                   for k in self._alias_keys(work_key))
 
     def remove_history_entry(self, uri: str) -> None:
         """Supprime une entrée d'historique (une seule lecture)."""
@@ -189,7 +230,9 @@ class Library:
 
     def next_unwatched_episode(self, work_key: str, seasons: list[dict]) -> tuple[int, int] | None:
         """Premier episode non vu en parcourant les saisons (specials S00 ignores)."""
-        watched = set(self.data["works"].get(work_key, {}).get("watched_episodes", []))
+        watched = set()
+        for k in self._alias_keys(work_key):
+            watched.update(self.data["works"].get(k, {}).get("watched_episodes", []))
         ordered = sorted((s for s in seasons if int(s.get("season_number") or 0) > 0),
                          key=lambda s: int(s.get("season_number") or 0))
         for s in ordered:
@@ -214,7 +257,7 @@ class Library:
 
     def work_watched(self, work_key: str, seasons: list[dict] | None = None) -> bool:
         """Œuvre terminée : film = last_progress >= 0.98 ; série = toutes les saisons connues vues."""
-        w = self.data["works"].get(work_key, {})
+        w = next((self.data["works"][k] for k in self._alias_keys(work_key) if k in self.data["works"]), {})
         if seasons:
             watched = set(w.get("watched_episodes", []))
             for s in seasons:

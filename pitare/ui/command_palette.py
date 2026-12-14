@@ -138,6 +138,8 @@ class CommandPalette(QDialog):
         self._pending: set[str] = set()  # workers de recherche pas encore terminés
         self._graveyard: list = []
         self._items: list[tuple[str, object]] = []
+        self._search_gen = 0  # bump à chaque recherche : ignore les résultats des générations précédentes
+        self._seen_uris: set[str] = set()  # dédup partiels/final par uri
 
         # vignettes des résultats média (loader partagé avec l'onglet recherche)
         self.main.search_tab.loader.loaded.connect(self._on_thumb)
@@ -348,6 +350,8 @@ class CommandPalette(QDialog):
 
     def _run_search(self) -> None:
         query = self.edit.text().strip()
+        self._search_gen += 1  # nouvelle génération : les callbacks des recherches précédentes sont ignorés
+        self._seen_uris = set()
         # annule les workers en cours (graveyard : refs gardées jusqu'au finished)
         for w in list(self._workers.values()):
             w.cancelled = True
@@ -374,42 +378,64 @@ class CommandPalette(QDialog):
         self._add_item("all", query, tr("palette.all_results"), query, icon_name="search")
 
     def _spawn(self, key: str, worker: _SearchWorker) -> None:
-        worker.done.connect(lambda res, k=key: self._on_done(k, res))
-        worker.failed.connect(lambda msg, k=key: None)
+        gen = self._search_gen
+        worker.done.connect(lambda res, k=key, g=gen: self._on_done(k, res, g))
+        worker.failed.connect(lambda msg, k=key, g=gen: self._on_failed(k, msg, g))  # sinon _pending ne se vide jamais (constat #18)
         self._workers[key] = worker
         worker.start()
 
     def _spawn_raw(self, query: str) -> None:
         worker = None
+        gen = self._search_gen
 
         def fn():
             return self.main.client.search_torrents(
                 query,
                 progress_cb=lambda d, t, waiting: worker.progress.emit(d, t, waiting) if worker else None,
+                # partiels NDJSON branchés (avant : code mort, streams_cb jamais passé — constat #18)
+                streams_cb=lambda s: worker.partial.emit(s) if worker else None,
             )
 
         worker = _SearchWorker(fn)
-        worker.partial.connect(lambda res: self._on_partial(res))
-        worker.done.connect(lambda res: self._on_done("raw", res))
-        worker.failed.connect(lambda msg: None)
+        worker.partial.connect(lambda res, g=gen: self._on_partial(res, g))
+        worker.done.connect(lambda res, g=gen: self._on_done("raw", res, g))
+        worker.failed.connect(lambda msg, g=gen: self._on_failed("raw", msg, g))
         self._workers["raw"] = worker
         worker.start()
 
-    def _on_partial(self, partial: list) -> None:
+    def _on_partial(self, partial: list, gen: int) -> None:
+        if gen != self._search_gen:
+            return  # recherche remplacée entre-temps
         for r in partial:
-            if isinstance(r, TorrentResult):
+            if isinstance(r, TorrentResult) and r.uri not in self._seen_uris:
+                self._seen_uris.add(r.uri)
                 self._add_torrent(r)
 
-    def _on_done(self, key: str, results: list) -> None:
+    def _on_done(self, key: str, results: list, gen: int) -> None:
+        if gen != self._search_gen:
+            return
         self._workers.pop(key, None)
         self._pending.discard(key)
         for r in results or []:
             if not isinstance(r, TorrentResult):
                 continue
+            if r.uri:
+                if r.uri in self._seen_uris:
+                    continue  # déjà affiché via un partiel
+                self._seen_uris.add(r.uri)
             if key == "raw":
                 self._add_torrent(r)
             else:
                 self._add_media(r)
+        self._maybe_empty()
+
+    def _on_failed(self, key: str, msg: str, gen: int) -> None:
+        """Échec d'une source : on la retire de _pending (sinon l'état vide n'apparaît
+        jamais quand tout échoue) ; les autres sources continuent (constat #18)."""
+        if gen != self._search_gen:
+            return
+        self._workers.pop(key, None)
+        self._pending.discard(key)
         self._maybe_empty()
 
     def _maybe_empty(self) -> None:
@@ -495,6 +521,16 @@ class CommandPalette(QDialog):
         elif action == "clear_queue":
             self.main._clear_queue()
         self._record_recent(action, arg)
+
+    def reject(self) -> None:
+        """Échap : annule les recherches en cours avant de fermer (graveyard)."""
+        for w in list(self._workers.values()):
+            w.cancelled = True
+            w.finished.connect(lambda w=w: self._drop(w))
+            self._graveyard.append(w)
+        self._workers.clear()
+        self._pending.clear()
+        super().reject()
 
     # --- géométrie ----------------------------------------------------------------
 

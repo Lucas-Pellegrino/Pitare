@@ -79,7 +79,7 @@ class FakeClient:
     def discover_params(self):
         """Daemon « récent » (patch 0004 présent) par défaut dans les tests."""
         return {"movies": ["with_genres", "with_cast"],
-                "shows": ["with_genres", "with_keywords", "air_date.gte"]}
+                "shows": ["with_genres", "with_keywords", "air_date.gte", "anime_pool"]}
 
 
 def test_ui_anime_tab_renders_cards(app, browse_calls, tmp_path):
@@ -703,7 +703,7 @@ class FakeTmdbClient(FakeClient):
     def __init__(self, caps=None, total_pages=3, total_results=70):
         self._caps = caps if caps is not None else {
             "movies": ["with_genres", "with_cast"],
-            "shows": ["with_genres", "with_keywords", "air_date.gte"],
+            "shows": ["with_genres", "with_keywords", "air_date.gte", "anime_pool"],
             "sort_by": {"movies": ["popularity.desc", "vote_average.desc", "vote_count.desc",
                                    "release_date.desc", "title.asc"],
                         "shows": ["popularity.desc", "vote_average.desc", "vote_count.desc",
@@ -1002,6 +1002,28 @@ def test_tmdb_recent_falls_back_to_popularity_without_patch_0005(app, browse_cal
     # même si une valeur last_air_date arrive au filtre, le fallback s'applique
     assert at._fallback_tmdb_sort("last_air_date.desc") == "popularity.desc"
     assert at._fallback_tmdb_sort("vote_average.desc") == "vote_average.desc"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_anime_pool_param_dropped_when_daemon_lacks_cap(app, browse_calls, tmp_path):
+    """Constat #13 : daemon sans anime_pool dans /api/discover/params -> le param n'est
+    PAS envoyé (au lieu d'être ignoré silencieusement côté daemon)."""
+    import pitare.ui.anime_tab as at
+
+    caps = {"movies": ["with_genres", "with_cast"],
+            "shows": ["with_genres", "with_keywords", "air_date.gte"],  # PAS anime_pool
+            "sort_by": {"movies": ["popularity.desc"],
+                        "shows": ["popularity.desc", "last_air_date.desc"]}}
+    client = FakeTmdbClient(caps=caps)
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    assert client.discover_calls, "discover_page attendu"
+    assert "anime_pool" not in client.discover_calls[-1]["params"]
+    assert w._anime_pool_ok is False
     w.stop()
     w.loader.stop()
     w.deleteLater()

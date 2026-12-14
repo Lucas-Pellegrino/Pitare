@@ -163,6 +163,7 @@ class AnimeTab(QWidget):
         self._worker: _FetchWorker | None = None
         self._tmdb_discover = True   # optimiste ; corrigé par /api/discover/params (patch 0004)
         self._tmdb_last_air = True   # optimiste ; corrigé par /api/discover/params (patch 0005)
+        self._anime_pool_ok = True   # optimiste ; corrigé par /api/discover/params (patch 0006+)
         self._origins: list[str] = ["FR"]  # pool anime TMDB (patch 0006) ; maj via set_origins
         self._caps_received = False  # caps reçues au moins une fois (même si daemon vieux)
         self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
@@ -443,6 +444,7 @@ class AnimeTab(QWidget):
         self._caps_received = True
         shows = params.get("shows") or []
         self._tmdb_discover = "with_keywords" in shows and "air_date.gte" in shows
+        self._anime_pool_ok = "anime_pool" in shows  # patch 0006+ (constat #13)
         sorts = params.get("sort_by") or {}
         self._tmdb_last_air = "last_air_date.desc" in (sorts.get("shows") or [])
         if self._current_list()[1] == "tmdb":
@@ -514,7 +516,12 @@ class AnimeTab(QWidget):
         """(kind, params discover) de l'entrée TMDB sélectionnée. last_air_date.* (patch
         0005) retombe sur popularity.desc si le daemon ne le whiteliste pas."""
         _key, _source, preset = self._current_list()
-        params = anime_tmdb_params(origins=self._origins, **preset.get("params", {}))
+        # daemon sans anime_pool (patch 0006 absent) : on ne lui envoie pas le param
+        # silencieusement ignoré — on retombe sur le pool keyword seul, averti (constat #13)
+        origins = self._origins if self._anime_pool_ok else []
+        if self._origins and not self._anime_pool_ok:
+            log.warning("daemon sans anime_pool : origines %s ignorées (pool keyword seul)", self._origins)
+        params = anime_tmdb_params(origins=origins, **preset.get("params", {}))
         if not self._tmdb_last_air:
             params["sort_by"] = _fallback_tmdb_sort(params.get("sort_by"))
         return preset.get("kind", "shows"), params
@@ -829,11 +836,21 @@ class AnimeTab(QWidget):
             self._start(lambda: (True,) + self._tmdb_page(kind, params, 1))
         else:
             sort, search, filters = self._request_args()
-            self._start(lambda: (True,) + browse_anime_page(search=search, page=1, per_page=PAGE_SIZE,
-                                                              sort=sort, filters=filters))
+            self._start(lambda: (True,) + self._fetch_anilist_page(search, 1, PAGE_SIZE, sort, filters))
 
     def _on_search(self) -> None:
         self.reload()  # la recherche texte passe aussi par browse_anime (search + filtres)
+
+    def _fetch_anilist_page(self, search: str, page: int, per_page: int, sort, filters: dict) -> tuple:
+        """Page AniList + pré-résolution TMDB des entrées DANS LE WORKER : resolve()
+        fait du réseau (jusqu'à 2 recherches daemon par anime) et ne doit jamais
+        tourner dans le thread GUI (constat #7 — _render_page n'appelle plus resolve
+        que sur le cache disque, donc instantané)."""
+        entries, has_more, total = browse_anime_page(search=search, page=page, per_page=per_page,
+                                                      sort=sort, filters=filters)
+        for e in entries:
+            self.resolver.resolve(e)
+        return entries, has_more, total
 
     def _start(self, fn) -> None:
         worker = _FetchWorker(fn)
@@ -946,8 +963,7 @@ class AnimeTab(QWidget):
             self._start(lambda: (False,) + self._tmdb_page(kind, params, self._pending_page))
             return
         sort, search, filters = self._request_args()
-        self._start(lambda: (False,) + browse_anime_page(search=search, page=page, per_page=PAGE_SIZE,
-                                                           sort=sort, filters=filters))
+        self._start(lambda: (False,) + self._fetch_anilist_page(search, page, PAGE_SIZE, sort, filters))
 
     def _on_open(self) -> None:
         item = self.grid.currentItem()

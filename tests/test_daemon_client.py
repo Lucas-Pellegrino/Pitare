@@ -158,12 +158,20 @@ def test_play_resolves_burst_html_page_to_magnet():
 
     class PageResp:
         status_code = 200
+        headers = {}
         text = page
 
+        def iter_content(self, n):
+            yield self.text.encode()
+
+        def close(self):
+            pass
+
     class Sess(FakeSession):
-        def get(self, url, headers=None, timeout=0):
+        def get(self, url, headers=None, timeout=0, **kw):
             assert url == "https://bitsearch.to/torrent/666da89bcf6b5b0715b6f41f"
             assert headers and headers["User-Agent"].startswith("Mozilla")
+            assert kw.get("allow_redirects") is False  # redirects manuels revalidés (SSRF)
             return PageResp()
 
     def handler(method, url, params=None, payload=None):
@@ -185,6 +193,102 @@ def test_play_resolves_burst_html_page_to_magnet():
         client_mod.time.sleep = orig_sleep
     assert seen == ["magnet:?xt=urn:btih:A779FA758F2229586EEBC2E5960EB32FE5659596"]
     assert session["state"] == "ready"
+
+
+def test_resolve_uri_rejects_non_http_scheme():
+    """SSRF : un schéma non http(s) n'est jamais téléchargé (retourné tel quel)."""
+    c = client_with(lambda *a, **k: make_response([]))
+    assert c._resolve_uri("file:///etc/passwd") == "file:///etc/passwd"
+
+
+def test_resolve_uri_blocks_link_local_metadata():
+    """SSRF : 169.254.169.254 (métadonnées cloud) bloquée sans AUCUN appel réseau."""
+    class Sess(FakeSession):
+        def get(self, url, headers=None, timeout=0, **kw):
+            raise AssertionError("aucun appel réseau ne doit avoir lieu: " + url)
+
+    c = ElementumClient(session=Sess(lambda *a, **k: make_response([])))
+    out = c._resolve_uri("http://169.254.169.254/latest/meta-data|User-Agent=x")
+    assert out.startswith("http://169.254.169.254")  # inchangé : pas de magnet extrait
+
+
+def test_resolve_uri_rejects_userinfo():
+    c = client_with(lambda *a, **k: make_response([]))
+    assert c._resolve_uri("http://user:pass@127.0.0.1/x") == "http://user:pass@127.0.0.1/x"
+
+
+def test_resolve_uri_follows_safe_redirect_only(monkeypatch):
+    """SSRF : redirect 302 suivi seulement si la cible est revalidée sûre."""
+    import pitare.daemon.client as client_mod
+
+    # DNS factice : tout nom d'hôte résout vers une IP publique (test sans réseau)
+    monkeypatch.setattr(client_mod.socket, "getaddrinfo",
+                        lambda host, *a, **k: [(2, 1, 6, "", ("93.184.216.34", 0))])
+    page = '<a href="magnet:?xt=urn:btih:a779fa758f2229586eebc2e5960eb32fe5659596">dl</a>'
+    calls = []
+
+    class Resp:
+        def __init__(self, status, headers=None, text=""):
+            self.status_code = status
+            self.headers = headers or {}
+            self._text = text
+
+        def iter_content(self, n):
+            if self._text:
+                yield self._text.encode()
+
+        def close(self):
+            pass
+
+    class Sess(FakeSession):
+        def get(self, url, headers=None, timeout=0, **kw):
+            calls.append(url)
+            if url == "https://provider.example/page":
+                return Resp(302, {"Location": "https://cdn.example/magnet-page"})
+            if url == "https://cdn.example/magnet-page":
+                return Resp(200, text=page)
+            if url == "https://evil.example/":
+                return Resp(302, {"Location": "http://169.254.169.254/latest"})
+            raise AssertionError(url)
+
+    c = ElementumClient(session=Sess(lambda *a, **k: make_response([])))
+    out = c._resolve_uri("https://provider.example/page|User-Agent=x")
+    assert out == "magnet:?xt=urn:btih:a779fa758f2229586eebc2e5960eb32fe5659596"
+    assert "https://cdn.example/magnet-page" in calls
+
+    calls.clear()
+    out = c._resolve_uri("https://evil.example/")
+    assert out == "https://evil.example/"  # redirect vers link-local refusé
+    assert "http://169.254.169.254/latest" not in calls
+
+
+def test_fetch_provider_page_caps_size():
+    import pitare.daemon.client as client_mod
+
+    class Resp:
+        status_code = 200
+        headers = {}
+
+        def iter_content(self, n):
+            yield b"x" * (6 * 1024 * 1024)  # un seul gros chunk
+
+        def close(self):
+            pass
+
+    class Sess(FakeSession):
+        def get(self, url, headers=None, timeout=0, **kw):
+            return Resp()
+
+    text = client_mod._fetch_provider_page(Sess(lambda *a, **k: None), "http://127.0.0.1/x", {})
+    assert 0 < len(text) <= client_mod._MAX_PROVIDER_PAGE_BYTES
+
+
+def test_build_info_404_returns_empty():
+    def handler(method, url, params=None, payload=None):
+        raise DaemonError("erreur daemon (404)", status=404)
+
+    c = client_with(handler)
+    assert c.build_info() == {}
 
 
 def test_streams_episode_requires_season_episode():
@@ -729,8 +833,8 @@ def test_streams_progressive_multi_one_query_failing_does_not_fail_others():
     assert [r.uri for r in out] == ["magnet:?ok"]
 
 
-def test_streams_progressive_multi_all_fail_raises():
-    """Si aucune query ne répond, DaemonError est levée."""
+def test_streams_progressive_multi_all_fail_generic_raises():
+    """Si aucune query ne répond (exceptions génériques), DaemonError est levée."""
     def handler(method, url, params=None, payload=None):
         raise AssertionError("tout plante")
 

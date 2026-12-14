@@ -131,7 +131,10 @@ def test_space_ignored_while_typing_in_search(app, window):
 
 
 def test_escape_cancels_busy_overlay_without_stopping(app, window):
-    window._play_worker = object()  # sentinelle : handshake en cours
+    from pitare.ui.main_window import _PlayWorker
+
+    # vrai worker (non démarré) : _on_escape appelle cancel_worker (flag + disconnect)
+    window._play_worker = _PlayWorker(lambda progress_cb=None: ({"id": "x"}, None))
     window._show_busy("chargement")
     assert window.busy_overlay.isVisible()
     window._on_escape()
@@ -167,21 +170,27 @@ def test_enqueue_updates_queue_button_and_entries(app, window):
     assert window.queue_panel.list.count() == 0
 
 
-def test_auto_next_episode_plays_next_stream(app, window, monkeypatch):
+def test_auto_next_episode_uses_current_media_not_detail_page(app, window, monkeypatch):
+    """Constat #5 : l'auto-next part du média EN COURS (self.current), pas de la
+    fiche affichée — après une lecture lancée depuis la bibliothèque, la fiche
+    ouverte peut être une autre œuvre."""
     import time
 
     played = []
     monkeypatch.setattr(window, "_play", lambda r, **k: played.append(r))
-    window.detail_page.next_episode = lambda: (1, 3)
-    window.detail_page._tmdb_id = lambda: 1399
-    window.detail_page.current_title = lambda: "GoT"
-    window.current = TorrentResult(title="GoT S01E02", uri="magnet:?x", extra={})
+    # la fiche affichée dit S05E05 / tmdb 999 (piège) ; le média en cours est S01E02
+    window.detail_page.next_episode = lambda: (5, 5)
+    window.detail_page._tmdb_id = lambda: 999
+    window.detail_page.current_title = lambda: "Autre oeuvre"
+    window.current = TorrentResult(title="GoT S01E02", uri="magnet:?x", media_type="episode",
+                                   extra={"tmdb_id": 1399, "season": 1, "episode": 2})
     window._try_auto_next_episode()
     deadline = time.monotonic() + 5
     while not played and time.monotonic() < deadline:
         QTest.qWait(50)
     assert len(played) == 1
     assert played[0].title == "NextEp"
+    assert played[0].extra.get("season") == 1 and played[0].extra.get("episode") == 3  # depuis current
     w = window._auto_next_worker  # attendre la fin reelle du thread (pas de QThread orphelin)
     if w is not None:
         w.wait(2000)
@@ -251,7 +260,7 @@ def test_play_done_passes_subtitle_lang_to_player(app, window):
     window.player.play = lambda *a, **k: calls.append((a, k))
     window.settings.subtitle_language = "fr"
     window._on_play_done(
-        TorrentResult(title="T", uri="magnet:?t"),
+        window._play_generation, None, TorrentResult(title="T", uri="magnet:?t"),
         {"id": "s1", "stream_url": "http://x/v.mp4"},
         "/tmp/sub.fr.srt", None, None,
     )
@@ -268,7 +277,7 @@ def test_subtitle_downloaded_shows_toast(app, window):
     window.player.play = lambda *a, **k: None
     window.settings.subtitle_language = "fr"
     window._on_play_done(
-        TorrentResult(title="T", uri="magnet:?t"),
+        window._play_generation, None, TorrentResult(title="T", uri="magnet:?t"),
         {"id": "s1", "stream_url": "http://x/v.mp4"},
         "/tmp/sub.fr.srt", None, None,
     )
@@ -280,7 +289,7 @@ def test_no_subtitle_no_toast(app, window):
     window.notify = lambda msg, kind="info": notified.append((msg, kind))
     window.player.play = lambda *a, **k: None
     window._on_play_done(
-        TorrentResult(title="T", uri="magnet:?t"),
+        window._play_generation, None, TorrentResult(title="T", uri="magnet:?t"),
         {"id": "s1", "stream_url": "http://x/v.mp4"},
         None, None, None,
     )
@@ -317,6 +326,8 @@ def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
             return [TorrentResult(title="Fallback S02E03", uri="magnet:?fb")]
 
     window.client = SpyClient()
+    played = []
+    monkeypatch.setattr(window, "_play", lambda r, **k: played.append(r))
     window.library.set_tracking("tmdb:tv:1", True, title="Naruto", kind="tv", tmdb_id=1)
     for ep in range(1, 13):  # saison 1 entièrement vue -> prochain = S02E01
         window.library.mark_episode_watched("tmdb:tv:1", 1, ep)
@@ -333,6 +344,16 @@ def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
     assert calls, "le fallback multi-query doit etre déclenché"
     assert calls[0]["absolute"] == 15
     assert calls[0]["season"] == 2 and calls[0]["episode"] == 3
+    # constat #2 : le worker retournait un TorrentResult nu -> _PlayWorker déballait
+    # un couple et plantait (TypeError -> failed) : la lecture ne partait jamais.
+    deadline = time.monotonic() + 5
+    while not played and time.monotonic() < deadline:
+        QTest.qWait(30)
+    assert played, "le stream trouvé doit déclencher _play"
+    assert played[0].uri == "magnet:?fb"
+    w = window._auto_next_worker
+    if w is not None:
+        w.wait(2000)
 
 
 def test_sidebar_collapses_to_rail_and_persists(app, window):
@@ -405,7 +426,87 @@ def test_next_episode_fallback_sends_alt_titles(app, window, monkeypatch):
     while not calls and time.monotonic() < deadline:
         QTest.qWait(30)
     assert calls, "le fallback multi-query doit etre déclenché"
+    w = window._auto_next_worker
+    if w is not None:
+        w.wait(2000)
+
     alts = calls[0]["alt_titles"] or []
     assert "Naruto EN" in alts, alts      # titre EN (lang=en) de la fiche
     assert "ナルト" in alts, alts            # titre original
     assert calls[0]["season"] == 1 and calls[0]["episode"] == 2
+
+
+def test_escape_then_late_worker_done_does_not_start_playback(app, window, monkeypatch):
+    """Constat #3 : après Échap, un worker de lecture qui termine tard ne doit
+    PAS démarrer le player (bump de génération + cancel_worker)."""
+    import threading
+
+    release = threading.Event()
+    calls = []
+    window.player.play = lambda *a, **k: calls.append(a)
+    window.settings.subtitle_language = ""
+    window.settings.subtitle_fallback_language = ""  # pas de thread sous-titre
+
+    class SlowClient(FakeClient):
+        def play(self, *a, **k):
+            release.wait(5)
+            return {"id": "s1", "state": "ready", "stream_url": "http://x/v.mp4"}
+
+    window.client = SlowClient()
+    window._start_play_worker(TorrentResult(title="T", uri="magnet:?t", extra={}), None)
+    window._show_busy("chargement")  # _play le fait ; _start_play_worker seul non
+    assert window._play_worker is not None and window.busy_overlay.isVisible()
+    window._on_escape()  # annule le handshake en cours
+    assert window._play_worker is None
+    assert not window.busy_overlay.isVisible()
+    release.set()  # le worker termine APRÈS l'annulation
+    import time
+    deadline = time.monotonic() + 5
+    while window._graveyard and time.monotonic() < deadline:  # attend la fin réelle (pas de QThread en vol au teardown)
+        QTest.qWait(30)
+    assert not calls, "le player ne doit pas démarrer après Échap"
+
+
+def test_play_done_stale_generation_ignored(app, window, monkeypatch):
+    """Un done d'une ancienne génération (worker remplacé) ne lance pas le player."""
+    calls = []
+    window.player.play = lambda *a, **k: calls.append(a)
+    stale = window._play_generation + 1  # génération future = jamais émise pour ce worker
+    window._on_play_done(
+        stale, None, TorrentResult(title="T", uri="magnet:?t"),
+        {"id": "s1", "state": "ready", "stream_url": "http://x/v.mp4"},
+        None, None, None,
+    )
+    assert not calls
+
+
+def test_play_entry_keeps_work_metadata(app, window, monkeypatch):
+    """Constat #4 : la reprise depuis l'historique conserve type/ids/poster/saison
+    (avant : TorrentResult(title, uri) nu -> work_key local:<uri>)."""
+    captured = []
+    monkeypatch.setattr(window, "_play", lambda r, **k: captured.append((r, k)))
+    entry = {"uri": "magnet:?e", "title": "Ep", "progress": 0.4, "kind": "tv",
+             "tmdb_id": 42, "anilist_id": 0, "poster": "http://p", "season": 1, "episode": 2,
+             "work_key": "tmdb:tv:42"}
+    window._play_entry(entry)
+    assert captured
+    r, k = captured[0]
+    assert r.extra.get("tmdb_id") == 42 and r.extra.get("season") == 1
+    assert r.extra.get("work_key") == "tmdb:tv:42" and r.extra.get("poster") == "http://p"
+    assert k.get("start_percent") == 40.0
+
+
+def test_poll_done_records_work_metadata(app, window):
+    """Constat #4 : record_play embarque title/kind/tmdb_id/poster/saison/épisode,
+    pour que l'historique rattache la lecture à la bonne œuvre."""
+    window.session_id = "s1"
+    window.player.get_property = lambda n: {"time-pos": 50.0, "duration": 100.0}[n]
+    window.current = TorrentResult(title="Ep 2", uri="magnet:?e", media_type="episode",
+                                   extra={"tmdb_id": 42, "season": 1, "episode": 2,
+                                          "poster": "http://p"})
+    window._on_poll_done(({"buffer_progress": 50}, 50.0, 100.0))
+    entry = window.library.history()[0]
+    assert entry["work_key"] == "tmdb:tv:42"
+    w = window.library.work("tmdb:tv:42")
+    assert w.get("tmdb_id") == 42 and w.get("poster") == "http://p"
+    assert w.get("last_season") == 1 and w.get("last_episode") == 2

@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from ..config import Settings, default_config_dir, save_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import set_language, tr
-from ..library import Library, work_key_of
+from ..library import Library, normalize_media_type, work_key_of
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle, subtitle_search_name
@@ -281,6 +281,7 @@ class MainWindow(QMainWindow):
         # overlay loader affiche pendant le handshake de lecture (daemon lent a bufferiser) :
         # voile sombre plein écran + carte centrée (spinner + titre + stats live)
         self._play_worker: _PlayWorker | None = None
+        self._play_generation = 0  # bump à chaque lancement/annulation : ignore les callbacks tardifs
         self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
         self._sub_thread: threading.Thread | None = None  # téléchargement .srt en parallèle du play
         self._sub_path = None
@@ -400,7 +401,14 @@ class MainWindow(QMainWindow):
         if QApplication.activeModalWidget() is not None:
             return
         if self.busy_overlay.isVisible() and self._play_worker is not None:
-            self._play_worker = None  # les evenements tardifs du worker seront ignores
+            # Annulation réelle : flag + déconnexion + graveyard + génération bump,
+            # sinon le worker en vol pouvait démarrer la lecture APRÈS Échap
+            # (revue globale 2026-12-15, constat #3).
+            from .workers import cancel_worker
+
+            self._play_generation += 1
+            cancel_worker(self._play_worker, self._graveyard)
+            self._play_worker = None
             self._hide_busy()
             return
         if self.stack.currentIndex() == 6:
@@ -550,6 +558,7 @@ class MainWindow(QMainWindow):
         from .command_palette import CommandPalette
 
         dlg = CommandPalette(self)
+        dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)  # pas d'accumulation de dialogues (constat #18)
         dlg.exec()
 
     def _switch_stack(self, index: int, duration: int = 180) -> None:
@@ -726,11 +735,22 @@ class MainWindow(QMainWindow):
         menu.exec(self.daemon_label.mapToGlobal(self.daemon_label.rect().bottomLeft()))
 
     def _play_entry(self, entry: dict) -> None:
-        self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", "")),
+        """Reprise depuis l'historique/la palette : reconstruit un TorrentResult
+        AVEC les métadonnées de l'entrée (sinon la reprise repartait sur
+        local:<uri> sans type/ids, et record_play perdait poster/kind —
+        constat #4)."""
+        extra = {k: entry[k] for k in ("work_key", "kind", "tmdb_id", "anilist_id",
+                                       "poster", "season", "episode")
+                 if entry.get(k) not in (None, "", 0)}
+        self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", ""),
+                                 media_type=entry.get("kind") or "movie", extra=extra),
                    start_percent=entry.get("progress", 0) * 100)
 
-    def _on_play_failed(self, message: str) -> None:
-        self._play_worker = None
+    def _on_play_failed(self, gen: int, message: str) -> None:
+        if gen != self._play_generation:
+            return  # worker annulé/remplacé entre-temps : événement tardif ignoré
+        if self._play_worker is not None:
+            self._play_worker = None
         self._hide_busy()
         self.notify(tr("toast.play_failed").format(message=message), "error")
         warn(self, tr("play.no_stream_title"), message)
@@ -821,9 +841,15 @@ class MainWindow(QMainWindow):
 
     def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None, sub_lang: str | None = None) -> None:
         tmdb_id = result.extra.get("tmdb_id") or 0
-        kind = result.media_type if result.media_type in ("movie", "episode") else "movie"
+        mt = normalize_media_type(result.media_type)
         season = result.extra.get("season")
         episode = result.extra.get("episode")
+        # une série reprise avec saison+épisode part en type "episode" (sinon le
+        # daemon recevait type=movie et ignorait saison/épisode)
+        if mt == "episode" or (mt == "tv" and season is not None and episode is not None):
+            kind = "episode"
+        else:
+            kind = "movie"
         info_hash = str(result.extra.get("info_hash") or "")
 
         # Le sous-titre est telecharge EN PARALLELE du handshake play : le daemon met
@@ -873,9 +899,11 @@ class MainWindow(QMainWindow):
             return session, self._sub_path  # le .srt arrive en parallèle, peut ne pas etre pret
 
         worker = _PlayWorker(fn)
-        worker.done.connect(lambda s, sub: self._on_play_done(result, s, sub, start_percent, file_index))
-        worker.failed.connect(self._on_play_failed)
-        worker.progress.connect(lambda s: self._on_play_progress(result, s))
+        self._play_generation += 1
+        gen = self._play_generation
+        worker.done.connect(lambda s, sub, w=worker, g=gen: self._on_play_done(g, w, result, s, sub, start_percent, file_index))
+        worker.failed.connect(lambda msg, g=gen: self._on_play_failed(g, msg))
+        worker.progress.connect(lambda s, g=gen: self._on_play_progress(g, result, s))
         self._play_worker = worker
         worker.start()
 
@@ -893,10 +921,10 @@ class MainWindow(QMainWindow):
             if self._sub_timer is not None:
                 self._sub_timer.stop()
 
-    def _on_play_progress(self, result: TorrentResult, session: dict) -> None:
+    def _on_play_progress(self, gen: int, result: TorrentResult, session: dict) -> None:
         """Met a jour l'overlay de chargement avec les stats live du buffering."""
-        if self._play_worker is None:
-            return  # handshake termine, on ignore les evenements tardifs
+        if gen != self._play_generation or self._play_worker is None:
+            return  # handshake terminé ou annulé : on ignore les evenements tardifs
         percent = float(session.get("buffer_progress") or 0)
         rate = int(session.get("download_rate") or 0)
         peers = int(session.get("peers") or 0)
@@ -905,8 +933,11 @@ class MainWindow(QMainWindow):
         self._show_busy(tr("play.loading.stats").format(
             title=result.title, percent=percent, rate=rate_txt, peers=peers, seeds=seeds))
 
-    def _on_play_done(self, result: TorrentResult, session: dict, sub_path, start_percent: float | None, file_index: int | None) -> None:
-        self._play_worker = None
+    def _on_play_done(self, gen: int, worker, result: TorrentResult, session: dict, sub_path, start_percent: float | None, file_index: int | None) -> None:
+        if gen != self._play_generation:
+            return  # annulé (Échap) ou remplacé par un autre lancement : on n'ouvre pas le player
+        if self._play_worker is worker:
+            self._play_worker = None
         if session.get("state") == "choosing_file" and file_index is None:
             files = session.get("files") or []
             videos = video_files(
@@ -1016,11 +1047,47 @@ class MainWindow(QMainWindow):
             key = self._media_key_of(self.current)
             if key:
                 extra["work_key"] = key
+                ce = self.current.extra if isinstance(self.current.extra, dict) else {}
+                # métadonnées de l'œuvre pour que l'historique/reprise retrouve la fiche
+                # (poster/kind/ids) même si la lecture vient d'un torrent brut (constat #4)
+                extra["title"] = ce.get("show_title") or ce.get("series_title") or self.current.title
+                extra["kind"] = normalize_media_type(self.current.media_type)
+                if ce.get("tmdb_id"):
+                    extra["tmdb_id"] = int(ce["tmdb_id"])
+                if ce.get("anilist_id"):
+                    extra["anilist_id"] = int(ce["anilist_id"])
+                if ce.get("poster") or ce.get("image"):
+                    extra["poster"] = ce.get("poster") or ce.get("image")
                 if self.current.extra.get("season") is not None:
                     extra["season"] = self.current.extra["season"]
                 if self.current.extra.get("episode") is not None:
                     extra["episode"] = self.current.extra["episode"]
             self.library.record_play(self.current.uri, self.current.title, ratio, extra=extra or None)
+
+    def _resolve_next_stream(self, tmdb_id: int, title: str, season: int, episode: int,
+                             seasons: list | None = None, show: dict | None = None) -> TorrentResult | None:
+        """Stream d'un épisode : requête structurée d'abord, puis fallback multi-queries
+        (SxxEyy + numéro absolu + titres alternatifs original/EN) — partagé par le bouton
+        « épisode suivant » de la bibliothèque ET l'auto-next (constat #5)."""
+        streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
+        if not streams:
+            from ..episode_queries import absolute_episode_number, alt_titles_for
+
+            if seasons is None:
+                show = self.client.show(tmdb_id)
+                seasons = show.get("seasons", []) if isinstance(show, dict) else []
+            absolute = absolute_episode_number(seasons, season, episode)
+            en_alt = None
+            try:
+                en = self.client.show(tmdb_id, lang="en")
+                if isinstance(en, dict) and en.get("title"):
+                    en_alt = {"title_english": en["title"]}
+            except DaemonError:
+                pass
+            alt = alt_titles_for(title, show, en_alt)
+            streams = self.client.streams_progressive_multi(title, season, episode,
+                                                            alt_titles=alt, absolute=absolute)
+        return streams[0] if streams else None
 
     def _play_next_episode(self, work: dict) -> None:
         """Lance le premier stream du prochain épisode non vu d'une œuvre suivie."""
@@ -1036,7 +1103,7 @@ class MainWindow(QMainWindow):
                 if tmdb_id:
                     self.library.set_tmdb_id(key, tmdb_id)  # persisté pour la prochaine fois
             if not tmdb_id:
-                return {"error": "no_tmdb"}
+                return ({"error": "no_tmdb"}, None)  # _PlayWorker déballe un couple (constat #2)
             seasons = work.get("seasons")  # en cache si la vue les a déjà calculées
             show = None
             if seasons is None:
@@ -1044,29 +1111,16 @@ class MainWindow(QMainWindow):
                 seasons = show.get("seasons", []) if isinstance(show, dict) else []
             nxt = self.library.next_unwatched_episode(key, seasons)
             if nxt is None:
-                return None
+                return (None, None)
             season, episode = nxt
-            streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
-            if not streams:
-                # fallback : recherches multiples en parallèle (SxxEyy + numéro absolu
-                # + titres alternatifs original/EN de la fiche, comme la fiche détail)
-                from ..episode_queries import absolute_episode_number, alt_titles_for
-
-                absolute = absolute_episode_number(seasons, season, episode)
-                en_alt = None
-                try:
-                    en = self.client.show(tmdb_id, lang="en")
-                    if isinstance(en, dict) and en.get("title"):
-                        en_alt = {"title_english": en["title"]}
-                except DaemonError:
-                    pass
-                alt = alt_titles_for(title, show, en_alt)
-                streams = self.client.streams_progressive_multi(title, season, episode,
-                                                                alt_titles=alt, absolute=absolute)
-            return streams[0] if streams else None
+            stream = self._resolve_next_stream(tmdb_id, title, season, episode, seasons=seasons, show=show)
+            if stream is not None and isinstance(stream.extra, dict):
+                stream.extra.setdefault("season", season)
+                stream.extra.setdefault("episode", episode)
+            return (stream, None)
 
         worker = _PlayWorker(fn)
-        worker.done.connect(lambda result: self._on_next_episode_result(result, title))
+        worker.done.connect(lambda result, _sub: self._on_next_episode_result(result, title))
         worker.failed.connect(lambda msg: self.notify(tr("toast.play_failed").format(message=msg), "error"))
         self._auto_next_worker = worker  # réutilise le slot d'arrêt des workers de lecture
         worker.start()
@@ -1080,17 +1134,27 @@ class MainWindow(QMainWindow):
             self.notify(tr("library.toast.all_watched").format(title), "info")
 
     def _try_auto_next_episode(self) -> None:
-        """Lance le premier stream de l'épisode suivant (si la fiche en a un)."""
-        nxt = self.detail_page.next_episode()
-        if nxt is None:
+        """Auto-next depuis le média EN COURS (self.current), pas depuis la fiche
+        affichée (qui peut être une autre œuvre après une lecture lancée depuis la
+        bibliothèque — constat #5). Utilise le même fallback multi-queries que le
+        bouton « épisode suivant »."""
+        cur = self.current
+        if cur is None:
             return
-        season, episode = nxt
-        tmdb_id = self.detail_page._tmdb_id()
-        title = self.detail_page.current_title()
+        extra = cur.extra if isinstance(cur.extra, dict) else {}
+        season, episode = extra.get("season"), extra.get("episode")
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        if season is None or episode is None or not tmdb_id:
+            return
+        season, episode = int(season), int(episode) + 1
+        title = extra.get("show_title") or extra.get("series_title") or cur.title
 
         def fn(progress_cb=lambda s: None):
-            streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
-            return (streams[0] if streams else None), None
+            stream = self._resolve_next_stream(tmdb_id, title, season, episode)
+            if stream is not None and isinstance(stream.extra, dict):
+                stream.extra.setdefault("season", season)
+                stream.extra.setdefault("episode", episode)
+            return (stream, None)
 
         worker = _PlayWorker(fn)
         worker.done.connect(lambda result, _sub: self._play(result) if result is not None else None)

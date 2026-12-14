@@ -328,6 +328,7 @@ class TmdbResolver:
         if key in self._cache:
             return int(self._cache[key])
         tmdb_id = 0
+        failed = False  # daemon indisponible : on NE met PAS 0 en cache (constat #7)
         for q in (entry.title, entry.title_english):
             if not q:
                 continue
@@ -335,6 +336,7 @@ class TmdbResolver:
                 hits = self.client.search(q, "show")
             except Exception as exc:  # daemon down : pas de resolution, fallback texte
                 log.warning("tmdb resolve: %s", exc)
+                failed = True
                 break
             best = 0
             for h in hits:
@@ -355,8 +357,11 @@ class TmdbResolver:
             if best:
                 tmdb_id = best
                 break
-        self._cache[key] = tmdb_id
-        self._save_cache()
+        if not failed:
+            # seul un négatif confirmé (daemon OK, aucun match) est mis en cache ;
+            # une panne temporaire ne fige pas l'anime sans fiche TMDB
+            self._cache[key] = tmdb_id
+            self._save_cache()
         return tmdb_id
 
     def resolve_by_title(self, title: str, year: int = 0) -> int:
@@ -368,11 +373,13 @@ class TmdbResolver:
         if key in self._cache:
             return int(self._cache[key])
         tmdb_id = 0
+        failed = False
         try:
             hits = self.client.search(title, "show")
-        except Exception as exc:  # daemon down : pas de resolution
+        except Exception as exc:  # daemon down : pas de resolution, et PAS de cache de 0 (constat #7)
             log.warning("tmdb resolve_by_title: %s", exc)
             hits = []
+            failed = True
         best = 0
         for h in hits:
             extra = h.extra if isinstance(h.extra, dict) else {}
@@ -390,8 +397,9 @@ class TmdbResolver:
             if not best:
                 best = candidate
         tmdb_id = best
-        self._cache[key] = tmdb_id
-        self._save_cache()
+        if not failed:
+            self._cache[key] = tmdb_id
+            self._save_cache()
         return tmdb_id
 
 

@@ -54,7 +54,7 @@ class FakeClient:
         self.search_calls.append(query)
         return [TorrentResult(title="The Matrix", uri="", media_type="movie", extra={"tmdb_id": 603})]
 
-    def search_torrents(self, query, progress_cb=None):
+    def search_torrents(self, query, progress_cb=None, streams_cb=None):
         return [TorrentResult(title="Matrix.1080p", uri="magnet:?xt=urn:btih:m", media_type="torrent",
                               quality="1080p", seeders=42)]
 
@@ -306,7 +306,7 @@ def test_palette_empty_state(app, window, monkeypatch):
     from pitare.i18n import tr as _tr
 
     monkeypatch.setattr(window.client, "search", lambda q: [])
-    monkeypatch.setattr(window.client, "search_torrents", lambda q, progress_cb=None: [])
+    monkeypatch.setattr(window.client, "search_torrents", lambda q, progress_cb=None, streams_cb=None: [])
     monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
     pal = CommandPalette(window)
     pal.show()
@@ -318,3 +318,91 @@ def test_palette_empty_state(app, window, monkeypatch):
     texts = [pal.list.item(i).text() for i in range(pal.list.count())]
     assert _tr("palette.empty") in texts
     pal.close()
+
+
+def test_palette_failed_source_discards_pending_and_shows_empty(app, window, monkeypatch):
+    """Constat #18 : un échec de source retire la clé de _pending — sinon, quand TOUT
+    échoue, _maybe_empty n'est jamais appelé et l'état vide n'apparaît pas."""
+    from pitare.daemon.client import DaemonError
+    from pitare.i18n import tr as _tr
+
+    def boom(q):
+        raise DaemonError("daemon down")
+
+    def boom_torrents(q, progress_cb=None, streams_cb=None):
+        raise DaemonError("down")
+
+    monkeypatch.setattr(window.client, "search", boom)
+    monkeypatch.setattr(window.client, "search_torrents", boom_torrents)
+    monkeypatch.setattr(window.search_tab, "_fetch_anime", boom)
+    pal = CommandPalette(window)
+    pal.show()
+    pal.edit.setText("zzzz")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    QTest.qWait(100)
+    assert pal._pending == set(), "les sources en échec doivent quitter _pending"
+    texts = [pal.list.item(i).text() for i in range(pal.list.count())]
+    assert _tr("palette.empty") in texts, "état vide attendu quand toutes les sources échouent"
+    pal.close()
+    pal.deleteLater()
+
+
+def test_palette_partial_results_deduped(app, window, monkeypatch):
+    """Constat #18 : streams_cb branché -> les partiels NDJSON s'affichent, sans doublon
+    avec le résultat final identique."""
+    from pitare.daemon.client import TorrentResult
+
+    r = TorrentResult(title="Matrix.1080p", uri="magnet:?xt=urn:btih:m", media_type="torrent",
+                      quality="1080p", seeders=42)
+
+    def fake_search_torrents(q, progress_cb=None, streams_cb=None):
+        if streams_cb:
+            streams_cb([r])  # partiel NDJSON
+        return [r]           # event final identique
+
+    monkeypatch.setattr(window.client, "search_torrents", fake_search_torrents)
+    monkeypatch.setattr(window.client, "search", lambda q: [])
+    monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
+    pal = CommandPalette(window)
+    pal.show()
+    pal.edit.setText("matrix")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    QTest.qWait(100)
+    torrents = [p for k, p in pal._items if k == "torrent"]
+    assert len(torrents) == 1, "partiel + final identiques = 1 ligne, pas 2"
+    pal.close()
+    pal.deleteLater()
+
+
+def test_palette_stale_generation_results_ignored(app, window, monkeypatch):
+    """Les résultats d'une génération remplacée (recherche relancée) sont ignorés."""
+    from pitare.daemon.client import TorrentResult
+
+    monkeypatch.setattr(window.client, "search", lambda q: [])
+    monkeypatch.setattr(window.client, "search_torrents", lambda q, progress_cb=None, streams_cb=None: [])
+    monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
+    pal = CommandPalette(window)
+    pal.show()
+    pal.edit.setText("matrix")
+    QTest.qWait(500)
+    _wait_workers(pal)
+    stale = TorrentResult(title="Stale", uri="", media_type="movie", extra={"tmdb_id": 2})
+    pal._on_done("tmdb", [stale], pal._search_gen + 1)  # génération périmée
+    titles = [pal.list.item(i).text() for i in range(pal.list.count())]
+    assert "Stale" not in titles
+    pal.close()
+    pal.deleteLater()
+
+
+def test_palette_dialog_has_delete_on_close(app, window, monkeypatch):
+    """Constat #18 : WA_DeleteOnClose posé -> les palettes ne s'accumulent pas."""
+    from pitare.ui.command_palette import CommandPalette
+
+    opened = []
+    monkeypatch.setattr(CommandPalette, "exec", lambda self: opened.append(self) or 0)
+    window._open_palette()
+    assert opened
+    assert opened[0].testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    opened[0].close()
