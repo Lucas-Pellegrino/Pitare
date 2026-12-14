@@ -100,6 +100,8 @@ def test_ui_anime_sans_tmdb_episodes_puis_streams_texte(app):
     QTest.qWait(50)
     assert page.view == "episodes"
     assert page.list_area.count() == 12
+    # constat #8 : le payload épisodes porte season_number=1 (clics -> S01E.., pas S00E..)
+    assert page._stack[-1][1].get("season_number") == 1
     page.open_episode(1, 3)
     _wait_worker(page)
     QTest.qWait(50)

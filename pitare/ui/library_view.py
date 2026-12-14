@@ -217,6 +217,10 @@ class LibraryView(QWidget):
                 "watched": watched, "torrents": torrents, "history": history}
 
     def refresh(self) -> None:
+        # grid.clear() supprime les items Qt : on vide leurs refs ici, sinon les
+        # callbacks de vignettes/rethème rappelaient _card_icon sur des objets C++
+        # supprimés (RuntimeError) et la mémoire gonflait à chaque refresh (constat #6)
+        self._thumb_items.clear()
         entries = self._entries()
         if self._active_section is not None and not entries.get(self._active_section):
             self._active_section = None  # section active vidée (suppression...) -> tout réafficher

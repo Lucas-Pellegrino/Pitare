@@ -127,6 +127,25 @@ def test_apply_persists_and_emits(app, tmp_path, monkeypatch):
     view.close()
 
 
+def test_anime_origins_empty_list_round_trip(app, tmp_path, monkeypatch):
+    """Constat #20 : [] est un choix valide (« aucune origine supplémentaire »),
+    distinct de None/absent (qui retombe sur le défaut ["FR"])."""
+    import pitare.ui.settings_view as sv
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr(sv, "default_config_dir", lambda: tmp_path)
+    settings = Settings()
+    settings.anime_tmdb_origins = []
+    view = SettingsView(settings, FakeClient())
+    assert not any(cb.isChecked() for cb in view.origin_boxes.values()), "[] -> aucune case coché"
+    view._on_apply()
+    assert settings.anime_tmdb_origins == []
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert data["anime_tmdb_origins"] == []
+    view.close()
+
+
 def test_legal_uncheck_goes_to_disabled(app):
     from pitare.config import Settings
     from pitare.ui.settings_view import SettingsView

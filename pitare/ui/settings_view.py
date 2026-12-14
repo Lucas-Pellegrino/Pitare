@@ -162,11 +162,13 @@ class SettingsView(QWidget):
         oh = QHBoxLayout(origins_row)
         oh.setContentsMargins(0, 0, 0, 0)
         oh.setSpacing(12)
+        # [] est un choix valide (« aucune origine supplémentaire ») : distinct de None/absent -> défaut ["FR"] (constat #20)
+        origins = settings.anime_tmdb_origins if settings.anime_tmdb_origins is not None else ["FR"]
         for code, label_key in (("JP", "settings.anime.origin.jp"), ("FR", "settings.anime.origin.fr"),
                                 ("CN", "settings.anime.origin.cn"), ("KR", "settings.anime.origin.kr"),
                                 ("TW", "settings.anime.origin.tw")):
             cb = QCheckBox(tr(label_key))
-            cb.setChecked(code in (settings.anime_tmdb_origins or ["FR"]))
+            cb.setChecked(code in origins)
             self.origin_boxes[code] = cb
             oh.addWidget(cb)
         oh.addStretch(1)

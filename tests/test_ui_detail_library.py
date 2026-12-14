@@ -34,6 +34,10 @@ class StubClient:
     def streams(self, tmdb_id, kind, season=None, episode=None, title=""):
         return []
 
+    def season(self, tmdb_id, n):
+        return {"season_number": n,
+                "episodes": [{"episode_number": i, "name": f"Ep {i}", "air_date": ""} for i in range(1, 4)]}
+
 
 def _movie_result():
     return TorrentResult(title="Fight Club", uri="magnet:f", media_type="movie",
@@ -55,6 +59,34 @@ def test_favorite_button_emits_and_reflects_state(app, tmp_path):
     page.show_media(_movie_result())
     assert page.fav_btn.isChecked()
     assert not page.track_btn.isChecked()
+    page.close()
+    page.deleteLater()
+
+
+def test_episode_watched_badge_on_tmdb_fiche_without_uri(app, tmp_path):
+    """Constat #16 : fiche TMDB pure (uri="") avec tmdb_id -> les badges « vu »
+    locaux s'appliquent quand même (avant : condition sur media.uri -> rien)."""
+    from pitare.i18n import tr
+
+    lib = Library(tmp_path / "lib.json")
+    lib.mark_episode_watched("tmdb:tv:101", 1, 1)
+    page = MediaDetailPage(client=StubClient())
+    page.library = lib
+    media = TorrentResult(title="Serie", uri="", media_type="show", extra={"tmdb_id": 101})
+    page.show_media(media)
+    page.open_season(1)
+    import time
+    from PySide6.QtTest import QTest
+    deadline = time.monotonic() + 5
+    while page._list_state != "ready" and time.monotonic() < deadline:
+        QTest.qWait(30)
+    assert page.list_area.count() == 3
+    row0 = page.list_area.itemWidget(page.list_area.item(0))
+    assert tr("episode.badge.watched") in row0.meta_label.text()
+    row1 = page.list_area.itemWidget(page.list_area.item(1))
+    assert tr("episode.badge.watched") not in (row1.meta_label.text() if hasattr(row1, "meta_label") else "")
+    page._stop_worker()
+    page.loader.stop()
     page.close()
     page.deleteLater()
 

@@ -313,6 +313,9 @@ def test_next_page_fetches_next_server_page(app, tmp_path, monkeypatch):
     _wait_loaded(w)
     assert len(w.all_results) == 150 and w.server_exhausted
     assert client.log[-1][5] == 2
+    assert w.page == last + 1  # un seul clic sur › affiche la page fetchée (constat #17)
+    titles = [w.grid.item(i).data(Qt.ItemDataRole.UserRole).title for i in range(w.grid.count())]
+    assert any(t.startswith("N") for t in titles), "la page affichée contient les nouveaux résultats"
     w.stop(); w.close(); w.deleteLater()
 
 

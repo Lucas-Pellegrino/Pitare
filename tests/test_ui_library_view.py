@@ -302,6 +302,23 @@ def test_refresh_picks_up_new_entries(app, tmp_path):
     view.close()
 
 
+def test_refresh_clears_stale_thumb_items(app, tmp_path):
+    """Constat #6 : refresh() vide _thumb_items — les items Qt supprimés par
+    grid.clear() ne restent pas référencés (mémoire + RuntimeError au rethème)."""
+    lib = _lib(tmp_path)
+    lib.set_favorite("tmdb:movie:1", True, title="Film", kind="movie", tmdb_id=1)
+    view = LibraryView(lib)
+    view.show()
+    view.refresh()
+    assert sum(len(v) for v in view._thumb_items.values()) == 1
+    lib.set_favorite("tmdb:movie:2", True, title="Film 2", kind="movie", tmdb_id=2)
+    view.refresh()
+    n = sum(len(v) for v in view._thumb_items.values())
+    assert n == 2, f"{n} items référencés après 2 refresh (items fantômes)"
+    view.set_theme("dark")  # rethème : ne touche que les items courants, pas de RuntimeError
+    view.close()
+
+
 def test_library_tabs_are_chipsoft_exclusive(app, tmp_path):
     """N6 : les onglets de la barre d'outils sont des chips soft (QPushButton#chipSoft)
     checkables et exclusifs, avec le compteur « (n) » dans le libellé ; le clic

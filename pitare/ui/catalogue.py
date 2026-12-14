@@ -130,7 +130,8 @@ class CatalogueWidget(QWidget):
         self.all_results: list[TorrentResult] = []
         self.page = 0
         self.server_page = 0  # dernière page serveur chargée (param page)
-        self.server_exhausted = False  # True quand le serveur n'a plus de résultats
+        self.server_exhausted = False
+        self._pending_advance = False  # « suivant » a déclenché un fetch serveur : avancer d'une page après append  # True quand le serveur n'a plus de résultats
         self._worker: _ListWorker | None = None
         self._loaded = False  # chargement lazy : au premier affichage de l'onglet
         self._discover_available = True  # False après un 404 de /api/{kind}/discover (daemon non patché)
@@ -456,6 +457,7 @@ class CatalogueWidget(QWidget):
         self.page = 0
         self.server_page = 0
         self.server_exhausted = False
+        self._pending_advance = False  # « suivant » a déclenché un fetch serveur : avancer d'une page après append
         self.all_results = []
         self._load_server_page(first=True)
 
@@ -637,6 +639,9 @@ class CatalogueWidget(QWidget):
             self.all_results += list(results)
         if len(self.all_results) >= self.MAX_LOADED:
             self.server_exhausted = True  # cap d'auto-chargement atteint
+        if self._pending_advance and not first:
+            self.page += 1  # un clic sur « suivant » affiche la page fetchée (avant : 2 clics)
+        self._pending_advance = False
         self._loaded = True
         self.list_filter.setEnabled(True)
         self._render_page()
@@ -843,6 +848,7 @@ class CatalogueWidget(QWidget):
             self._render_page()
         elif not self.server_exhausted and len(self.all_results) < self.MAX_LOADED:
             # dernière page client atteinte mais le serveur a encore des résultats
+            self._pending_advance = True  # après l'append, on affiche la page suivante (constat #17)
             self._load_server_page()
 
     def _on_open(self) -> None:
