@@ -278,17 +278,26 @@ def test_anime_tmdb_params_defaults():
 
     p = anime_tmdb_params()
     assert p == {"with_genres": "16", "with_keywords": "210024", "sort_by": "popularity.desc"}
+    assert "vote_count.gte" not in p  # plus de filtre sur le nombre de votes (2026-12-14)
 
 
-def test_anime_tmdb_params_air_days_and_votes():
+def test_anime_tmdb_params_air_days_and_origins():
     import datetime
 
     from pitare.anime import anime_tmdb_params
 
     today = datetime.date.today()
-    p = anime_tmdb_params(air_days=30, min_votes=5, sort="vote_average.desc")
+    p = anime_tmdb_params(air_days=30, sort="vote_average.desc", origins=["fr", "CN"])
     assert p["air_date.gte"] == str(today - datetime.timedelta(days=30))
     assert p["air_date.lte"] == str(today)
-    assert p["vote_count.gte"] == "5"
+    assert "vote_count.gte" not in p
     assert p["sort_by"] == "vote_average.desc"
     assert p["with_keywords"] == "210024"
+    assert p["anime_pool"] == "FR,CN"  # pool OR : keyword 210024 OR (genre 16 + origines)
+
+
+def test_anime_tmdb_params_no_origins_no_pool():
+    from pitare.anime import anime_tmdb_params
+
+    assert "anime_pool" not in anime_tmdb_params(origins=[])
+    assert "anime_pool" not in anime_tmdb_params(origins=None)

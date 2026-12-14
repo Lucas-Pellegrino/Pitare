@@ -664,7 +664,8 @@ def test_tmdb_list_calls_discover_with_anime_params(app, browse_calls, tmp_path)
     assert last["params"]["with_genres"] == "16"
     assert last["params"]["with_keywords"] == "210024"
     assert "air_date.gte" in last["params"] and "air_date.lte" in last["params"]
-    assert last["params"]["vote_count.gte"] == "5"
+    assert "vote_count.gte" not in last["params"]  # plus de filtre votes (2026-12-14)
+    assert last["params"]["anime_pool"] == "FR"       # pool origines par défaut
     assert last["params"]["sort_by"] == "last_air_date.desc"  # patch daemon 0005
     assert w.grid.count() == 24  # items TMDB rendus en cards
     r = w.grid.item(0).data(Qt.ItemDataRole.UserRole)
@@ -889,7 +890,7 @@ def test_reload_tmdb_merges_ui_filters_over_preset(app, browse_calls, tmp_path):
     assert p["sort_by"] == "vote_average.desc"                       # filtre UI prime sur le preset
     assert p["vote_average.gte"] == "8.0"                            # filtre note ajouté
     assert p["with_genres"] == "16" and p["with_keywords"] == "210024"  # base anime conservée
-    assert "air_date.gte" in p and p["vote_count.gte"] == "5"        # preset « récentes » conservé
+    assert "air_date.gte" in p and "vote_count.gte" not in p         # preset « récentes » conservé
     w.stop()
     w.loader.stop()
     w.deleteLater()
@@ -914,6 +915,28 @@ def test_tmdb_recent_falls_back_to_popularity_without_patch_0005(app, browse_cal
     # même si une valeur last_air_date arrive au filtre, le fallback s'applique
     assert at._fallback_tmdb_sort("last_air_date.desc") == "popularity.desc"
     assert at._fallback_tmdb_sort("vote_average.desc") == "vote_average.desc"
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
+
+
+def test_tmdb_origins_pool_param_and_reload(app, browse_calls, tmp_path):
+    """set_origins met à jour anime_pool dans les params discover et recharge si changé."""
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient()
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
+    _wait_worker(w)
+    assert client.discover_calls[-1]["params"]["anime_pool"] == "FR"
+    client.discover_calls.clear()
+    w.set_origins(["FR"])  # identique -> pas de reload
+    _wait_worker(w)
+    assert not client.discover_calls
+    w.set_origins(["FR", "JP", "kr"])  # changé -> reload avec le nouveau pool
+    _wait_worker(w)
+    assert client.discover_calls[-1]["params"]["anime_pool"] == "FR,JP,KR"
     w.stop()
     w.loader.stop()
     w.deleteLater()

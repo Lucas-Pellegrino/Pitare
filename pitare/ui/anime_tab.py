@@ -59,9 +59,9 @@ LISTS = [
     ("anime.list.season", "anilist", {"sort": "TRENDING_DESC", "current_season": True, "status": "RELEASING"}),
     ("anime.list.top", "anilist", {"sort": "SCORE_DESC"}),
     # TMDB : with_genres=16 (Animation) + with_keywords=210024 ("anime") -> 100% ja (mesuré 2026-12-13)
-    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "min_votes": 5, "sort": "last_air_date.desc"}}),
+    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "sort": "last_air_date.desc"}}),
     ("anime.list.tmdb_popular", "tmdb", {"kind": "shows", "params": {"sort": "popularity.desc"}}),
-    ("anime.list.tmdb_top", "tmdb", {"kind": "shows", "params": {"sort": "vote_average.desc", "min_votes": 100}}),
+    ("anime.list.tmdb_top", "tmdb", {"kind": "shows", "params": {"sort": "vote_average.desc"}}),
     ("anime.list.tmdb_movies", "tmdb", {"kind": "movies", "params": {"sort": "popularity.desc"}}),
 ]
 
@@ -163,6 +163,7 @@ class AnimeTab(QWidget):
         self._worker: _FetchWorker | None = None
         self._tmdb_discover = True   # optimiste ; corrigé par /api/discover/params (patch 0004)
         self._tmdb_last_air = True   # optimiste ; corrigé par /api/discover/params (patch 0005)
+        self._origins: list[str] = ["FR"]  # pool anime TMDB (patch 0006) ; maj via set_origins
         self._caps_received = False  # caps reçues au moins une fois (même si daemon vieux)
         self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
@@ -500,11 +501,20 @@ class AnimeTab(QWidget):
         else:
             self.genre_picker.setToolTip("")
 
+    def set_origins(self, origins) -> None:
+        """Origines d'animation du pool TMDB (settings.anime_tmdb_origins, patch daemon 0006).
+        Recharge la liste courante si la valeur a changé."""
+        codes = [str(o).upper() for o in (origins or []) if o]
+        if codes == self._origins:
+            return
+        self._origins = codes
+        self.reload()
+
     def _tmdb_request(self) -> tuple:
         """(kind, params discover) de l'entrée TMDB sélectionnée. last_air_date.* (patch
         0005) retombe sur popularity.desc si le daemon ne le whiteliste pas."""
         _key, _source, preset = self._current_list()
-        params = anime_tmdb_params(**preset.get("params", {}))
+        params = anime_tmdb_params(origins=self._origins, **preset.get("params", {}))
         if not self._tmdb_last_air:
             params["sort_by"] = _fallback_tmdb_sort(params.get("sort_by"))
         return preset.get("kind", "shows"), params

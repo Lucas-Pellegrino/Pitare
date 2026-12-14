@@ -1,0 +1,297 @@
+diff --git a/api/json/discover.go b/api/json/discover.go
+index 4ed6b07..35a8c73 100644
+--- a/api/json/discover.go
++++ b/api/json/discover.go
+@@ -24,6 +24,9 @@ var discoverYearRe = regexp.MustCompile(`^\d{4}$`)
+ var discoverDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+ var discoverKeywordsRe = regexp.MustCompile(`^[\d|,]+$`)
+ 
++// Pitare patch 0006: anime_pool = comma-separated 2-letter origin country codes (uppercased).
++var discoverOriginsRe = regexp.MustCompile(`^[A-Z]{2}(,[A-Z]{2})*$`)
++
+ // discoverSorts whitelists sort_by and maps the generic names to the media type's fields:
+ // release_date.* -> primary_release_date.* (movies) / first_air_date.* (shows), title.* -> title.* / name.*.
+ func discoverSorts(dateField, titleField string) map[string]string {
+@@ -100,6 +103,17 @@ func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure)
+ 			p[k] = v
+ 		}
+ 	}
++	if mediaType == "shows" {
++		// Pitare patch 0006: anime_pool (OR genre 16 + with_origin_country=<codes>) is consumed
++		// by the DiscoverShows handler, never forwarded upstream; ignored on movies.
++		if v := c.Query("anime_pool"); v != "" {
++			v = strings.ToUpper(v)
++			if !discoverOriginsRe.MatchString(v) {
++				return nil, bad("anime_pool must be comma-separated 2-letter country codes (e.g. FR,JP)")
++			}
++			p["anime_pool"] = v
++		}
++	}
+ 	sorts := discoverSorts(dateField, titleField)
+ 	if mediaType == "shows" {
+ 		// Pitare patch 0005: last_air_date.* (latest aired episode) exists only on
+@@ -173,25 +187,32 @@ const lastAirDatePool = 100
+ // DiscoverShows : GET /api/shows/discover (Pitare patch, outside the generated OpenAPI spec).
+ func (Server) DiscoverShows(c *gin.Context) {
+ 	discover(c, "shows", func(p napping.Params, lang string, page, limit int) ([]MediaItem, int) {
++		if _, ok := p["anime_pool"]; ok {
++			// Pitare patch 0006: anime pool = keyword 210024 OR (genre 16 + origins). TMDB can't
++			// express that OR -> two popularity pools upstream, merged + re-sorted locally.
++			sortBy, _ := p["sort_by"]
++			p["sort_by"] = "popularity.desc"
++			pool, total := tmdb.DiscoverShowsAnimePool(p, lang, page, limit, sortBy)
++			if total < 0 {
++				return nil, total
++			}
++			return showItems(pool), total
++		}
+ 		if s, _ := p["sort_by"]; strings.HasPrefix(s, "last_air_date.") {
+-			desc := s == "last_air_date.desc"
+-			p["sort_by"] = "popularity.desc" // upstream pool order
+-			pool, total := tmdb.DiscoverShowsLastAir(p, lang, lastAirDatePool)
++			// Pitare patch 0005: TMDB ignores last_air_date.* upstream -> popularity pool
++			// re-sorted locally by last_air_date (from /tv/{id} details).
++			p["sort_by"] = "popularity.desc"
++			pool, total := tmdb.DiscoverShowsPool(p, lang, lastAirDatePool)
+ 			if total < 0 {
+ 				return nil, total
+ 			}
+-			sort.SliceStable(pool, func(i, j int) bool {
+-				if desc {
+-					return pool[i].LastAirDate > pool[j].LastAirDate
+-				}
+-				return pool[i].LastAirDate < pool[j].LastAirDate
+-			})
++			tmdb.SortShowPool(pool, s, lang)
+ 			start := (page - 1) * limit
+ 			if start > len(pool) {
+ 				start = len(pool)
+ 			}
+ 			end := min(start+limit, len(pool))
+-			return showItems(pool[start:end]), total
++			return showItems(pool[start:end]), len(pool) // total = pool réel : pager exact
+ 		}
+ 		shows, total := tmdb.DiscoverShows(p, lang, page, limit, tmdb.Lite)
+ 		return showItems(shows), total
+@@ -207,7 +228,7 @@ func discoverSupportedParams(mediaType string) []string {
+ 	if mediaType == "movies" {
+ 		return append(keys, "with_cast")
+ 	}
+-	return append(keys, "air_date.gte", "air_date.lte")
++	return append(keys, "air_date.gte", "air_date.lte", "anime_pool")
+ }
+ 
+ // discoverSupportedSorts lists the whitelisted sort_by values per media type (Pitare patch
+diff --git a/api/json/discover_test.go b/api/json/discover_test.go
+index 83080ce..e1c08c6 100644
+--- a/api/json/discover_test.go
++++ b/api/json/discover_test.go
+@@ -362,7 +362,7 @@ func TestDiscoverParamsEndpoint(t *testing.T) {
+ 	if err := json.Unmarshal(body["shows"], &shows); err != nil {
+ 		t.Fatalf("decode shows: %v", err)
+ 	}
+-	for _, want := range []string{"with_keywords", "without_keywords", "air_date.gte", "air_date.lte"} {
++	for _, want := range []string{"with_keywords", "without_keywords", "air_date.gte", "air_date.lte", "anime_pool"} {
+ 		found := false
+ 		for _, s := range shows {
+ 			if s == want {
+@@ -415,6 +415,70 @@ func TestDiscoverParamsLastAirDateSort(t *testing.T) {
+ 	}
+ }
+ 
++// Pitare patch 0006: anime_pool is validated (2-letter codes, uppercased), shows only.
++func TestDiscoverParamsAnimePool(t *testing.T) {
++	p, f := discoverParams(discoverContext("anime_pool=fr,JP"), "shows")
++	if f != nil || p["anime_pool"] != "FR,JP" {
++		t.Errorf("anime_pool=fr,JP -> %q (fail %v), want FR,JP", p["anime_pool"], f)
++	}
++	if _, f := discoverParams(discoverContext("anime_pool=FR;DROP"), "shows"); f == nil {
++		t.Error("invalid anime_pool must fail 400 before any upstream call")
++	}
++	p, f = discoverParams(discoverContext("anime_pool=FR"), "movies")
++	if f != nil {
++		t.Fatalf("movies ignore anime_pool silently: %+v", f)
++	}
++	if _, ok := p["anime_pool"]; ok {
++		t.Errorf("anime_pool must not be set on movies: %v", p)
++	}
++}
++
++// Pitare patch 0006: anime_pool merges the keyword side and the genre16+origins side, de-duplicated
++// by id and locally re-sorted (here popularity.desc via the list "popularity" field).
++func TestDiscoverShowsAnimePoolMergesAndSorts(t *testing.T) {
++	stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/discover/tv":
++			q := r.URL.Query()
++			if q.Get("with_keywords") != "" {
++				fmt.Fprint(w, `{"page":1,"total_pages":1,"total_results":2,"results":[{"id":1,"name":"A","popularity":5.0,"vote_average":7,"vote_count":10,"genre_ids":[16]},{"id":2,"name":"B","popularity":9.0,"vote_average":8,"vote_count":20,"genre_ids":[16]}]}`)
++			} else if q.Get("with_origin_country") == "FR" {
++				fmt.Fprint(w, `{"page":1,"total_pages":1,"total_results":2,"results":[{"id":2,"name":"B","popularity":9.0,"vote_average":8,"vote_count":20,"genre_ids":[16]},{"id":3,"name":"C","popularity":7.0,"vote_average":6,"vote_count":5,"genre_ids":[16]}]}`)
++			} else {
++				http.NotFound(w, r)
++			}
++		case "/genre/tv/list":
++			fmt.Fprint(w, `{"genres":[{"id":16,"name":"Animation"}]}`)
++		default:
++			http.NotFound(w, r)
++		}
++	})
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/shows/discover?with_genres=16&with_keywords=210024&anime_pool=FR&sort_by=popularity.desc&limit=20&page=1")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	var page struct {
++		Items []struct {
++			TmdbId int `json:"tmdb_id"`
++		} `json:"items"`
++		TotalResults int `json:"total_results"`
++	}
++	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
++		t.Fatalf("decode: %v: %s", err, w.Body)
++	}
++	got := make([]int, 0, len(page.Items))
++	for _, it := range page.Items {
++		got = append(got, it.TmdbId)
++	}
++	if fmt.Sprint(got) != "[2 3 1]" { // dédup (2 en double) + tri popularity desc
++		t.Errorf("anime_pool order = %v, want [2 3 1]", got)
++	}
++	if page.TotalResults != 3 {
++		t.Errorf("total_results = %d, want 3 (merged pool size)", page.TotalResults)
++	}
++}
++
+ // Pitare patch 0005: sort_by=last_air_date.* re-sorts a popularity pool by last_air_date
+ // (TMDB /discover/tv ignores that sort_by value and falls back to popularity).
+ func TestDiscoverShowsLastAirDatePoolSort(t *testing.T) {
+diff --git a/tmdb/discover_lastair.go b/tmdb/discover_lastair.go
+index 0e3e811..bd0700b 100644
+--- a/tmdb/discover_lastair.go
++++ b/tmdb/discover_lastair.go
+@@ -3,7 +3,9 @@ package tmdb
+ import (
+ 	"fmt"
+ 	"maps"
++	"sort"
+ 	"strconv"
++	"strings"
+ 	"sync"
+ 
+ 	"github.com/jmcvetta/napping"
+@@ -66,10 +68,10 @@ func fillLastAirDates(shows []*Show, language string) {
+ 	wg.Wait()
+ }
+ 
+-// DiscoverShowsLastAir fetches a pool of up to perPage discover/tv results (upstream page order,
+-// starting at page 1) with LastAirDate filled from the /tv/{id} details (list results don't
+-// carry it). Sequential list pages: at most (perPage/20) upstream pages for a 100-item pool.
+-func DiscoverShowsLastAir(params napping.Params, language string, perPage int) ([]*Show, int) {
++// DiscoverShowsPool fetches a pool of up to perPage discover/tv results (upstream page order,
++// starting at page 1). Sequential list pages: at most (perPage/20) upstream pages for a
++// 100-item pool. Patches 0005/0006 re-sort this pool locally (see SortShowPool).
++func DiscoverShowsPool(params napping.Params, language string, perPage int) ([]*Show, int) {
+ 	params["api_key"] = apiKey
+ 	params["language"] = language
+ 	genres := liteGenres([]ListOption{Lite}, func() []*Genre { return GetTVGenres(language) })
+@@ -108,6 +110,98 @@ func DiscoverShowsLastAir(params napping.Params, language string, perPage int) (
+ 	if len(shows) > perPage {
+ 		shows = shows[:perPage]
+ 	}
+-	fillLastAirDates(shows, language)
+ 	return shows, total
+ }
++
++// animePoolSize caps each side of the anime pool (patch 0006): keyword 210024 side and
++// genre-16 + origins side, merged and de-duplicated before the local sort.
++const animePoolSize = 100
++
++// DiscoverShowsAnimePool (Pitare patch 0006): « anime » = keyword 210024 (Japanese productions)
++// OR (genre 16 Animation + with_origin_country=<origins>, e.g. FR for French anime like
++// Dreamland). TMDB discover cannot express that cross-param OR, so two pools are fetched in
++// popularity order, merged by id, locally re-sorted by sortBy, and the requested page is served
++// from the merged pool. total = merged pool size so the pager stays exact.
++func DiscoverShowsAnimePool(params napping.Params, language string, page, limit int, sortBy string) ([]*Show, int) {
++	origins := params["anime_pool"]
++	delete(params, "anime_pool")
++	poolA, _ := DiscoverShowsPool(params, language, animePoolSize)
++	q := napping.Params{}
++	maps.Copy(q, params)
++	delete(q, "with_keywords")
++	q["with_origin_country"] = origins
++	poolB, _ := DiscoverShowsPool(q, language, animePoolSize)
++	seen := map[int]bool{}
++	pool := make([]*Show, 0, len(poolA)+len(poolB))
++	for _, s := range append(poolA, poolB...) {
++		if s == nil || s.ID == 0 || seen[s.ID] {
++			continue
++		}
++		seen[s.ID] = true
++		pool = append(pool, s)
++	}
++	SortShowPool(pool, sortBy, language)
++	start := (page - 1) * limit
++	if start > len(pool) {
++		start = len(pool)
++	}
++	end := min(start+limit, len(pool))
++	return pool[start:end], len(pool)
++}
++
++// SortShowPool sorts a pool of shows locally by a whitelisted sort_by value (patches 0005/0006).
++// last_air_date.* needs the /tv/{id} details (list results don't carry last_air_date).
++func SortShowPool(pool []*Show, sortBy, language string) {
++	if strings.HasPrefix(sortBy, "last_air_date.") {
++		fillLastAirDates(pool, language)
++	}
++	desc := strings.HasSuffix(sortBy, ".desc")
++	sort.SliceStable(pool, func(i, j int) bool {
++		a, b := pool[i], pool[j]
++		switch {
++		case strings.HasPrefix(sortBy, "last_air_date."):
++			if desc {
++				return a.LastAirDate > b.LastAirDate
++			}
++			return a.LastAirDate < b.LastAirDate
++		case strings.HasPrefix(sortBy, "popularity."):
++			pa, pb := popularityOf(a), popularityOf(b)
++			if desc {
++				return pa > pb
++			}
++			return pa < pb
++		case strings.HasPrefix(sortBy, "vote_average."):
++			if desc {
++				return a.VoteAverage > b.VoteAverage
++			}
++			return a.VoteAverage < b.VoteAverage
++		case strings.HasPrefix(sortBy, "vote_count."):
++			if desc {
++				return a.VoteCount > b.VoteCount
++			}
++			return a.VoteCount < b.VoteCount
++		case strings.HasPrefix(sortBy, "release_date."): // shows: first_air_date
++			if desc {
++				return a.FirstAirDate > b.FirstAirDate
++			}
++			return a.FirstAirDate < b.FirstAirDate
++		default: // title.* -> name
++			if desc {
++				return a.Name > b.Name
++			}
++			return a.Name < b.Name
++		}
++	})
++}
++
++// popularityOf reads Entity.RawPopularity (decoded from the list response as float64 or string).
++func popularityOf(s *Show) float64 {
++	switch v := s.RawPopularity.(type) {
++	case float64:
++		return v
++	case string:
++		f, _ := strconv.ParseFloat(v, 64)
++		return f
++	}
++	return 0
++}

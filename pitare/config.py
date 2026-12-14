@@ -40,6 +40,10 @@ class Settings:
     recent_actions: list = field(default_factory=list)  # command palette : dernières actions [action, arg]
     win11_mica: bool = True  # Mica DWM (fond fenêtre translucide, actif seulement en win32 réel Win11)
     win11_frameless: bool = True  # titlebar custom + fenêtre frameless sur Windows (redémarrage requis)
+    # Origines d'animation ajoutées au pool « anime » des listes TMDB (patch daemon 0006 :
+    # with_keywords=210024 OR (genre 16 + with_origin_country=<ces codes>)). JP est déjà
+    # couvert par le keyword ; défaut FR (anime français type Dreamland).
+    anime_tmdb_origins: list = field(default_factory=lambda: ["FR"])
 
 
 def default_config_dir() -> Path:

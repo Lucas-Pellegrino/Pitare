@@ -156,6 +156,25 @@ class SettingsView(QWidget):
         form.addRow(self.ask_subtitles)
 
         # --- Comportement ---
+        form.addRow(self._section(tr("settings.section.anime")))
+        self.origin_boxes = {}
+        origins_row = QWidget()
+        oh = QHBoxLayout(origins_row)
+        oh.setContentsMargins(0, 0, 0, 0)
+        oh.setSpacing(12)
+        for code, label_key in (("JP", "settings.anime.origin.jp"), ("FR", "settings.anime.origin.fr"),
+                                ("CN", "settings.anime.origin.cn"), ("KR", "settings.anime.origin.kr"),
+                                ("TW", "settings.anime.origin.tw")):
+            cb = QCheckBox(tr(label_key))
+            cb.setChecked(code in (settings.anime_tmdb_origins or ["FR"]))
+            self.origin_boxes[code] = cb
+            oh.addWidget(cb)
+        oh.addStretch(1)
+        form.addRow(tr("settings.anime.origins"), origins_row)
+        origins_hint = QLabel(tr("settings.anime.origins.hint"))
+        origins_hint.setWordWrap(True)
+        form.addRow("", origins_hint)
+
         form.addRow(self._section(tr("settings.section.behavior")))
         self.auto_next_ep = QCheckBox(tr("settings.auto_next"))
         self.auto_next_ep.setChecked(settings.auto_next_episode)
@@ -692,5 +711,6 @@ class SettingsView(QWidget):
         self.settings.win11_frameless = self.win11_frameless.isChecked()
         self.settings.win11_mica = self.win11_mica.isChecked()
         self.settings.language = self.language.currentData() or "fr"
+        self.settings.anime_tmdb_origins = [c for c, cb in self.origin_boxes.items() if cb.isChecked()]
         save_settings(self.settings, default_config_dir() / "settings.json")
         self.settings_applied.emit()

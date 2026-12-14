@@ -211,6 +211,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.series)  # index 2
 
         self.anime_tab = AnimeTab(client)
+        self.anime_tab.set_origins(list(getattr(settings, "anime_tmdb_origins", ["FR"])))
         self.stack.addWidget(self.anime_tab)
 
         self.downloads = DownloadsView(client)
@@ -1168,6 +1169,7 @@ class MainWindow(QMainWindow):
 
         set_language(self.settings.language)
         self.client.set_lang(self.settings.language)  # titres/synopsis TMDB dans la langue de l'UI
+        self.anime_tab.set_origins(list(getattr(self.settings, "anime_tmdb_origins", ["FR"])))
         QApplication.instance().setStyleSheet(
             stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode,
                        reduce_motion=self.settings.reduce_motion, mica=self._mica)
