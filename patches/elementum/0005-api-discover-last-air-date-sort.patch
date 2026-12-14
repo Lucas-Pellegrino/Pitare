@@ -97,7 +97,7 @@ index 8e33e02..4ed6b07 100644
  	})
  }
 diff --git a/api/json/discover_test.go b/api/json/discover_test.go
-index e7c9c72..83080ce 100644
+index e7c9c72..b33b0be 100644
 --- a/api/json/discover_test.go
 +++ b/api/json/discover_test.go
 @@ -354,24 +354,145 @@ func TestDiscoverParamsEndpoint(t *testing.T) {
@@ -180,12 +180,12 @@ index e7c9c72..83080ce 100644
 +				{"id":1,"name":"A","first_air_date":"2020-01-01","vote_average":7.0,"vote_count":10,"genre_ids":[16]},
 +				{"id":2,"name":"B","first_air_date":"2021-01-01","vote_average":8.0,"vote_count":20,"genre_ids":[16]},
 +				{"id":3,"name":"C","first_air_date":"2019-01-01","vote_average":6.0,"vote_count":5,"genre_ids":[16]}]}`)
-+		case "/tv/1":
-+			fmt.Fprint(w, `{"id":1,"last_air_date":"2026-12-01"}`)
-+		case "/tv/2":
++		case "/tv/1": // last_episode_to_air prioritaire sur last_air_date
++			fmt.Fprint(w, `{"id":1,"last_air_date":"2026-12-01","last_episode_to_air":{"air_date":"2026-12-11"}}`)
++		case "/tv/2": // fallback last_air_date quand pas de last_episode_to_air
 +			fmt.Fprint(w, `{"id":2,"last_air_date":"2026-12-10"}`)
-+		case "/tv/3":
-+			fmt.Fprint(w, `{"id":3,"last_air_date":"2026-12-05"}`)
++		case "/tv/3": // last_episode_to_air même plus ancien que last_air_date (fiable)
++			fmt.Fprint(w, `{"id":3,"last_air_date":"2026-12-09","last_episode_to_air":{"air_date":"2026-12-05"}}`)
 +		case "/genre/tv/list":
 +			fmt.Fprint(w, `{"genres":[{"id":16,"name":"Animation"}]}`)
 +		default:
@@ -212,11 +212,11 @@ index e7c9c72..83080ce 100644
 +		}
 +		return out
 +	}
-+	if got := ids("last_air_date.desc"); fmt.Sprint(got) != "[2 3 1]" {
-+		t.Errorf("last_air_date.desc = %v, want [2 3 1]", got)
++	if got := ids("last_air_date.desc"); fmt.Sprint(got) != "[1 2 3]" { // 12-11, 12-10, 12-05
++		t.Errorf("last_air_date.desc = %v, want [1 2 3]", got)
 +	}
-+	if got := ids("last_air_date.asc"); fmt.Sprint(got) != "[1 3 2]" {
-+		t.Errorf("last_air_date.asc = %v, want [1 3 2]", got)
++	if got := ids("last_air_date.asc"); fmt.Sprint(got) != "[3 2 1]" {
++		t.Errorf("last_air_date.asc = %v, want [3 2 1]", got)
 +	}
 +}
 +
@@ -252,10 +252,10 @@ index e7c9c72..83080ce 100644
  // Pitare patch 0004: the upstream TMDB request carries with_keywords and air_date verbatim.
 diff --git a/tmdb/discover_lastair.go b/tmdb/discover_lastair.go
 new file mode 100644
-index 0000000..0e3e811
+index 0000000..5ce36b1
 --- /dev/null
 +++ b/tmdb/discover_lastair.go
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,121 @@
 +package tmdb
 +
 +import (
@@ -286,11 +286,15 @@ index 0000000..0e3e811
 +	TotalResults int              `json:"total_results"`
 +}
 +
-+// lastAirDetail is the only field needed from the /tv/{id} detail: discover/tv list results
++// lastAirDetail is what the /tv/{id} detail adds over a list result: discover/tv list results
 +// do NOT carry last_air_date (only first_air_date), so it is fetched per pool item, lightly
-+// (no append_to_response), cached (CacheExpireMedium), 8 at a time.
++// (no append_to_response), cached (CacheExpireMedium), 8 at a time. last_episode_to_air.air_date
++// (computed from the episodes) is preferred over last_air_date, which TMDB sometimes lags behind.
 +type lastAirDetail struct {
-+	LastAirDate string `json:"last_air_date"`
++	LastAirDate      string `json:"last_air_date"`
++	LastEpisodeToAir *struct {
++		AirDate string `json:"air_date"`
++	} `json:"last_episode_to_air"`
 +}
 +
 +// fillLastAirDates fills Show.LastAirDate of the pool from /tv/{id} details, in parallel.
@@ -317,7 +321,11 @@ index 0000000..0e3e811
 +				CacheExpire: cache.CacheExpireMedium,
 +			}
 +			if err := req.Do(); err == nil && d != nil {
-+				shows[i].LastAirDate = d.LastAirDate
++				if d.LastEpisodeToAir != nil && d.LastEpisodeToAir.AirDate != "" {
++					shows[i].LastAirDate = d.LastEpisodeToAir.AirDate
++				} else {
++					shows[i].LastAirDate = d.LastAirDate
++				}
 +			}
 +		}(i, s.ID)
 +	}
