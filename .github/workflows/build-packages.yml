@@ -122,7 +122,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: elementum-windows-x64
-          path: build/bin/elementum.exe
+          path: build/bin  # exe + manifest.json (digest des patches embarqué)
 
   # Factorisation du build daemon linux : mêmes patches, cible linux.
   daemon-linux-amd64:
