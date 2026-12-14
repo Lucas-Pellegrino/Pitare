@@ -55,10 +55,20 @@ def test_clear_oublie_le_hover_sans_rappeler_la_fn(app):
     assert calls == [("a", True)]
 
 
+def _eff_viewport_w(grid):
+    """Largeur effective du viewport (même règle que CarouselList._effective_width)."""
+    from PySide6.QtCore import Qt
+    w = grid.viewport().width()
+    sb = grid.verticalScrollBar()
+    if grid.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded and not sb.isVisible():
+        w -= sb.sizeHint().width()
+    return max(1, w)
+
+
 def _expected_card(w, sp=16):
     from PySide6.QtCore import QSize
     from pitare.ui.carousel import CELL_PAD
-    # avec gridSize = card + CELL_PAD, le wrap est n*cell <= viewport (mesuré)
+    # avec gridSize = card + CELL_PAD, le wrap est n*cell < largeur effective (mesuré)
     w = max(1, w - 1)  # wrap strict
     cols = max(1, w // (200 + CELL_PAD))
     cols = max(cols, -(-w // (300 + CELL_PAD)))
@@ -76,7 +86,7 @@ def test_dynamic_cards_fill_width(app):
     for w in (500, 900, 1400, 2200):
         grid.resize(w, 600)
         app.processEvents()
-        exp = _expected_card(grid.viewport().width())
+        exp = _expected_card(_eff_viewport_w(grid))
         assert grid.card_size() == exp, (w, grid.viewport().width(), grid.card_size(), exp)
         assert grid.iconSize() == exp
         assert 200 <= exp.width() <= 300
@@ -204,7 +214,7 @@ def test_dynamic_cards_refit_on_show_after_hidden_resize(app):
     QTest.qWait(120)
     app.processEvents()
     vp = grid.viewport().width()
-    assert grid.card_size() == _expected_card(vp), (grid.card_size(), vp)
+    assert grid.card_size() == _expected_card(_eff_viewport_w(grid)), (grid.card_size(), vp)
     assert grid.card_size() != size_1400  # le refit a suivi le resize caché
     y0 = grid.visualItemRect(grid.item(0)).y()
     row0 = [grid.visualItemRect(grid.item(i)) for i in range(grid.count())
@@ -212,4 +222,55 @@ def test_dynamic_cards_refit_on_show_after_hidden_resize(app):
     right = max(r.x() + r.width() for r in row0)
     from pitare.ui.carousel import CELL_PAD as _CP
     assert vp - right <= grid.card_size().width() + _CP + grid.spacing() + 2, f"ligne incomplète après retour de fiche: gap={vp - right}"
+    host.close()
+
+def test_dynamic_cards_no_lost_column_when_scrollbar_hidden(app):
+    """Régression 2026-12-13 : avec la scrollbar verticale cachée (peu de lignes),
+    QListView wrappe selon viewport - largeur scrollbar ; si on ne réserve pas cette
+    largeur, on perd une colonne entière (gap ~1 cellule à droite, ex. 235 px à 2560)."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+    from pitare.ui.carousel import CELL_PAD
+
+    grid = CarouselList()
+    grid.setSpacing(16)
+    grid.setViewMode(QListWidget.ViewMode.IconMode)
+    grid.setFlow(QListWidget.Flow.LeftToRight)
+    grid.setWrapping(True)
+    grid.setResizeMode(QListWidget.ResizeMode.Adjust)
+    grid.set_dynamic_cards(True)
+    grid.card_size_changed.connect(
+        lambda size: [grid.item(i).setSizeHint(size + QSize(4, 4)) for i in range(grid.count())])
+    for i in range(24):
+        item = QListWidgetItem()
+        item.setSizeHint(grid.card_size() + QSize(4, 4))
+        grid.addItem(item)
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    lay.addWidget(grid)
+    host.show()
+    QTest.qWait(80)
+    for w, h in ((2242, 1400), (1920, 1200), (1588, 1200), (1200, 1200), (900, 1200)):
+        host.resize(w, h)
+        QTest.qWait(60)
+        app.processEvents()
+        QTest.qWait(60)
+        app.processEvents()
+        vp = grid.viewport().width()
+        eff = _eff_viewport_w(grid)
+        size = grid.card_size()
+        cell = size.width() + CELL_PAD
+        y0 = grid.visualItemRect(grid.item(0)).y()
+        row0 = [grid.visualItemRect(grid.item(i)) for i in range(grid.count())
+                if grid.visualItemRect(grid.item(i)).y() == y0]
+        cols = len(row0)
+        expected_cols = max(1, (eff - 1) // cell)
+        assert cols == expected_cols, f"w={w} vp={vp} eff={eff} cell={cell}: cols={cols} != {expected_cols}"
+        right = max(r.x() + r.width() for r in row0)
+        gap = vp - right
+        assert gap < cell, f"w={w}: gap résiduel {gap} >= une cellule {cell} (colonne perdue)"
+        assert row0[0].x() <= cell // 2 + 2, f"marge gauche trop grande: {row0[0].x()}"
     host.close()

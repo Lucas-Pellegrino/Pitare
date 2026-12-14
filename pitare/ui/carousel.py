@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QSize, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QListWidget
 
 from .thumbnails import CARD_SIZE
@@ -76,9 +76,10 @@ class CarouselList(QListWidget):
         self.card_size_changed.emit(size)
 
     def _compute_card_size(self, w: int) -> QSize:
-        # Avec gridSize posé, QListView IconMode wrappe si n*cell > viewport (mesuré
-        # offscreen) : on calcule la card pour que n*cell remplisse exactement la
-        # largeur (gap résiduel < 1 px par colonne), cell = card + CELL_PAD.
+        # w = largeur effective (cf. _effective_width) ; avec gridSize posé, QListView
+        # IconMode wrappe si n*cell >= w (mesuré offscreen, wrap strict) : on calcule
+        # la card pour que n*cell remplisse la largeur (gap résiduel < 1 cellule),
+        # cell = card + CELL_PAD.
         w = max(1, w - 1)  # wrap strict : n*cell < viewport
         cols = max(1, w // (CARD_MIN_W + CELL_PAD))
         cols = max(cols, -(-w // (CARD_MAX_W + CELL_PAD)))  # assez de colonnes pour rester <= max
@@ -86,10 +87,24 @@ class CarouselList(QListWidget):
         cw = max(CARD_MIN_W, min(CARD_MAX_W, cw))
         return QSize(cw, round(cw * 267 / 200))
 
+    def _effective_width(self) -> int:
+        """Largeur de layout réelle du QListView IconMode (mesuré offscreen 2026-12-13) :
+        le wrap se fait selon viewport - largeur de la scrollbar verticale MÊME quand elle
+        est cachée (policy AsNeeded) : cols = (eff - 1) // gridSize.width(). On réserve
+        cette largeur pour ne pas perdre une colonne (gap d'une cellule entière à droite).
+        Quand la scrollbar est visible, le viewport l'exclut déjà : rien à retrancher,
+        et la largeur effective ne dépend plus de la visibilité -> pas d'oscillation."""
+        w = self.viewport().width()
+        sb = self.verticalScrollBar()
+        if (self.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+                and not sb.isVisible()):
+            w -= sb.sizeHint().width()
+        return max(1, w)
+
     def _refit(self) -> None:
         if not self._dynamic_cards or self._refitting:
             return
-        w = self.viewport().width()
+        w = self._effective_width()
         now = time.monotonic()
         self._refit_times = [t for t in self._refit_times if now - t < 0.5]
         big_change = abs(w - self._last_refit_w) > 8
