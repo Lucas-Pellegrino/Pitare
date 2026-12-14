@@ -797,7 +797,7 @@ def test_play_failed_never_modal_in_offscreen(app):
     window = MainWindow(load_settings(), client, Player("mpv"))
     notified = []
     window.notify = lambda msg, kind="info": notified.append((msg, kind))
-    window._on_play_failed("boom")  # ne doit pas avorter en offscreen
+    window._on_play_failed(window._play_generation, "boom")  # ne doit pas avorter en offscreen
     assert notified and notified[0][1] == "error"
     window._on_stop()
 
