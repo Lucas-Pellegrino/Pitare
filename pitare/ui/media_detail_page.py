@@ -38,7 +38,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
 from ..media import format_size
-from .card_grid import CardGrid
+from .card_grid import CardGrid, CardItem
 from .rows import NumericTableItem
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_for, placeholder_pixmap
 
@@ -1110,7 +1110,7 @@ class MediaDetailPage(QWidget):
             items += [s for s in (credits.get("shows") or []) if isinstance(s, dict)]
             for m in items:
                 r = ElementumClient._media_to_result(m)
-                item = QListWidgetItem()
+                item = CardItem()
                 item.setSizeHint(self.person_grid.card_size() + QSize(4, 4))
                 item.setData(Qt.ItemDataRole.UserRole, r)
                 item.setToolTip(r.title)

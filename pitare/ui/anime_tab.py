@@ -40,7 +40,7 @@ from ..anime import (
 from ..config import default_config_dir
 from ..daemon.client import ElementumClient, TorrentResult
 from ..i18n import tr
-from .card_grid import CardGrid
+from .card_grid import CardGrid, CardItem
 from .filter_chips import FilterChips, filter_pair
 from .genre_picker import GenrePicker
 from .flow_layout import FlowLayout
@@ -905,7 +905,7 @@ class AnimeTab(QWidget):
                 tmdb_id = self.resolver.resolve(e)
                 r = anime_to_result(e, tmdb_id)
                 cover = e.cover
-            item = QListWidgetItem()
+            item = CardItem()
             item.setSizeHint(self.grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)

@@ -34,6 +34,23 @@ def card_height(card_w: int) -> int:
     return round(card_w * 267 / 200)
 
 
+class CardItem(QListWidgetItem):
+    """QListWidgetItem d'une CardGrid : setIcon rafraîchit aussi la QLabel Card associée.
+
+    Les sites tiennent l'item BRUT (pas le proxy) et recomposent l'icône via
+    item.setIcon (rendu initial, arrivée des vignettes, rethème, refit) : sans ce
+    lien, la carte visible ne se mettait à jour qu'au hover (chemin proxy) ou au
+    resize — les cards restaient grises au changement de page (vu 2026-12-14).
+    """
+
+    _card: "Card | None" = None
+
+    def setIcon(self, icon: QIcon) -> None:
+        super().setIcon(icon)
+        if self._card is not None:
+            self._card.refresh_pixmap()
+
+
 class _CardItemProxy:
     """Façade QListWidgetItem d'une carte : setIcon/setData/... délégués à l'item\r
     réel, et setIcon rafraîchit en plus le pixmap de la carte."""
@@ -183,6 +200,8 @@ class CardGrid(QScrollArea):
         proxy = _CardItemProxy(item, None)
         card = Card(self, proxy)
         proxy._card = card
+        if isinstance(item, CardItem):
+            item._card = card  # setIcon sur l'item brut rafraîchit la carte
         self._items.append(proxy)
         self._cards.append(card)
         self._lay.addWidget(card, 0, len(self._items) - 1)
@@ -197,6 +216,10 @@ class CardGrid(QScrollArea):
     def clear(self):
         self._hover_item = None
         self._current = -1
+        for proxy in self._items:
+            raw = proxy._item
+            if isinstance(raw, CardItem):
+                raw._card = None  # l'item ne doit plus rafraîchir une carte détruite
         for card in self._cards:
             self._lay.removeWidget(card)
             card.deleteLater()

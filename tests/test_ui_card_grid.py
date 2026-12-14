@@ -14,7 +14,7 @@ from PySide6.QtCore import QSize, Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication, QListWidgetItem, QVBoxLayout, QWidget  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from pitare.ui.card_grid import GAP, CARD_MAX_W, CARD_MIN_W, CardGrid, card_height  # noqa: E402
+from pitare.ui.card_grid import GAP, CARD_MAX_W, CARD_MIN_W, CardGrid, CardItem, card_height  # noqa: E402
 from pitare.ui.thumbnails import CARD_SIZE  # noqa: E402
 
 
@@ -43,6 +43,34 @@ def _rows(grid):
         r = grid.visualItemRect(grid.item(i))
         rows.setdefault(r.y(), []).append(r)
     return [sorted(v, key=lambda r: r.x()) for _k, v in sorted(rows.items())]
+
+
+def test_card_item_seticon_sur_item_brut_rafraichit_la_card(app):
+    """Régression 2026-12-14 : les sites tiennent l'item BRUT et recomposent via
+    item.setIcon (rendu initial, vignette arrivée, rethème, refit). Sans le lien
+    CardItem._card, la QLabel Card restait grise au repos (pixmap mis à jour
+    seulement au hover via le proxy) — « cards grisées au changement de page »."""
+    from PySide6.QtGui import QColor, QIcon, QPixmap
+
+    host = QWidget()
+    lay = QVBoxLayout(host)
+    lay.setContentsMargins(0, 0, 0, 0)
+    grid = CardGrid()
+    grid.set_grid_mode(True)
+    lay.addWidget(grid)
+    host.resize(1200, 800)
+    host.show()
+    QTest.qWait(20)
+    item = CardItem()
+    grid.addItem(item)
+    pix = QPixmap(grid.card_size())
+    pix.fill(QColor(200, 30, 30))
+    item.setIcon(QIcon(pix))  # appel sur l'item brut, comme dans anime_tab/catalogue/...
+    card = grid._cards[0]
+    assert card.pixmap() is not None and not card.pixmap().isNull(),         "setIcon sur l'item brut doit rafraîchir la carte visible"
+    # clear() doit détacher la carte de l'item (plus de refresh sur item détruit)
+    grid.clear()
+    assert item._card is None
 
 
 def test_hover_recompose_et_restauration(app):

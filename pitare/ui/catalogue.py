@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
-from .card_grid import CardGrid
+from .card_grid import CardGrid, CardItem
 from .filter_chips import FilterChips, filter_pair
 from .genre_picker import GenrePicker
 from .flow_layout import FlowLayout
@@ -803,7 +803,7 @@ class CatalogueWidget(QWidget):
         self._thumb_items.clear()
         shown = items[self.page * PAGE_SIZE : (self.page + 1) * PAGE_SIZE]
         for r in shown:
-            item = QListWidgetItem()
+            item = CardItem()
             item.setSizeHint(self.grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)

@@ -41,7 +41,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams
 from ..i18n import tr
 from ..media import format_size
-from .card_grid import CardGrid
+from .card_grid import CardGrid, CardItem
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
 from .section import CollapsibleSection
@@ -950,7 +950,7 @@ class SearchTab(QWidget):
         self.trend_grid.clear()
         self._home_thumb_items.clear()
         for r in results:
-            item = QListWidgetItem()
+            item = CardItem()
             item.setSizeHint(self.trend_grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)
@@ -1189,7 +1189,7 @@ class SearchTab(QWidget):
         grid.clear()
         thumb_map.clear()
         for r in items:
-            item = QListWidgetItem()
+            item = CardItem()
             item.setSizeHint(grid.card_size() + QSize(4, 4))
             item.setData(Qt.ItemDataRole.UserRole, r)
             item.setToolTip(r.title)

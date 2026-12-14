@@ -32,7 +32,7 @@ from ..daemon.client import TorrentResult
 from ..i18n import tr, tr_plural
 from ..library import Library
 from . import icons as ui_icons
-from .card_grid import CardGrid
+from .card_grid import CardGrid, CardItem
 from .empty_state import ICON_COLOR
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_pixmap
@@ -317,7 +317,7 @@ class LibraryView(QWidget):
             self._card_icon(item)
 
     def _add_card(self, grid: QListWidget, w: dict) -> None:
-        item = QListWidgetItem()
+        item = CardItem()
         item.setSizeHint(grid.card_size() + QSize(4, 4))
         item.setData(Qt.ItemDataRole.UserRole, w)
         title = w.get("last_title") or w.get("title") or w.get("work_key", "?")
