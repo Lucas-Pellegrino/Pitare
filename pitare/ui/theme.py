@@ -361,6 +361,14 @@ QListWidget#cardGrid::item:selected {{
     border: 2px solid {t['accent']};
     background: {t['accent_soft']};
 }}
+CardGrid#cardGrid {{ background: transparent; border: none; outline: none; }}
+CardGrid#cardGrid QLabel#cardGridCard {{
+    background: transparent;
+    border: 2px solid {t['border']};
+    border-radius: 0;
+    padding: 0px;
+}}
+CardGrid#cardGrid QLabel#cardGridCard:hover {{ border: 2px solid {t['accent']}; background: {t['surface_2']}; }}
 
 /* --- header de section repliable --- */
 QWidget#sectionHeader {{ border-radius: {r['sm']}px; }}

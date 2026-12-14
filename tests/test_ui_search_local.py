@@ -106,11 +106,11 @@ def test_grids_single_click_open_media(app, tmp_path, monkeypatch):
     tab.play_requested.connect(played.append)
 
     tab.grid.setCurrentRow(0)
-    tab.grid.clicked.emit(tab.grid.model().index(0, 0))
+    tab.grid.clicked.emit(tab.grid.item(0))
     tab.anime_grid.setCurrentRow(0)
-    tab.anime_grid.clicked.emit(tab.anime_grid.model().index(0, 0))
+    tab.anime_grid.clicked.emit(tab.anime_grid.item(0))
     tab.local_grid.setCurrentRow(0)
-    tab.local_grid.clicked.emit(tab.local_grid.model().index(0, 0))
+    tab.local_grid.clicked.emit(tab.local_grid.item(0))
 
     assert opened == [r_media, r_anime]
     assert played == [r_local]  # entree locale avec uri : lecture directe au simple clic

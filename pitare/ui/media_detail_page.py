@@ -38,7 +38,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
 from ..media import format_size
-from .carousel import CarouselList
+from .card_grid import CardGrid
 from .rows import NumericTableItem
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_for, placeholder_pixmap
 
@@ -302,20 +302,10 @@ class MediaDetailPage(QWidget):
         self.streams_table.setMinimumHeight(320)
 
         # page personne : grille de cartes (filmographie) — masquée hors vue "person"
-        self.person_grid = CarouselList()
+        self.person_grid = CardGrid()
         self.person_grid.setObjectName("cardGrid")
-        self.person_grid.setViewMode(QListWidget.ViewMode.IconMode)
-        self.person_grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
-        self.person_grid.setWrapping(True)
-        self.person_grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)  # scroll vertical
-        self.person_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
-        self.person_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.person_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.person_grid.setIconSize(CARD_SIZE)
-        self.person_grid.setSpacing(16)
-        self.person_grid.setWordWrap(True)
+        self.person_grid.set_grid_mode(True)  # grille pleine largeur, colonnes explicites (2026-12-14)
         self.person_grid.set_card_icon_fn(self._person_card_icon)  # hover : overlay + meta
-        self.person_grid.set_dynamic_cards(True)  # cards pleine largeur (2026-12-13)
         self.person_grid.card_size_changed.connect(self._refit_person_cards)
         self.person_grid.clicked.connect(self._on_person_card_clicked)
         self.person_grid.itemActivated.connect(self._on_person_card_clicked)

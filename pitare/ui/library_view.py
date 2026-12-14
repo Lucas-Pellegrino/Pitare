@@ -32,7 +32,7 @@ from ..daemon.client import TorrentResult
 from ..i18n import tr, tr_plural
 from ..library import Library
 from . import icons as ui_icons
-from .carousel import CarouselList
+from .card_grid import CardGrid
 from .empty_state import ICON_COLOR
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_pixmap
@@ -165,23 +165,14 @@ class LibraryView(QWidget):
 
     # --- structure -------------------------------------------------------------
 
-    def _make_grid(self) -> QListWidget:
-        grid = CarouselList()
+    def _make_grid(self) -> CardGrid:
+        grid = CardGrid()
         grid.setObjectName("cardGrid")
-        grid.setViewMode(QListWidget.ViewMode.IconMode)
-        grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
         # carrousel par défaut : une ligne horizontale scrollable (voir _apply_grid_flow)
-        grid.setFlow(QListWidget.Flow.LeftToRight)
-        grid.setWrapping(False)
-        grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        grid.setResizeMode(QListWidget.ResizeMode.Adjust)
-        grid.setIconSize(CARD_SIZE)
-        grid.setSpacing(16)
-        grid.setWordWrap(True)
+        grid.set_grid_mode(False)
         grid.setMinimumHeight(CARD_SIZE.height() + 24)
         grid.set_card_icon_fn(self._card_icon)  # hover : overlay + meta (2026-12-13)
-        grid.card_size_changed.connect(lambda size, g=grid: self._refit_grid(g, size))  # cards dynamiques (2026-12-13)
+        grid.card_size_changed.connect(lambda size, g=grid: self._refit_grid(g, size))
         grid.clicked.connect(lambda _idx, g=grid: self._on_card_clicked(g))
         grid.itemActivated.connect(lambda _it, g=grid: self._on_card_clicked(g))  # Entrée clavier
         grid.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -200,17 +191,8 @@ class LibraryView(QWidget):
         grid = self.sections.get(key)
         if grid is None:
             return
-        if self._grid_mode.get(key, False):
-            grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
-            grid.setWrapping(True)
-            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            grid.set_dynamic_cards(True)  # cards pleine largeur en mode grille (2026-12-13)
-        else:
-            grid.setFlow(QListWidget.Flow.LeftToRight)
-            grid.setWrapping(False)
-            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-            grid.set_dynamic_cards(False)  # carrousel : taille fixe CARD_SIZE
-        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        grid.set_grid_mode(bool(self._grid_mode.get(key, False)))  # grille pleine largeur / carrousel (2026-12-14)
+        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # scroll externe (QScrollArea parent)
 
     # --- contenu ---------------------------------------------------------------
 

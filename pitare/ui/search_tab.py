@@ -41,7 +41,7 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams
 from ..i18n import tr
 from ..media import format_size
-from .carousel import CarouselList
+from .card_grid import CardGrid
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
 from .section import CollapsibleSection
@@ -186,19 +186,10 @@ class SearchTab(QWidget):
         layout.addWidget(self.skeletons)
 
         def _make_grid():
-            grid = CarouselList()
+            grid = CardGrid()
             grid.setObjectName("cardGrid")
-            grid.setViewMode(QListWidget.ViewMode.IconMode)
-            grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
             # carrousel par défaut : une ligne horizontale scrollable (voir _apply_grid_flow)
-            grid.setFlow(QListWidget.Flow.LeftToRight)
-            grid.setWrapping(False)
-            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-            grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            grid.setResizeMode(QListWidget.ResizeMode.Adjust)
-            grid.setIconSize(CARD_SIZE)
-            grid.setSpacing(16)
-            grid.setWordWrap(True)
+            grid.set_grid_mode(False)
             return grid
 
         def _make_section(title_key: str, key: str, allow_grid: bool = False, container=None):
@@ -896,18 +887,9 @@ class SearchTab(QWidget):
         self.sec_trends.header.grid_toggled.connect(lambda g: self._on_grid_toggled("home_trends", g))
         v.addWidget(self.sec_trends)
         self.trend_title = self.sec_trends.header.title_label  # compat (titre seul, pas de compteur)
-        self.trend_grid = CarouselList()
+        self.trend_grid = CardGrid()
         self.trend_grid.setObjectName("cardGrid")
-        self.trend_grid.setViewMode(QListWidget.ViewMode.IconMode)
-        self.trend_grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)
-        self.trend_grid.setFlow(QListWidget.Flow.LeftToRight)  # carrousel : une ligne horizontale
-        self.trend_grid.setWrapping(False)
-        self.trend_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        self.trend_grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.trend_grid.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.trend_grid.setIconSize(CARD_SIZE)
-        self.trend_grid.setSpacing(16)
-        self.trend_grid.setWordWrap(True)
+        self.trend_grid.set_grid_mode(False)  # carrousel : une ligne horizontale
         self.trend_grid.clicked.connect(self._on_trend_clicked)
         self.trend_grid.itemActivated.connect(self._on_trend_clicked)  # Entrée clavier
         self.sec_trends.add_body(self.trend_grid)
@@ -1299,17 +1281,8 @@ class SearchTab(QWidget):
         }.get(key)
         if grid is None:
             return
-        if self._grid_mode.get(key, False):
-            grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : wrap en lignes (row-major)
-            grid.setWrapping(True)
-            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            grid.set_dynamic_cards(True)  # cards pleine largeur en mode grille (2026-12-13)
-        else:
-            grid.setFlow(QListWidget.Flow.LeftToRight)
-            grid.setWrapping(False)
-            grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-            grid.set_dynamic_cards(False)  # carrousel : taille fixe CARD_SIZE
-        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        grid.set_grid_mode(bool(self._grid_mode.get(key, False)))  # grille pleine largeur / carrousel (2026-12-14)
+        grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # scroll externe (QScrollArea parent)
 
     def _claim_open(self, key: str, delay: float = 0.5) -> bool:
         """Debounce : un double-clic émet 2-3 signaux (clicked x2 + activated) -> 1 ouverture."""
@@ -1324,7 +1297,6 @@ class SearchTab(QWidget):
 
         Carrousel = hauteur d'une seule carte ; grille complète = lignes selon largeur.
         """
-        cols = max(1, (self.scroll.viewport().width() - 8) // (CARD_SIZE.width() + 16))
         for key, grid, items in (
             ("local", self.local_grid, self._local_results),
             ("media", self.grid, self._filtered_tmdb()),
@@ -1333,22 +1305,25 @@ class SearchTab(QWidget):
             n = len(items)
             if not n or self._collapsed.get(key):
                 continue
+            card = grid.card_size()  # dynamique en mode grille (2026-12-14)
             if self._grid_mode.get(key):
+                cols = max(1, (self.scroll.viewport().width() - 8) // (card.width() + 16))
                 rows = -(-n // cols)
-                grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
+                grid.setFixedHeight(rows * (card.height() + 16))
             else:
-                grid.setFixedHeight(CARD_SIZE.height() + 4 + 8)  # carrousel : une ligne
+                grid.setFixedHeight(card.height() + 8)  # carrousel : une ligne
         if not self._collapsed.get("raw"):
             self.table.setFixedHeight(min(self.table.rowCount(), RAW_MAX_ROWS) * 30 + 36)
         # accueil : grille des tendances
         n_trends = self.trend_grid.count()
         if n_trends and not self._collapsed.get("home_trends"):
+            tcard = self.trend_grid.card_size()
             if self._grid_mode.get("home_trends"):
-                hcols = max(1, (self.home_scroll.viewport().width() - 56) // (CARD_SIZE.width() + 16))
+                hcols = max(1, (self.home_scroll.viewport().width() - 56) // (tcard.width() + 16))
                 rows = -(-n_trends // hcols)
-                self.trend_grid.setFixedHeight(rows * (CARD_SIZE.height() + 4 + 16))
+                self.trend_grid.setFixedHeight(rows * (tcard.height() + 16))
             else:
-                self.trend_grid.setFixedHeight(CARD_SIZE.height() + 4 + 8)
+                self.trend_grid.setFixedHeight(tcard.height() + 8)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

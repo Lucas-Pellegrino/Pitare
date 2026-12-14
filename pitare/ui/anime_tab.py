@@ -40,7 +40,7 @@ from ..anime import (
 from ..config import default_config_dir
 from ..daemon.client import ElementumClient, TorrentResult
 from ..i18n import tr
-from .carousel import CarouselList
+from .card_grid import CardGrid
 from .filter_chips import FilterChips, filter_pair
 from .genre_picker import GenrePicker
 from .flow_layout import FlowLayout
@@ -333,20 +333,10 @@ class AnimeTab(QWidget):
         # pas de QGraphicsDropShadowEffect ici : sur un enfant positionné
         # manuellement (hors layout), l'effet empeche le widget d'etre peint.
 
-        self.grid = CarouselList()
+        self.grid = CardGrid()
         self.grid.setObjectName("cardGrid")
         self.grid.set_card_icon_fn(self._card_icon)  # hover : overlay + meta (2026-12-13)
-        self.grid.setViewMode(QListWidget.ViewMode.IconMode)
-        self.grid.setFlow(QListWidget.Flow.LeftToRight)  # vraie grille : les lignes wrappent (row-major)
-        self.grid.setWrapping(True)
-        self.grid.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)  # scroll vertical
-        self.grid.setDragDropMode(QListWidget.DragDropMode.NoDragDrop)  # les cartes ne se deplacent pas
-        self.grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # la grille s'ajuste en largeur
-        self.grid.setResizeMode(QListWidget.ResizeMode.Adjust)
-        self.grid.setIconSize(CARD_SIZE)
-        self.grid.setSpacing(16)
-        self.grid.setWordWrap(True)
-        self.grid.set_dynamic_cards(True)  # cards pleine largeur (2026-12-13)
+        self.grid.set_grid_mode(True)  # grille pleine largeur, colonnes explicites (2026-12-14)
         self.grid.card_size_changed.connect(self._refit_cards)
         self.grid.clicked.connect(self._on_open)
         self.grid.itemActivated.connect(self._on_open)  # Entrée clavier
