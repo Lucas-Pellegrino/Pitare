@@ -1,0 +1,276 @@
+diff --git a/api/json/build_digest.txt b/api/json/build_digest.txt
+new file mode 100644
+index 0000000..9001211
+--- /dev/null
++++ b/api/json/build_digest.txt
+@@ -0,0 +1 @@
++dev
+\ No newline at end of file
+diff --git a/api/json/build_info.go b/api/json/build_info.go
+new file mode 100644
+index 0000000..9cd9f66
+--- /dev/null
++++ b/api/json/build_info.go
+@@ -0,0 +1,19 @@
++package jsonapi
++
++import (
++	_ "embed"
++	"net/http"
++
++	"github.com/gin-gonic/gin"
++)
++
++//go:embed build_digest.txt
++var buildDigest string
++
++// BuildInfo : GET /api/build_info (Pitare patch 0008) — identite du binaire :
++// digest ordonne (sha256) des patches Pitare appliques au build, injecte par la CI
++// (build_digest.txt regenere avant `make`). Un client qui trouve un daemon deja
++// lance sur le port peut comparer ce digest a celui attendu et refuser un daemon stale.
++func (Server) BuildInfo(c *gin.Context) {
++	c.JSON(http.StatusOK, gin.H{"patches_digest": buildDigest})
++}
+diff --git a/api/json/build_info_test.go b/api/json/build_info_test.go
+new file mode 100644
+index 0000000..2eaf2b9
+--- /dev/null
++++ b/api/json/build_info_test.go
+@@ -0,0 +1,23 @@
++package jsonapi
++
++import (
++	"encoding/json"
++	"net/http"
++	"testing"
++)
++
++// Pitare patch 0008: GET /api/build_info repond 200 avec patches_digest (embed "dev" en test).
++func TestBuildInfoEndpoint(t *testing.T) {
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/build_info")
++	if w.Code != http.StatusOK {
++		t.Fatalf("status %d: %s", w.Code, w.Body)
++	}
++	var body map[string]string
++	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
++		t.Fatalf("decode: %v: %s", err, w.Body)
++	}
++	if body["patches_digest"] == "" {
++		t.Errorf("patches_digest vide: %v", body)
++	}
++}
+diff --git a/api/json/discover.go b/api/json/discover.go
+index 35a8c73..e24874f 100644
+--- a/api/json/discover.go
++++ b/api/json/discover.go
+@@ -6,6 +6,7 @@ import (
+ 	"sort"
+ 	"strconv"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/gin-gonic/gin"
+ 	"github.com/jmcvetta/napping"
+@@ -23,6 +24,8 @@ var discoverYearRe = regexp.MustCompile(`^\d{4}$`)
+ // with_keywords/without_keywords (comma = AND, pipe = OR, like with_genres).
+ var discoverDateRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
+ var discoverKeywordsRe = regexp.MustCompile(`^[\d|,]+$`)
++// genre ids valides aussi (with_genres/without_genres) — revue 2026-12-15, constat #13
++var discoverGenresRe = regexp.MustCompile(`^[\d|,]+$`)
+ 
+ // Pitare patch 0006: anime_pool = comma-separated 2-letter origin country codes (uppercased).
+ var discoverOriginsRe = regexp.MustCompile(`^[A-Z]{2}(,[A-Z]{2})*$`)
+@@ -54,7 +57,7 @@ func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure)
+ 		dateField, titleField = "first_air_date", "name"
+ 	}
+ 	p := napping.Params{}
+-	keys := []string{"with_genres", "with_original_language", "with_origin_country",
++	keys := []string{"with_genres", "without_genres", "with_original_language", "with_origin_country",
+ 		"with_keywords", "without_keywords", "vote_average.gte", "vote_count.gte"}
+ 	if mediaType == "movies" {
+ 		keys = append(keys, "with_cast")
+@@ -67,6 +70,9 @@ func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure)
+ 		if (k == "with_keywords" || k == "without_keywords") && !discoverKeywordsRe.MatchString(v) {
+ 			return nil, bad(k + " must be keyword ids (digits, comma=AND, pipe=OR)")
+ 		}
++		if (k == "with_genres" || k == "without_genres") && !discoverGenresRe.MatchString(v) {
++			return nil, bad(k + " must be genre ids (digits, comma=AND, pipe=OR)")
++		}
+ 		p[k] = v
+ 	}
+ 	for _, k := range []string{"date.gte", "date.lte"} {
+@@ -85,6 +91,10 @@ func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure)
+ 				p[dateField+".lte"] = v + "-12-31"
+ 			}
+ 		case discoverDateRe.MatchString(v):
++			// la shape YYYY-MM-DD ne suffit pas (2020-13-45 matche) : time.Parse valide le calendrier (constat #11)
++			if _, err := time.Parse("2006-01-02", v); err != nil {
++				return nil, bad(k + " must be a valid date (YYYY-MM-DD)")
++			}
+ 			p[dateField+"."+strings.TrimPrefix(k, "date.")] = v
+ 		default:
+ 			return nil, bad(k + " must be a year (YYYY) or a date (YYYY-MM-DD)")
+@@ -100,6 +110,9 @@ func discoverParams(c *gin.Context, mediaType string) (napping.Params, *failure)
+ 			if !discoverDateRe.MatchString(v) {
+ 				return nil, bad(k + " must be a date (YYYY-MM-DD)")
+ 			}
++			if _, err := time.Parse("2006-01-02", v); err != nil {
++				return nil, bad(k + " must be a valid date (YYYY-MM-DD)")
++			}
+ 			p[k] = v
+ 		}
+ 	}
+@@ -222,7 +235,7 @@ func (Server) DiscoverShows(c *gin.Context) {
+ // discoverSupportedParams lists the query params accepted by /api/{movies|shows}/discover
+ // for the given media type (patch 0004).
+ func discoverSupportedParams(mediaType string) []string {
+-	keys := []string{"with_genres", "with_original_language", "with_origin_country",
++	keys := []string{"with_genres", "without_genres", "with_original_language", "with_origin_country",
+ 		"with_keywords", "without_keywords", "vote_average.gte", "vote_count.gte",
+ 		"date.gte", "date.lte", "sort_by", "page", "limit", "lang"}
+ 	if mediaType == "movies" {
+diff --git a/api/json/discover_test.go b/api/json/discover_test.go
+index 9f903e8..fd57573 100644
+--- a/api/json/discover_test.go
++++ b/api/json/discover_test.go
+@@ -345,6 +345,33 @@ func TestDiscoverParamsFullDate(t *testing.T) {
+ 	if _, f := discoverParams(discoverContext("date.gte=2020-13-45"), "movies"); f == nil {
+ 		t.Error("invalid date must fail 400")
+ 	}
++	// calendrier reel : 2021 n'est pas bissextile, 2020 oui (constat #11)
++	if _, f := discoverParams(discoverContext("date.gte=2021-02-29"), "movies"); f == nil {
++		t.Error("2021-02-29 must fail 400 (not a leap year)")
++	}
++	if p, f := discoverParams(discoverContext("date.gte=2020-02-29"), "movies"); f != nil || p["primary_release_date.gte"] != "2020-02-29" {
++		t.Errorf("2020-02-29 must be accepted: %v (fail %v)", p, f)
++	}
++	if _, f := discoverParams(discoverContext("air_date.gte=2026-02-30"), "shows"); f == nil {
++		t.Error("air_date 2026-02-30 must fail 400")
++	}
++}
++
++// without_genres whitelisted + genre ids valides (revue 2026-12-15, constat #13).
++func TestDiscoverParamsWithoutGenres(t *testing.T) {
++	p, f := discoverParams(discoverContext("with_genres=16&without_genres=18,35"), "shows")
++	if f != nil {
++		t.Fatalf("unexpected failure: %+v", f)
++	}
++	if p["with_genres"] != "16" || p["without_genres"] != "18,35" {
++		t.Errorf("genres = %v / %v (all: %v)", p["with_genres"], p["without_genres"], p)
++	}
++	if _, f := discoverParams(discoverContext("without_genres=16;DROP"), "shows"); f == nil {
++		t.Error("invalid without_genres must fail 400 before any upstream call")
++	}
++	if _, f := discoverParams(discoverContext("with_genres=abc"), "movies"); f == nil {
++		t.Error("invalid with_genres must fail 400")
++	}
+ }
+ 
+ // Pitare patch 0004: GET /api/discover/params exposes the supported params per media type.
+@@ -362,7 +389,7 @@ func TestDiscoverParamsEndpoint(t *testing.T) {
+ 	if err := json.Unmarshal(body["shows"], &shows); err != nil {
+ 		t.Fatalf("decode shows: %v", err)
+ 	}
+-	for _, want := range []string{"with_keywords", "without_keywords", "air_date.gte", "air_date.lte", "anime_pool"} {
++	for _, want := range []string{"with_keywords", "without_keywords", "without_genres", "air_date.gte", "air_date.lte", "anime_pool"} {
+ 		found := false
+ 		for _, s := range shows {
+ 			if s == want {
+@@ -653,3 +680,26 @@ func TestDiscoverShowsHandlerForwardsKeywordsAndAirDate(t *testing.T) {
+ 		t.Errorf("upstream discover params = %v", *disco)
+ 	}
+ }
++
++// Une page du pool en echec -> 502, pas un pool partiel presente comme complet (revue 2026-12-15, constat #12).
++func TestDiscoverShowsPoolPartialPageFailureIsError(t *testing.T) {
++	stubDiscover(t, func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/discover/tv":
++			if r.URL.Query().Get("page") == "2" {
++				http.Error(w, "boom", http.StatusInternalServerError)
++				return
++			}
++			fmt.Fprint(w, `{"page":1,"total_pages":5,"total_results":100,"results":[{"id":1,"name":"A","genre_ids":[16],"vote_average":7,"vote_count":10}]}`)
++		case "/genre/tv/list":
++			fmt.Fprint(w, `{"genres":[{"id":16,"name":"Animation"}]}`)
++		default:
++			http.NotFound(w, r)
++		}
++	})
++	r := discoverEngine()
++	w := getDiscover(t, r, "/api/shows/discover?sort_by=last_air_date.desc&limit=20")
++	if w.Code != http.StatusBadGateway {
++		t.Errorf("partial pool must be 502, got %d: %s", w.Code, w.Body)
++	}
++}
+diff --git a/api/json/search_torrents.go b/api/json/search_torrents.go
+index 7986396..b7fd60a 100644
+--- a/api/json/search_torrents.go
++++ b/api/json/search_torrents.go
+@@ -6,6 +6,7 @@ import (
+ 	"net/http"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 
+ 	"github.com/cespare/xxhash/v2"
+ 	"github.com/gin-gonic/gin"
+@@ -47,13 +48,18 @@ func (Server) SearchTorrents(c *gin.Context) {
+ 	c.Header("Cache-Control", "no-cache")
+ 	w := c.Writer
+ 	flusher, _ := w.(http.Flusher)
++	// onResults est appele hors mutex depuis chaque goroutine provider (patch 0002) :
++	// writeMu serialise les ecritures NDJSON, sinon lignes entrelacees / race (revue 2026-12-15, constat #10).
++	var writeMu sync.Mutex
+ 	writeLine := func(v any) {
+ 		b, err := json.Marshal(v)
+ 		if err != nil {
+ 			return
+ 		}
++		b = append(b, '\n')
++		writeMu.Lock()
++		defer writeMu.Unlock()
+ 		w.Write(b)
+-		w.Write([]byte("\n"))
+ 		if flusher != nil {
+ 			flusher.Flush()
+ 		}
+@@ -61,7 +67,8 @@ func (Server) SearchTorrents(c *gin.Context) {
+ 
+ 	q := burst.Query{Method: "general", Title: query, Titles: map[string]string{"source": query, "original": query}}
+ 	q.Language = strings.ToLower(strings.SplitN(config.Get().Language, "-", 2)[0])
+-	ctx, cancel := context.WithTimeout(context.Background(), providers.SearchTimeout())
++	// la deconnexion HTTP du client annule la recherche (avant : context.Background() — constat #10, revue 2026-12-15)
++	ctx, cancel := context.WithTimeout(c.Request.Context(), providers.SearchTimeout())
+ 	defer cancel()
+ 	results := burst.Search(ctx, providers.ProvidersDir(), q, func(done, total int, waiting []string) {
+ 		writeLine(map[string]any{"type": "progress", "done": done, "total": total, "waiting": waiting})
+diff --git a/api/json/server.go b/api/json/server.go
+index 590b554..d0e5751 100644
+--- a/api/json/server.go
++++ b/api/json/server.go
+@@ -60,6 +60,8 @@ func Register(r *gin.Engine, s *bittorrent.Service) {
+ 	group.GET("/shows/discover", Server{}.DiscoverShows)
+ 	// Pitare patch 0004: discover capabilities (with_keywords, air_date.* support detection).
+ 	group.GET("/discover/params", Server{}.DiscoverParams)
++	// Pitare patch 0008: identite du build (digest des patches), pour refuser un daemon stale.
++	group.GET("/build_info", Server{}.BuildInfo)
+ 	// OpenAPI 3.0 can't declare HEAD; the stream handler serves it like GET (players probe with it).
+ 	group.HEAD("/stream/:id/:file_index", (&ServerInterfaceWrapper{Handler: Server{}, ErrorHandler: paramError}).GetStream)
+ 
+diff --git a/tmdb/discover_lastair.go b/tmdb/discover_lastair.go
+index 48e9c4a..c51628a 100644
+--- a/tmdb/discover_lastair.go
++++ b/tmdb/discover_lastair.go
+@@ -100,7 +100,9 @@ func DiscoverShowsPool(params napping.Params, language string, perPage int) ([]*
+ 			CacheExpire: cache.CacheExpireMedium,
+ 		}
+ 		if err := req.Do(); err != nil || results == nil {
+-			break
++			// une page en echec -> erreur (total=-1) : un pool partiel ne doit pas
++			// etre presente comme complet (revue 2026-12-15, constat #12)
++			return nil, -1
+ 		}
+ 		if total < 0 {
+ 			total = results.TotalResults

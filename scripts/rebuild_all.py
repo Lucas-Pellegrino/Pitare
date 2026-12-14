@@ -39,23 +39,14 @@ DAEMON_CHECK_URL = "http://127.0.0.1:65220/api/movies/discover?with_genres=28&li
 SMOKE_SECONDS = 12
 LIVE_TIMEOUT_S = 40
 
-# suite decoupee en 6 groupes (watchdog : un run full foreground est tue vers 65 %)
-TEST_GROUPS = [
-    ["tests/test_anime.py", "tests/test_app.py", "tests/test_burst.py", "tests/test_config.py",
-     "tests/test_daemon_client.py", "tests/test_design_tokens.py"],
-    ["tests/test_episode_dialog.py", "tests/test_episode_queries.py", "tests/test_i18n.py",
-     "tests/test_library.py", "tests/test_player.py", "tests/test_player_ipc.py"],
-    ["tests/test_player_vlc.py", "tests/test_providers_custom.py", "tests/test_resources.py",
-     "tests/test_subtitles.py", "tests/test_ui_anime_detail.py", "tests/test_ui_anime_tab.py"],
-    ["tests/test_ui_catalogue.py", "tests/test_ui_command_palette.py", "tests/test_ui_detail_library.py",
-     "tests/test_ui_dialogs.py", "tests/test_ui_downloads_view.py", "tests/test_ui_filter_chips.py"],
-    ["tests/test_ui_filter_layout.py", "tests/test_ui_hero_banner.py", "tests/test_ui_icons.py",
-     "tests/test_ui_library_view.py", "tests/test_ui_media_detail.py", "tests/test_ui_mini_player.py"],
-    ["tests/test_ui_queue_panel.py", "tests/test_ui_search_home.py", "tests/test_ui_search_local.py",
-     "tests/test_ui_search_sections.py", "tests/test_ui_settings_view.py", "tests/test_ui_shortcuts.py",
-     "tests/test_ui_splash.py", "tests/test_ui_subtitle_dialog.py", "tests/test_ui_tabs.py",
-     "tests/test_ui_thumbnails.py", "tests/test_ui_toasts.py", "tests/test_workers.py"],
-]
+def test_groups(n: int = 6) -> list[list[str]]:
+    """Groupes calculés depuis tests/test_*.py — plus de liste en dur (7 fichiers
+    étaient oubliés : test_logo, test_search_queries, test_ui_card_grid, test_ui_genre_picker,
+    test_ui_motion, test_ui_sidebar, test_ui_titlebar — revue 2026-12-15, constat #15).
+    Un run full foreground est tué par le watchdog vers 65 % : d'où les groupes."""
+    files = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "tests").glob("test_*.py"))
+    per = max(1, -(-len(files) // n))
+    return [files[i:i + per] for i in range(0, len(files), per)]
 
 failures: list[str] = []
 
@@ -171,11 +162,12 @@ def run_tests() -> None:
     def one(group: list[str]) -> tuple[list[str], subprocess.CompletedProcess]:
         return group, run([sys.executable, "-m", "pytest", *group, "-q"], capture_output=True, text=True, env=env)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(TEST_GROUPS)) as ex:
-        results = list(ex.map(one, TEST_GROUPS))
-    # Verdict sur le RESUME pytest, pas sur le returncode : un "QThread: Destroyed
-    # while thread is still running" preexistant a la fermeture fait sortir pytest
-    # avec un RC non nul meme quand tout est passe.
+    groups = test_groups()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(groups)) as ex:
+        results = list(ex.map(one, groups))
+    # Verdict sur le returncode ET le resume : un crash après des tests réussis
+    # (QThread détruit en vol...) doit faire échouer le rebuild, pas passer vert
+    # (revue 2026-12-15, constat #15).
     import re
     import tempfile
 
@@ -187,7 +179,7 @@ def run_tests() -> None:
         summary = next((l for l in reversed(tail) if "passed" in l or "failed" in l or "error" in l), "?")
         m = re.search(r"(\d+) passed", out)
         has_failures = re.search(r"\b\d+ (failed|error)", out) is not None
-        if m and not has_failures:
+        if r.returncode == 0 and m and not has_failures:
             print(f"  PASS {group[0]}... : {summary}", flush=True)
         else:
             bad += 1

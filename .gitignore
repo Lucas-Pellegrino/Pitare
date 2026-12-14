@@ -13,5 +13,7 @@ deb/
 pitare-windows-x64.zip
 .superpowers/
 .worktrees/
+pitare/_buildinfo.py  # généré par scripts/ensure_daemon.py (digest des patches)
+
 /pitare.ico
 /pitare-preview.png

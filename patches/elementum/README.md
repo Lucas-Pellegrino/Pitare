@@ -77,6 +77,53 @@ client.
 client Python appelle `/api/{movies|shows}/discover` et retombe sur `list_page("by_genre")` +
 filtres client-side quand le daemon répond 404 (`DaemonError.status == 404`).
 
+## 0004-api-discover-keywords-airdate.patch
+
+**Quoi :** `with_keywords`/`without_keywords` (ids, virgule=AND, pipe=OR), dates complètes
+`YYYY-MM-DD` pour `date.*` **et** `air_date.gte/lte` (shows : filtre sur `last_air_date`), et
+`GET /api/discover/params` qui expose les params supportés par type de média (détection d'un
+daemon ancien côté client). Dates validées par `time.Parse` (calendrier réel).
+
+## 0005-api-discover-last-air-date-sort.patch
+
+**Quoi :** `sort_by=last_air_date.*` whitelisté sur shows (TMDB l'ignore upstream) : pool de 100
+résultats en popularité, `last_episode_to_air.air_date` (fallback `last_air_date`) lu via
+`/tv/{id}`, re-tri local, page servie depuis le pool. `/api/discover/params` expose aussi les
+`sort_by` whitelistés par média.
+
+## 0006-api-discover-anime-pool.patch
+
+**Quoi :** `anime_pool=FR,JP,...` (shows) = keyword 210024 OR (genre 16 + `with_origin_country`).
+TMDB ne sait pas faire ce OR cross-param : pools upstream séparés (keyword / genre+pays),
+fusion dédup par id, re-tri local, `total` = taille du pool fusionné (pager exact).
+
+## 0007-api-discover-anime-pool-per-origin.patch
+
+**Quoi :** un pool upstream **par origine** (`with_origin_country` à un seul code : une virgule
+est lue comme AND par TMDB — mesuré 2026-12-14, `JP,FR` -> 1 résultat, ce qui évinçait les anime
+FR type Dreamland de toutes les pages). Échec d'un côté -> erreur 502 (pas de pool réduit
+silencieusement au côté keyword).
+
+## 0008-api-revue-2026-12-15-build-info.patch
+
+**Quoi (revue globale 2026-12-15) :**
+- `api/json/search_torrents.go` : `writeMu sync.Mutex` autour des écritures NDJSON
+  (`onResults` est appelé hors mutex par provider — lignes entrelacées / race) et
+  `context.WithTimeout(c.Request.Context(), ...)` (la déconnexion HTTP annule la recherche).
+- `api/json/discover.go` : dates `date.*`/`air_date.*` validées par `time.Parse("2006-01-02")`
+  (la regex `^\d{4}-\d{2}-\d{2}$` acceptait 2020-13-45 — test Go rouge) ; `without_genres`
+  whitelisted, ids `with_genres`/`without_genres` validés (`^[\d|,]+$`, 400 avant upstream).
+- `tmdb/discover_lastair.go` : une page du pool discover en échec -> `total=-1` (502), plus de
+  pool partiel présenté comme complet.
+- `GET /api/build_info` (nouveau) : `{"patches_digest": ...}` embarqué via
+  `//go:embed build_digest.txt` — la CI régénère ce fichier (sha256 ordonné des patches)
+  avant `make`, et publie `manifest.json` à côté de l'artefact Windows. Le client compare au
+  digest attendu (`pitare/_buildinfo.py`, généré par `scripts/ensure_daemon.py`) et refuse ou
+  remplace un daemon déjà lancé sur le port dont le build ne correspond pas.
+
+**Tests :** `discover_test.go` (dates bissextiles, `without_genres`, pool partiel -> 502),
+`build_info_test.go`. Tournés en CI par le job `daemon-tests` (`make test` sur vendor patché).
+
 ## Suivre les mises à jour upstream (procédure)
 
 ```bash
@@ -111,7 +158,8 @@ git add -A && git diff --cached > /c/Users/hz230/dev/Pitare/patches/elementum/00
 ## Vérifications après chaque changement
 
 1. `git apply --check` de tous les patches sur l'arbre `vendor/elementum/` (exit 0).
-2. CI : job `daemon-windows` applique les patches puis build depuis `vendor/elementum/`.
+2. CI : job `daemon-tests` applique les patches et lance `make test` (go test, image
+   linux-x64) ; `daemon-windows` build ensuite depuis `vendor/elementum/`.
 3. Smoke test sur le daemon buildé :
    `curl "http://127.0.0.1:65220/api/search/torrents?query=ubuntu"` → 200 + JSON
    (404 = daemon non patché).

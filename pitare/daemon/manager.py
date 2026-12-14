@@ -8,6 +8,7 @@ soient toujours d'accord sur le port. La sortie du daemon est journalisee.
 
 from __future__ import annotations
 
+import logging
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,8 @@ import time
 from pathlib import Path
 
 from .client import DaemonError, ElementumClient
+
+log = logging.getLogger("pitare")
 
 
 class DaemonManager:
@@ -110,9 +113,83 @@ class DaemonManager:
         args += ["-disableBackup", "-disableLibrarySync"]
         return args
 
+    def _expected_digest(self) -> str:
+        """Digest des patches attendu (embarqué à l'exe via pitare/_buildinfo.py, généré
+        par scripts/ensure_daemon.py). Vide en build dev -> on accepte tout daemon."""
+        try:
+            from .. import _buildinfo
+
+            return getattr(_buildinfo, "EXPECTED_PATCHES_DIGEST", "")
+        except Exception:
+            return ""
+
+    def _daemon_build_matches(self) -> bool:
+        """Vrai si le daemon sur le port embarque nos patches (patch 0008 : GET
+        /api/build_info -> patches_digest). Un daemon sans la route = trop ancien."""
+        expected = self._expected_digest()
+        if not expected:
+            return True
+        try:
+            info = self.client.build_info()
+        except DaemonError:
+            return False
+        return bool(info) and info.get("patches_digest") == expected
+
+    def _port_daemon_pid_path(self) -> tuple[int, str] | None:
+        """(pid, chemin du binaire) du process qui écoute sur le port du client (Windows)."""
+        if not sys.platform.startswith("win"):
+            return None
+        try:
+            out = subprocess.run(
+                ["powershell", "-NoProfile", "-Command",
+                 f"$c = Get-NetTCPConnection -LocalPort {self.client.port} -State Listen -ErrorAction SilentlyContinue; "
+                 "if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; "
+                 "if ($p) { Write-Output ($c.OwningProcess.ToString() + '|' + $p.Path) } }"],
+                capture_output=True, text=True, timeout=10,
+            ).stdout.strip()
+            if "|" not in out:
+                return None
+            pid_s, path = out.split("|", 1)
+            return int(pid_s), path
+        except Exception:
+            return None
+
+    def _stop_stale_daemon_on_port(self) -> bool:
+        """Un daemon tourne sur le port avec un autre build (patches_digest différent) :
+        on l'arrête s'il est NÔTRE (binaire extrait sous le répertoire de config de l'app),
+        sinon (daemon géré par l'utilisateur) on le laisse et on avertit.
+        Retourne True si le port a été libéré. Revue 2026-12-15, constat #14."""
+        found = self._port_daemon_pid_path()
+        if found is None:
+            return False
+        pid, path = found
+        try:
+            ours = self.work_dir is not None and str(Path(path).resolve()).startswith(
+                str(Path(self.work_dir).resolve().parent))
+        except OSError:
+            ours = False
+        if not ours:
+            log.warning("daemon étranger sur %s (%s) : utilisé tel quel (build différent)",
+                        self.client.base_url, path)
+            return False
+        log.warning("daemon obsolète sur %s (%s) : arrêté, remplacé par le binaire embarqué",
+                    self.client.base_url, path)
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue"],
+            capture_output=True, timeout=10,
+        )
+        time.sleep(0.5)
+        return not self.is_running()
+
     def ensure_running(self, wait_seconds: float = 30.0) -> bool:
         if self.is_running():
-            return True
+            if self._daemon_build_matches():
+                return True
+            # daemon présent mais build différent : on ne le réutilise pas aveuglément
+            self._stop_stale_daemon_on_port()
+            if self.is_running():
+                return True  # daemon étranger : on l'utilise tel quel (averti dans les logs)
         if not self.autostart:
             return False
         binary = shutil.which(self.daemon_path) or self.daemon_path

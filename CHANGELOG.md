@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+### Correctifs (revue globale 2026-12-15 — 22 constats, agent kimi-reviewer)
+- **Clés d'œuvre normalisées** (`library.py`) : `show`/`serie`/`episode` → `tv` (une série était
+  enregistrée `tmdb:movie:<id>`, dispersant favoris/épisodes vus/historique) ; anime :
+  AniList prioritaire, sinon `tmdb:tv:<id>` ; les clés legacy restent lisibles en alias (pas de
+  migration destructive).
+- **Lecture** (`main_window.py`) : « épisode suivant » réparé (`_PlayWorker` déballait un
+  couple, le résultat nu plantait en TypeError → la lecture ne partait jamais) ; Échap annule
+  VRAIMENT (bump de génération + `cancel_worker` + graveyard — avant, un worker tardif
+  démarrait la lecture APRÈS Échap) ; la reprise depuis l'historique conserve les métadonnées
+  (work_key/kind/ids/poster/saison/épisode) ; l'auto-next part du média en cours
+  (`self.current`), pas de la fiche affichée, avec le même fallback multi-queries ; une reprise
+  de série avec saison+épisode part en `type=episode`.
+- **Fiche détail** : saison synthétique anime avec `season_number` (recherches en S01E…, plus
+  S00E…) ; badges « vu » aussi sur les fiches TMDB sans uri ; mutations vu/bibliothèque avec
+  rollback + toast si le daemon échoue (plus d'état fantôme).
+- **Divers UI** : `library_view.refresh()` vide `_thumb_items` (plus d'items C++ supprimés
+  rappelés au rethème/vignette tardive) ; catalogue : un seul clic sur › affiche la page serveur
+  fetchée ; `anime_tmdb_origins: []` conservé tel quel (distinct du défaut `["FR"]`) ;
+  résolution TMDB des animes DANS le worker (plus de gel du thread GUI) et `tmdb_id=0` jamais
+  persisté sur erreur réseau ; `anime_pool` non envoyé si le daemon ne l'expose pas.
+- **SSRF** (`client._resolve_uri`) : schéma http(s) seul, pas d'userinfo, DNS résolu et IP
+  link-local/multicast/unspecified/reserved bloquées (métadonnées cloud 169.254.169.254),
+  redirects suivis manuellement et revalidés (×5 max), taille plafonnée à 5 Mo. Les IP
+  privées/loopback restent autorisées (indexeurs locaux type Jackett).
+- **Command palette** : un échec de source retire `_pending` (l'état vide apparaissait
+  enfin quand tout échoue), partiels NDJSON branchés (`streams_cb`) + génération + dédup,
+  `WA_DeleteOnClose`, Échap annule les recherches en cours.
+- **Daemon (patch 0008)** : mutex sur les écritures NDJSON de `/api/search/torrents` (race
+  multi-providers) + `c.Request.Context()` (la déconnexion annule la recherche) ; dates
+  `date.*`/`air_date.*` validées par `time.Parse` (2020-13-45 → 400 ; un test Go était rouge)
+  ; `without_genres` whitelisted + ids genres validés ; page du pool discover en échec → 502
+  (plus de pool partiel présenté comme complet) ; nouveau `GET /api/build_info` = digest sha256
+  ordonné des patches (embarqué via `//go:embed`, régénéré par la CI avant `make`) — le client
+  refuse/remplace un daemon déjà lancé sur 65220 dont le build ne correspond pas.
+- **CI / scripts** : job `daemon-tests` (`make test` sur vendor patché, image linux-x64) en
+  prérequis des builds daemon ; `manifest.json` (digest + upstream sha) publié avec l'artefact
+  Windows et vérifié par `ensure_daemon.py` (remplace la détection par chaînes de routes) ;
+  `rebuild_all.py` : groupes de tests calculés depuis `tests/test_*.py` (7 fichiers étaient
+  oubliés) et verdict sur le returncode pytest (un crash après les tests ne passe plus vert).
+- **Docs** : README des patches 0004-0008 documentés ; DESIGN.md : « thème clair » retiré des
+  vues couvertes (supprimé depuis 2026-12-13).
+
 ### Ajouté
 - **Modernisation UI 2026 (approche « Maximal »)** — spec : `docs/superpowers/specs/2026-12-12-modernisation-ui-design.md`, plan : `docs/superpowers/plans/2026-12-12-modernisation-ui.md` :
   - **Tokens v4** : dérivés d'accent custom en **OKLCH** (désaturation perceptuelle en dark, `accent_text` ajusté jusqu'à 4.5:1), échelle **MOTION** (120/180/260 ms, pop 220/160, shimmer 1.8 s), `surface_highlight` (bord haut des panneaux surélevés), police **Segoe UI Variable** (font système Win11), réglage **« Réduire les animations »** (accessibilité : aucune transition animée).

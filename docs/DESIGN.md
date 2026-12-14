@@ -60,4 +60,4 @@ Règle : aucun hex en dur dans les vues — tout passe par `tokens(theme)` / `GR
 - **Composants 2026** : recherche dans les paramètres (max-width 1080), actions récentes de la palette, hover carte = bordure + surface, icônes stroke 1.8 uniforme.
 
 ## Vues couvertes
-Recherche, résultats, catalogue, détails, téléchargements, historique, mini-lecteur, paramètres, providers, sélecteur d'épisodes, thème clair, mode TV, titlebar custom Win11.
+Recherche, résultats, catalogue, détails, téléchargements, historique, mini-lecteur, paramètres, providers, sélecteur d'épisodes, mode TV, titlebar custom Win11.
