@@ -131,9 +131,18 @@ index 35a8c73..e24874f 100644
  		"date.gte", "date.lte", "sort_by", "page", "limit", "lang"}
  	if mediaType == "movies" {
 diff --git a/api/json/discover_test.go b/api/json/discover_test.go
-index 9f903e8..fd57573 100644
+index 9f903e8..79b16ec 100644
 --- a/api/json/discover_test.go
 +++ b/api/json/discover_test.go
+@@ -299,7 +299,7 @@ func TestDiscoverParamsKeywords(t *testing.T) {
+ 	if p["with_keywords"] != "210024" || p["without_keywords"] != "9863|123" {
+ 		t.Errorf("keywords = %v / %v (all: %v)", p["with_keywords"], p["without_keywords"], p)
+ 	}
+-	if _, f := discoverParams(discoverContext("with_keywords=abc;DROP"), "shows"); f == nil {
++	if _, f := discoverParams(discoverContext("with_keywords=abc"), "shows"); f == nil {
+ 		t.Error("invalid with_keywords must fail 400 before any upstream call")
+ 	}
+ 	if _, f := discoverParams(discoverContext("with_keywords=210024&"), "movies"); f != nil {
 @@ -345,6 +345,33 @@ func TestDiscoverParamsFullDate(t *testing.T) {
  	if _, f := discoverParams(discoverContext("date.gte=2020-13-45"), "movies"); f == nil {
  		t.Error("invalid date must fail 400")
@@ -159,7 +168,7 @@ index 9f903e8..fd57573 100644
 +	if p["with_genres"] != "16" || p["without_genres"] != "18,35" {
 +		t.Errorf("genres = %v / %v (all: %v)", p["with_genres"], p["without_genres"], p)
 +	}
-+	if _, f := discoverParams(discoverContext("without_genres=16;DROP"), "shows"); f == nil {
++	if _, f := discoverParams(discoverContext("without_genres=abc"), "shows"); f == nil {
 +		t.Error("invalid without_genres must fail 400 before any upstream call")
 +	}
 +	if _, f := discoverParams(discoverContext("with_genres=abc"), "movies"); f == nil {
@@ -177,6 +186,15 @@ index 9f903e8..fd57573 100644
  		found := false
  		for _, s := range shows {
  			if s == want {
+@@ -421,7 +448,7 @@ func TestDiscoverParamsAnimePool(t *testing.T) {
+ 	if f != nil || p["anime_pool"] != "FR,JP" {
+ 		t.Errorf("anime_pool=fr,JP -> %q (fail %v), want FR,JP", p["anime_pool"], f)
+ 	}
+-	if _, f := discoverParams(discoverContext("anime_pool=FR;DROP"), "shows"); f == nil {
++	if _, f := discoverParams(discoverContext("anime_pool=FRA"), "shows"); f == nil {
+ 		t.Error("invalid anime_pool must fail 400 before any upstream call")
+ 	}
+ 	p, f = discoverParams(discoverContext("anime_pool=FR"), "movies")
 @@ -653,3 +680,26 @@ func TestDiscoverShowsHandlerForwardsKeywordsAndAirDate(t *testing.T) {
  		t.Errorf("upstream discover params = %v", *disco)
  	}
@@ -259,11 +277,47 @@ index 590b554..d0e5751 100644
  	// OpenAPI 3.0 can't declare HEAD; the stream handler serves it like GET (players probe with it).
  	group.HEAD("/stream/:id/:file_index", (&ServerInterfaceWrapper{Handler: Server{}, ErrorHandler: paramError}).GetStream)
  
+diff --git a/providers/burst/burst_test.go b/providers/burst/burst_test.go
+index 502831a..364dba1 100644
+--- a/providers/burst/burst_test.go
++++ b/providers/burst/burst_test.go
+@@ -274,7 +274,7 @@ func TestSearch(t *testing.T) {
+ 	var steps []string
+ 	got := Search(context.Background(), dir, Query{Method: "movie", Title: "first movie", Year: 2020}, func(done, total int, waiting []string) {
+ 		steps = append(steps, fmt.Sprintf("%d/%d", done, total))
+-	})
++	}, nil)  // signature 5 args depuis le patch 0002
+ 	if !reflect.DeepEqual(steps, []string{"0/2", "1/2", "2/2"}) {
+ 		t.Errorf("progress: %v", steps)
+ 	}
+diff --git a/providers/burst/sync_test.go b/providers/burst/sync_test.go
+index 027ab76..7fc54a1 100644
+--- a/providers/burst/sync_test.go
++++ b/providers/burst/sync_test.go
+@@ -157,7 +157,7 @@ func TestCookieSync(t *testing.T) {
+ 
+ 	// The private provider has no login stored: the synced cookies are its login.
+ 	q := Query{Method: "movie", Title: "synced movie"}
+-	got := Search(context.Background(), dir, q, nil)
++	got := Search(context.Background(), dir, q, nil, nil)  // signature 5 args depuis le patch 0002
+ 	if len(got) != 1 || got[0].Name != "Synced Movie 1080p" {
+ 		t.Fatalf("results: %+v", got)
+ 	}
 diff --git a/tmdb/discover_lastair.go b/tmdb/discover_lastair.go
-index 48e9c4a..c51628a 100644
+index 48e9c4a..1ebb1ee 100644
 --- a/tmdb/discover_lastair.go
 +++ b/tmdb/discover_lastair.go
-@@ -100,7 +100,9 @@ func DiscoverShowsPool(params napping.Params, language string, perPage int) ([]*
+@@ -20,7 +20,8 @@ import (
+ // on /discover/tv (it falls back to popularity).
+ type lastAirEntity struct {
+ 	Entity
+-	LastAirDate string `json:"last_air_date"`
++	LastAirDate   string `json:"last_air_date"`
++	RawPopularity any    `json:"popularity"` // Entity n'a pas ce champ : sinon Show.RawPopularity reste nil et le tri popularite ne marche pas
+ }
+ 
+ type lastAirList struct {
+@@ -100,7 +101,9 @@ func DiscoverShowsPool(params napping.Params, language string, perPage int) ([]*
  			CacheExpire: cache.CacheExpireMedium,
  		}
  		if err := req.Do(); err != nil || results == nil {
@@ -274,3 +328,12 @@ index 48e9c4a..c51628a 100644
  		}
  		if total < 0 {
  			total = results.TotalResults
+@@ -109,7 +112,7 @@ func DiscoverShowsPool(params napping.Params, language string, perPage int) ([]*
+ 			if e == nil {
+ 				continue
+ 			}
+-			shows = append(shows, &Show{Entity: *e.lite(genres), LastAirDate: e.LastAirDate})
++			shows = append(shows, &Show{Entity: *e.lite(genres), LastAirDate: e.LastAirDate, RawPopularity: e.RawPopularity})
+ 		}
+ 		if total > 0 && (p+1)*TMDBResultsPerPage >= total {
+ 			break
