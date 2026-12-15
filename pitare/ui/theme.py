@@ -78,6 +78,9 @@ QLabel#chip[quality="720p"], QLabel#chip[quality="other"] {{ background: {t['sur
 QLabel#seedDot[state="ok"] {{ color: {t['ok']}; font-weight: 700; }}
 QLabel#seedDot[state="warn"] {{ color: {t['warn']}; font-weight: 600; }}
 QLabel#seedDot[state="low"] {{ color: {t['faint']}; }}
+/* actions inline des lignes de streams (lot B) : discrets, fond au hover */
+QToolButton#rowAction {{ background: transparent; border: none; border-radius: 4px; padding: 2px; }}
+QToolButton#rowAction:hover {{ background: {t['surface_2']}; }}
 
 /* --- pilules --- */
 QLabel#daemonPill, QPushButton#daemonPill {{

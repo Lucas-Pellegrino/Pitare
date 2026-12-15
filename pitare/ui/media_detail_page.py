@@ -16,9 +16,10 @@ from __future__ import annotations
 import threading
 from typing import Callable
 
-from PySide6.QtCore import QSize, Qt, QThread, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -33,6 +34,7 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -237,12 +239,13 @@ class MediaDetailPage(QWidget):
 
         # streams : table triable (titre, episode, qualite, taille, seeders, source)
         # + colonne rang cachee (colonne 6 = ordre de pertinence renvoye par le client, tri initial)
-        self.streams_table = QTableWidget(0, 7)
+        self.streams_table = QTableWidget(0, 8)
         self.streams_table.setObjectName("streamsTable")
         self.streams_table.setHorizontalHeaderLabels(
-            [tr("raw.col.title"), tr("raw.col.episode"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), ""]
+            [tr("raw.col.title"), tr("raw.col.episode"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), "", ""]
         )
         self.streams_table.setColumnHidden(6, True)
+        self.streams_table.setColumnHidden(7, False)  # actions inline (lot B)
         # F7 : chaque header aligne comme ses cellules (texte a gauche, chiffres a droite)
         for _col in range(self.streams_table.columnCount()):
             _hitem = self.streams_table.horizontalHeaderItem(_col)
@@ -258,10 +261,11 @@ class MediaDetailPage(QWidget):
         self.streams_table.verticalHeader().setVisible(False)
         self.streams_table.setSortingEnabled(True)
         self.streams_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for c in (1, 2, 3, 4, 5):
+        for c in (1, 2, 3, 4, 5, 7):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
         self.streams_table.setItemDelegate(_RecommendedRowDelegate(self.streams_table))
+        self.streams_table.viewport().installEventFilter(self)  # hover -> actions visibles
         self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.streams_table.customContextMenuRequested.connect(self._on_streams_context_menu)
         self.streams_table.setVisible(False)
@@ -1393,6 +1397,29 @@ class MediaDetailPage(QWidget):
                     it = self.streams_table.item(row, c)
                     if it is not None:
                         it.setData(_RECOMMENDED_ROLE, "true")
+            from . import icons as _icons
+            from .tokens import tokens as _tk
+            actions = QWidget()
+            actions.setObjectName("rowActions")
+            al = QHBoxLayout(actions)
+            al.setContentsMargins(4, 0, 4, 0)
+            al.setSpacing(2)
+            play_btn = QToolButton()
+            play_btn.setObjectName("rowAction")
+            play_btn.setToolTip(tr("ctx.play_now"))
+            play_btn.setIcon(_icons.icon("play", 14, _tk(self._theme)["muted"]))
+            play_btn.setAutoRaise(True)
+            play_btn.clicked.connect(lambda _c, s=stream: self.play_requested.emit(self._with_episode_context(s)))
+            queue_btn = QToolButton()
+            queue_btn.setObjectName("rowAction")
+            queue_btn.setToolTip(tr("ctx.add_to_queue"))
+            queue_btn.setIcon(_icons.icon("list", 14, _tk(self._theme)["muted"]))
+            queue_btn.setAutoRaise(True)
+            queue_btn.clicked.connect(lambda _c, s=stream: self.enqueue_requested.emit(self._with_episode_context(s)))
+            al.addWidget(play_btn)
+            al.addWidget(queue_btn)
+            self.streams_table.setCellWidget(row, 7, actions)
+            self._set_row_actions_opacity(row, 0.35)
         self.streams_table.setSortingEnabled(True)
         # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
         self.streams_table.sortByColumn(6, Qt.SortOrder.AscendingOrder)
@@ -1517,6 +1544,26 @@ class MediaDetailPage(QWidget):
         act_page.setData("page")
         act_exclude.setData("exclude")
         return menu
+
+    def _set_row_actions_opacity(self, row: int, opacity: float) -> None:
+        """Opacité du widget d'actions inline d'une ligne (0.35 repos, 1.0 hover)."""
+        w = self.streams_table.cellWidget(row, 7)
+        if w is None:
+            return
+        eff = w.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            eff = QGraphicsOpacityEffect(w)
+            w.setGraphicsEffect(eff)
+        eff.setOpacity(opacity)
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.streams_table.viewport() and event.type() in (
+            QEvent.Type.HoverEnter, QEvent.Type.HoverLeave, QEvent.Type.HoverMove,
+        ):
+            row = self.streams_table.rowAt(event.position().toPoint().y())
+            for r in range(self.streams_table.rowCount()):
+                self._set_row_actions_opacity(r, 1.0 if r == row else 0.35)
+        return super().eventFilter(obj, event)
 
     def _on_streams_context_menu(self, pos) -> None:
         item = self.streams_table.itemAt(pos)

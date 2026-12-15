@@ -869,3 +869,25 @@ def test_exclude_provider_persists_and_filters(app, tmp_path, monkeypatch):
     assert [s.uri for s in page._filtered_streams()] == ["magnet:?xt=1", "magnet:?xt=3"]
     page.close()
     page.deleteLater()
+
+
+def test_stream_row_has_inline_actions_with_hover_opacity(app, tmp_path, monkeypatch):
+    """Lot B : colonne actions inline (play/queue), opacité 0.35 -> 1.0 au hover."""
+    from PySide6.QtWidgets import QAbstractButton
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _streams_fixture()
+    page._render_streams_table()
+    assert page.streams_table.columnCount() == 8
+    w = page.streams_table.cellWidget(0, 7)
+    assert w is not None and w.objectName() == "rowActions"
+    btns = w.findChildren(QAbstractButton)
+    assert len(btns) == 2
+    page._set_row_actions_opacity(0, 1.0)
+    eff = w.graphicsEffect()
+    assert eff is not None and abs(eff.opacity() - 1.0) < 1e-6
+    page._set_row_actions_opacity(0, 0.35)
+    assert abs(w.graphicsEffect().opacity() - 0.35) < 1e-6
+    page.close()
+    page.deleteLater()
