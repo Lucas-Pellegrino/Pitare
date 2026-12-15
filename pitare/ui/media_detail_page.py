@@ -524,10 +524,24 @@ class MediaDetailPage(QWidget):
                 title, int(season), int(episode), alt_titles=alt_titles, absolute=absolute,
                 progress_cb=progress_cb, streams_cb=streams_cb, cancel_event=self._cancel_event,
                 last_season=last_season, season_episode_count=season_episode_count,
-                anime=self._anime_fallback_media() is not None, providers_cb=providers_cb,
+                anime=self._is_anime(), providers_cb=providers_cb,
             ),
             streaming=True,
         )
+
+    def _is_anime(self) -> bool:
+        """True si l'oeuvre courante est un anime : fallback AniList OU genre
+        Animation (TMDB id 16) — les deux utilisent la numérotation absolue."""
+        if self._anime_fallback_media() is not None:
+            return True
+        for name, payload in self._stack:
+            if name == "media" and isinstance(payload, TorrentResult):
+                for g in (payload.extra or {}).get("genres") or []:
+                    if isinstance(g, dict) and int(g.get("id") or 0) == 16:
+                        return True
+                    if isinstance(g, str) and g.strip().lower() == "animation":
+                        return True
+        return False
 
     def set_theme(self, theme: str) -> None:
         """Recrée les icônes du header avec la couleur du thème courant."""

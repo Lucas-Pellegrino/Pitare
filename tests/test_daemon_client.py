@@ -1378,3 +1378,51 @@ def test_search_torrents_ndjson_provider_events():
     assert kinds == ["provider_result", "provider_result", "providers_summary"]
     assert events[1]["id"] == "zooqle" and events[1]["status"] == "timeout"
     assert events[-1]["failed"] == ["zooqle"]
+
+
+def test_episode_conflict_wrong_series_same_episode():
+    """Un torrent avec le BON SxxEyy mais aucun token du titre = une AUTRE série :
+    c'est un conflit (c'est ce qui polluait les recherches, ex. Ranma 1/2 S01E18
+    -> Cougar Town S01E18)."""
+    from pitare.daemon.client import _episode_conflict
+
+    assert _episode_conflict("Chicago Fire S01E18 1080p", 1, 18, 18, title="Ranma 1/2", alt_titles=["Ranma"])
+    assert not _episode_conflict("[New-raws] RANMA S2 - 18 [1080p]", 1, 18, 18, title="Ranma 1/2", alt_titles=["Ranma"])
+    assert not _episode_conflict("Ranma 1/2 S01E18 1080p", 1, 18, 18, title="Ranma 1/2")
+    # sans titre fourni : comportement historique inchangé (pas de filtre titre)
+    assert not _episode_conflict("Chicago Fire S01E18 1080p", 1, 18, 18)
+
+
+def test_sort_episode_streams_filters_wrong_series_alt_titles_scored():
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    rs = [
+        TorrentResult(title="Cougar Town S01E18 HDTV XviD-2HD", uri="u1", seeders=2686),
+        TorrentResult(title="[New-raws] RANMA S2 - 18 [1080p] [NF].mkv", uri="u2", seeders=5),
+        TorrentResult(title="Ranma 1/2 S01E18 1080p", uri="u3", seeders=3),
+    ]
+    out = _sort_episode_streams(rs, 1, 18, "Ranma 1/2", absolute=18, alt_titles=["Ranma ½", "Ranma"])
+    uris = [r.uri for r in out]
+    assert "u1" not in uris          # autre série écartée malgré le bon S01E18
+    assert uris[0] in ("u2", "u3")   # les deux formes du bon titre en tête (score 1.0 + exact)
+    assert set(uris) == {"u2", "u3"}
+
+
+def test_title_score_acronym_match():
+    """'GoT' matche 'Game of Thrones' via l'acronyme des initiales (>= 2 tokens)."""
+    from pitare.daemon.client import _title_score, _episode_conflict
+
+    assert _title_score("Game of Thrones", "GoT.S01E02.1080p") >= 0.8
+    assert not _episode_conflict("GoT.S01E02.1080p", 1, 2, None, title="Game of Thrones")
+    # acronyme non présent -> toujours 0 (mauvaise série)
+    assert _episode_conflict("Cougar Town S01E02 1080p", 1, 2, None, title="Game of Thrones")
+
+
+def test_title_score_ignores_single_digit_tokens():
+    """'Ranma 1/2' : les tokens '1'/'2' ne doivent pas matcher le '1' de '[eztv]1'."""
+    from pitare.daemon.client import _title_score, _episode_conflict
+
+    assert _title_score("Ranma 1/2", "Cougar Town S01E18 [eztv]1") == 0.0
+    assert _title_score("Ranma 1/2", "[New-raws] RANMA S2 - 18 [1080p]") > 0
+    assert _episode_conflict("Cougar Town S01E18 HDTV XviD-2HD [eztv]1", 1, 18, 18,
+                            title="Ranma 1/2", alt_titles=["Ranma"])

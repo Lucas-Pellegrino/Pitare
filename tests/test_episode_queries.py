@@ -75,3 +75,18 @@ def test_non_anime_keeps_restricted_absolute_variants():
     qs = build_episode_queries("My Show", 1, 2, alt_titles=["My Show EN"], absolute=2)
     assert "My Show - 2" not in qs and "My Show E2" not in qs
     assert "My Show EN S01E02" in qs and "My Show EN S1E2" not in qs
+
+
+def test_cleaned_title_variant_for_fractional_names():
+    """'Ranma 1/2' -> variante avec titre nettoyé 'Ranma' (les trackers n'indexent
+    pas toujours la fraction)."""
+    qs = build_episode_queries("Ranma 1/2", 1, 18, absolute=18, anime=True)
+    assert qs[0] == "Ranma 1/2 S01E18"        # titre original en premier
+    assert "Ranma S01E18" in qs               # variante nettoyée
+    assert "Ranma - 18" in qs                 # absolu aussi pour le titre nettoyé (anime)
+
+
+def test_no_cleaned_variant_when_title_has_no_fraction():
+    qs = build_episode_queries("Breaking Bad", 1, 2)
+    assert not any(q.startswith("Breaking Bad ") and q.count(" ") == 1 for q in qs[1:2])
+    assert qs == ["Breaking Bad S01E02", "Breaking Bad S1E2"]

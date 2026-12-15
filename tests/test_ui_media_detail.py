@@ -728,3 +728,29 @@ def test_person_grid_dynamic_cards(app, tmp_path, monkeypatch):
     assert g.count() == 2
     assert g.item(0).sizeHint().width() == g.card_size().width() + 4
     page.close()
+
+
+def test_open_episode_anime_flag_for_animation_genre(app, tmp_path, monkeypatch):
+    """Une série TMDB avec le genre Animation (id 16) passe anime=True :
+    les requêtes incluent les variantes en numérotation absolue."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+
+    class RecClient(StubClient):
+        def __init__(self):
+            super().__init__()
+            self.multi_calls = []
+
+        def streams_progressive_multi(self, title, season, episode, alt_titles=None, absolute=None,
+                                      progress_cb=None, streams_cb=None, cancel_event=None, anime=False, **kw):
+            self.multi_calls.append({"anime": anime, "title": title})
+            return []
+
+    c = RecClient()
+    page = MediaDetailPage(client=c)
+    page.show_media(TorrentResult(title="Ranma 1/2", uri="magnet:a", media_type="show",
+                                  extra={"tmdb_id": 1, "genres": [{"id": 16, "name": "Animation"}]}))
+    page.open_episode(1, 18)
+    _wait_workers(page)
+    assert c.multi_calls and c.multi_calls[-1]["anime"] is True
+    page.close()
+    page.deleteLater()

@@ -7,6 +7,16 @@ le connaît, et les titres alternatifs (anglais / natif) en dernier.
 
 from __future__ import annotations
 
+import re
+
+
+def clean_title(title: str) -> str:
+    """Retire une fraction/partie finale du titre ('Ranma 1/2' -> 'Ranma',
+    'Demon Slayer Part 2' -> 'Demon Slayer') : les trackers ne l'indexent pas
+    toujours, et elle casse le matching des requêtes SxxEyy."""
+    return re.sub(r"\s*(?:[1-9]/[2-9]|[\u00bd\u2153\u2154]|part\s*\d+)\s*$", "", title or "",
+                  flags=re.IGNORECASE).strip()
+
 
 def absolute_episode_number(seasons: list[dict], season: int, episode: int) -> int:
     """Numéro absolu = épisodes des saisons 1..season-1 + episode.
@@ -53,7 +63,11 @@ def build_episode_queries(title: str, season: int, episode: int,
     puis variantes (S1E2, numéro absolu), puis SxxEyy des titres alternatifs.
     anime=True : variantes en numérotation absolue ('Titre - 27', 'Titre E27',
     'Titre 27') pour CHAQUE titre, même quand absolute == episode (mono-saison)."""
-    titles = [title] + [t for t in (alt_titles or []) if t and t.strip() and t.strip() != title.strip()]
+    cleaned = clean_title(title)
+    titles = [title]
+    if cleaned and cleaned != title.strip():
+        titles.append(cleaned)  # variante sans la fraction ('Ranma 1/2' -> 'Ranma')
+    titles += [t for t in (alt_titles or []) if t and t.strip() and t.strip() != title.strip()]
     queries: list[str] = []
     primary = title.strip()
     if primary:

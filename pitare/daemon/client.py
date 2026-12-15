@@ -176,24 +176,39 @@ def _fetch_provider_page(session, url: str, headers: dict, timeout: float = 20.0
     return ""
 
 
-def _title_tokens(text: str) -> set:
-    """Tokens ascii d'un texte, TOUS conservés (meme < 3 car. : 'It', 'Us', 'Her'
-    sont des titres valides)."""
+def _title_tokens(text: str) -> list:
+    """Tokens ascii d'un texte, dans l'ordre, TOUS conservés (meme < 3 car. :
+    'It', 'Us', 'Her' sont des titres valides). Liste ordonnée : l'acronyme
+    des initiales dépend de l'ordre ('Game of Thrones' -> 'got')."""
     from ..search_queries import fold_ascii
 
-    return {t for t in fold_ascii(text).split() if t}
+    seen = set()
+    out = []
+    for t in fold_ascii(text).split():
+        if t and t not in seen:
+            seen.add(t)
+            out.append(t)
+    return out
 
 
 def _title_score(title: str, torrent_name: str) -> float:
     """Fraction des tokens du titre presents COMME TOKENS dans le nom du torrent,
     accents-insensibles (repli ascii des deux cotes : 'Opération' matche 'Operation').
     Match par token et non par sous-chaîne : 'The' ne matche plus 'Another'.
+    Bonus acronyme : 'GoT' matche 'Game of Thrones' (initiales des tokens, >= 2 tokens).
     0.0 = aucun rapport, 1.0 = titre entier retrouve."""
-    toks = _title_tokens(title)
+    # les chiffres isolés ('1', '2' de 'Ranma 1/2' ou '[eztv]1') sont du bruit :
+    # ils matcheraient n'importe quel nom de release -> exclus des deux côtés
+    toks = [t for t in _title_tokens(title) if not (len(t) == 1 and t.isdigit())]
     if not toks:
         return 0.0
-    name_toks = _title_tokens(torrent_name)
-    return sum(1 for t in toks if t in name_toks) / len(toks)
+    name_toks = {t for t in _title_tokens(torrent_name) if not (len(t) == 1 and t.isdigit())}
+    score = sum(1 for t in toks if t in name_toks) / len(toks)
+    if len(toks) >= 2:
+        acronym = "".join(t[0] for t in toks)
+        if acronym in name_toks:
+            score = max(score, 0.8)
+    return score
 
 
 _SXXEYY_ALL_RE = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})")
@@ -255,7 +270,8 @@ def episode_cell_label(name: str, season: int, episode: int, absolute: int | Non
 
 
 def _episode_conflict(name: str, season: int, episode: int, absolute: int | None,
-                      last_season: int | None = None, season_episode_count: int | None = None) -> bool:
+                      last_season: int | None = None, season_episode_count: int | None = None,
+                      title: str = "", alt_titles: list | None = None) -> bool:
     """True si le titre du torrent désigne CLAIREMENT un autre épisode que
     (season, episode) :
     - un SxxEyy présent mais différent de (season, episode) ;
@@ -264,7 +280,11 @@ def _episode_conflict(name: str, season: int, episode: int, absolute: int | None
     - un numéro isolé ("- 27", " E27") qui ne correspond ni à l'épisode ni au numéro
       absolu — sauf si la saison est mentionnée et que le numéro est relatif à
       cette saison (alors il ne compte que s'il == episode, ou si > episode_count
-      de la saison auquel cas c'est un numéro absolu).
+      de la saison auquel cas c'est un numéro absolu) ;
+    - AUTRE SÉRIE : un marqueur d'épisode (SxxEyy ou numéro isolé) présent mais
+      AUCUN token du titre (ni des titres alternatifs) dans le nom — ex.
+      "Cougar Town S01E18" pour une recherche "Ranma 1/2 S01E18". Sans title
+      fourni, ce filtre n'est pas appliqué (comportement historique).
     Les packs de saison sans marqueur ("Saison 2 Complete") ne sont pas des conflits."""
     name = name or ""
     pairs = _SXXEYY_ALL_RE.findall(name)
@@ -272,7 +292,15 @@ def _episode_conflict(name: str, season: int, episode: int, absolute: int | None
         return True
     ms = _mentioned_season(name, last_season)
     if ms is not None and ms != season:
-        return True
+        # anime : une mention bare "S2" + numéro == absolu -> numérotation absolue, pas un
+        # conflit (ex. "RANMA S2 - 18" pour S01E18, absolute=18). Une mention par mot
+        # ("Season 2", "The Final Season") reste un vrai conflit de saison.
+        bare_s = re.search(r"(?<![0-9a-z])s(\d{1,2})(?![0-9a-z])", (name or "").lower())
+        cands0 = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+        is_absolute_form = (bare_s is not None and absolute is not None
+                            and cands0 and cands0[0] == absolute)
+        if not is_absolute_form:
+            return True
     cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
     if cands:
         c = cands[0]
@@ -284,13 +312,21 @@ def _episode_conflict(name: str, season: int, episode: int, absolute: int | None
             return True
         if c != episode and c != absolute:
             return True
+    if title:
+        titles = [title] + [t for t in (alt_titles or []) if t and t != title]
+        if max((_title_score(t, name) for t in titles), default=0.0) == 0.0:
+            # marqueur d'épisode présent (SxxEyy ou numéro isolé) mais aucun token
+            # du titre : c'est une autre série, pas l'épisode demandé
+            if pairs or _EP_TOKEN_RE.search(name):
+                return True
     return False
 
 
 def _sort_episode_streams(results: list, season: int, episode: int, title: str = "",
                           absolute: int | None = None,
                           last_season: int | None = None,
-                          season_episode_count: int | None = None) -> list:
+                          season_episode_count: int | None = None,
+                          alt_titles: list | None = None) -> list:
     """Filtre + tri de pertinence pour un episode : on écarte les torrents qui
     désignent un autre épisode (SxxEyy différent, autre saison mentionnée, numéro
     isolé différent — voir _episode_conflict), puis on trie : SxxEyy de l'épisode
@@ -314,13 +350,21 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
 
     filtered = [r for r in results if not _episode_conflict(r.title, season, episode, absolute,
                                                             last_season=last_season,
-                                                            season_episode_count=season_episode_count)]
+                                                            season_episode_count=season_episode_count,
+                                                            title=title, alt_titles=alt_titles)]
     if filtered:
         results = filtered
+    score_titles = ([title] if title else []) + [t for t in (alt_titles or []) if t and t != title]
+
+    def _tscore(r) -> float:
+        if not score_titles:
+            return 0.0
+        return max(_title_score(t, r.title or "") for t in score_titles)
+
     return sorted(
         results,
         key=lambda r: (
-            -_title_score(title, r.title),  # 1. correspondance au titre de la série d'abord :
+            -_tscore(r),                   # 1. correspondance au titre (ou alt) d'abord :
             0 if _is_exact(r) else 1,      #    un SxxEyy exact d'une AUTRE série ne passe plus devant
             -(r.seeders or 0),
         ),
@@ -919,7 +963,8 @@ class ElementumClient:
         def _sort_current() -> list:
             return _sort_episode_streams(dedup_streams(list(seen)), int(season), int(episode), title,
                                            absolute=absolute, last_season=last_season,
-                                           season_episode_count=season_episode_count)
+                                           season_episode_count=season_episode_count,
+                                           alt_titles=alt_titles)
 
         def _emit() -> None:
             """Accumule + émet l'état courant (dedup + filtre + tri) via streams_cb."""
