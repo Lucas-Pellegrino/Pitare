@@ -55,6 +55,7 @@ LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
 # Marqueur "ligne recommandée" stocké dans les items (QTableWidgetItem n'est pas un QObject :
 # pas de setProperty, on passe par un rôle de données + un delegate pour la bordure).
 _RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 1
+_SKELETON_ROLE = Qt.ItemDataRole.UserRole + 2
 
 
 class _RecommendedRowDelegate(QStyledItemDelegate):
@@ -323,6 +324,21 @@ class MediaDetailPage(QWidget):
         self.streams_filters.setVisible(False)
         self.content_layout.addWidget(self.streams_filters)
         self.content_layout.addWidget(self.streams_table, 1)
+        # état vide de la grille de streams (lot B) : N sources indisponibles + Réessayer
+        self.streams_empty = QLabel("")
+        self.streams_empty.setObjectName("empty")
+        self.streams_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.streams_empty.setVisible(False)
+        self.content_layout.addWidget(self.streams_empty)
+        self.streams_retry_btn = QPushButton(tr("streams.retry"))
+        self.streams_retry_btn.setObjectName("secondary")
+        self.streams_retry_btn.setVisible(False)
+        self.streams_retry_btn.clicked.connect(self._on_streams_retry)
+        retry_row = QHBoxLayout()
+        retry_row.addStretch(1)
+        retry_row.addWidget(self.streams_retry_btn)
+        retry_row.addStretch(1)
+        self.content_layout.addLayout(retry_row)
 
         # etats loading / error — progressbar indeterminee dans la zone liste
         self.loading_label = QLabel(tr("panel.loading"))
@@ -1335,6 +1351,33 @@ class MediaDetailPage(QWidget):
             self._provider_sources_key = src_key
             self._rebuild_provider_filter()
         self.streams_filters.setVisible(self._view == "streams" and bool(self.streams))
+        if self._view == "streams" and self._list_state == "loading" and not self.streams:
+            self.streams_empty.setVisible(False)
+            self.streams_retry_btn.setVisible(False)
+            for r in range(5):
+                self.streams_table.insertRow(r)
+                for c in range(self.streams_table.columnCount()):
+                    sk = QTableWidgetItem("···")
+                    sk.setData(_SKELETON_ROLE, "skeleton")
+                    from .tokens import tokens as _tk2
+                    from PySide6.QtGui import QColor
+                    sk.setForeground(QColor(_tk2(self._theme)["faint"]))
+                    self.streams_table.setItem(r, c, sk)
+            self.streams_table.setSortingEnabled(True)
+            return
+        if self._view == "streams" and not self.streams:
+            from ..providers.policy import FAIL_THRESHOLD, load_provider_failures
+            failed = sum(1 for v in load_provider_failures().values() if int(v) >= FAIL_THRESHOLD)
+            if failed:
+                self.streams_empty.setText(tr("streams.empty_providers").format(n=failed))
+            else:
+                self.streams_empty.setText(tr("streams.empty_no_result"))
+            self.streams_empty.setVisible(True)
+            self.streams_retry_btn.setVisible(True)
+            self.streams_table.setSortingEnabled(True)
+            return
+        self.streams_empty.setVisible(False)
+        self.streams_retry_btn.setVisible(False)
         # colonne Épisode visible uniquement pour un épisode de série
         has_episode = self.current_episode is not None
         self.streams_table.setColumnHidden(1, not has_episode)
@@ -1564,6 +1607,12 @@ class MediaDetailPage(QWidget):
             for r in range(self.streams_table.rowCount()):
                 self._set_row_actions_opacity(r, 1.0 if r == row else 0.35)
         return super().eventFilter(obj, event)
+
+    def _on_streams_retry(self) -> None:
+        """Réessaye la recherche de streams sur la fiche courante."""
+        media = getattr(self, "_detail_media", None)
+        if isinstance(media, TorrentResult):
+            self.show_media(media)
 
     def _on_streams_context_menu(self, pos) -> None:
         item = self.streams_table.itemAt(pos)

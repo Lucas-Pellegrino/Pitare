@@ -891,3 +891,42 @@ def test_stream_row_has_inline_actions_with_hover_opacity(app, tmp_path, monkeyp
     assert abs(w.graphicsEffect().opacity() - 0.35) < 1e-6
     page.close()
     page.deleteLater()
+
+
+_SKELETON_ROLE = None  # set below via import
+
+
+def test_streams_skeleton_while_loading(app, tmp_path, monkeypatch):
+    """Lot B : 5 lignes skeleton pendant le chargement sans résultat."""
+    from PySide6.QtCore import Qt as _Qt
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = []
+    page._list_state = "loading"
+    page._render_streams_table()
+    assert page.streams_table.rowCount() == 5
+    assert page.streams_table.item(0, 0).data(_Qt.ItemDataRole.UserRole + 2) == "skeleton"
+    page.close()
+    page.deleteLater()
+
+
+def test_streams_empty_state_with_retry(app, tmp_path, monkeypatch):
+    """Lot B : état vide « N sources indisponibles » + bouton Réessayer."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = []
+    page._list_state = "ready"
+    page._render_streams_table()
+    assert page.streams_table.rowCount() == 0
+    assert page.streams_empty.isVisibleTo(page) or page.streams_empty.isVisible()
+    assert page.streams_retry_btn.isVisibleTo(page) or page.streams_retry_btn.isVisible()
+    # retry réémet la recherche sur la fiche courante
+    page._detail_media = TorrentResult(title="Film A", uri="magnet:a", media_type="movie", extra={"tmdb_id": 1})
+    called = []
+    page.show_media = lambda m: called.append(m)
+    page.streams_retry_btn.click()
+    assert called and called[0].title == "Film A"
+    page.close()
+    page.deleteLater()
