@@ -5,4 +5,4 @@ try:
 
     __version__ = _v("pitare")
 except Exception:
-    __version__ = "0.5.0"  # fallback hors paquet installé
+    __version__ = "0.5.1"  # fallback hors paquet installé

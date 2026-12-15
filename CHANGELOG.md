@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 0.5.1 — 2026-12-15
+
+### Correctifs (Raspberry Pi / deb arm64 — commit b1b134c)
+- **deb arm64** (`scripts/build_deb.sh`) : `chmod 0755` explicite des binaires + vérification ELF avant `dpkg-deb` — l'artefact CI elementum était livré en 644, `shutil.which()` ne le trouvait pas et le daemon ne démarrait jamais sur Pi.
+- **Player mpv** (`player.py`) : sortie mpv redirigée vers `~/.config/pitare/player.log` (invisible depuis le .desktop sinon), erreur claire si le binaire est absent du PATH, `--hwdec=auto-safe` sur ARM (`auto` tente vulkan/CUDA et échoue sur Pi 5), `log_tail()`/`exit_code()` pour diagnostiquer un crash au lancement.
+- **UI** (`main_window.py`) : alerte avec le journal mpv si le lecteur meurt dans les 3 s après le lancement (avant : aucun message) ; clé i18n `player.crashed_body` (fr/en).
+- **Tests** : hwdec ARM, binaire absent, redirection log, log_tail (`tests/test_player.py`).
+
 ## 0.5.0 — 2026-12-15
 
 ### Correctifs (revue globale 2026-12-15 — 22 constats, agent kimi-reviewer)
