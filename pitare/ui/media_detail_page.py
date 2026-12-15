@@ -18,9 +18,11 @@ from typing import Callable
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QMenu,
@@ -39,6 +41,8 @@ from ..config import default_config_dir
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
 from ..media import format_size
+from PySide6.QtGui import QStandardItem, QStandardItemModel
+
 from .card_grid import CardGrid, CardItem
 from .rows import NumericTableItem
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_for, placeholder_pixmap
@@ -282,6 +286,35 @@ class MediaDetailPage(QWidget):
         self.seeds_chip.setCheckable(True)
         self.seeds_chip.clicked.connect(lambda _c: self._render_streams_table())
         sf.addWidget(self.seeds_chip)
+        # filtres combinables (lot B) : texte, exclure, taille, multi-sources
+        self.filter_input = QLineEdit()
+        self.filter_input.setObjectName("filterInput")
+        self.filter_input.setPlaceholderText(tr("streams.filter.placeholder"))
+        self.filter_input.setClearButtonEnabled(True)
+        self.filter_input.textChanged.connect(lambda _t: self._render_streams_table())
+        sf.addWidget(self.filter_input)
+        self.exclude_input = QLineEdit()
+        self.exclude_input.setObjectName("filterExclude")
+        self.exclude_input.setPlaceholderText(tr("streams.filter.exclude"))
+        self.exclude_input.setClearButtonEnabled(True)
+        self.exclude_input.textChanged.connect(lambda _t: self._render_streams_table())
+        sf.addWidget(self.exclude_input)
+        from .rows import SIZE_BUCKETS
+        self.size_combo = QComboBox()
+        self.size_combo.setObjectName("filterSize")
+        self.size_combo.addItem(tr("streams.filter.size"), "")
+        for b in SIZE_BUCKETS:
+            self.size_combo.addItem(b, b)
+        self.size_combo.currentIndexChanged.connect(lambda _i: self._render_streams_table())
+        sf.addWidget(self.size_combo)
+        self.providers_combo = QComboBox()
+        self.providers_combo.setObjectName("filterProviders")
+        self.providers_combo.setEditable(True)
+        self.providers_combo.lineEdit().setReadOnly(True)
+        self._providers_model = QStandardItemModel(self.providers_combo)
+        self.providers_combo.setModel(self._providers_model)
+        self._providers_model.itemChanged.connect(lambda _it: self._on_provider_toggled())
+        sf.addWidget(self.providers_combo)
         sf.addStretch(1)
         self.streams_filters.setVisible(False)
         self.content_layout.addWidget(self.streams_filters)
@@ -1228,24 +1261,70 @@ class MediaDetailPage(QWidget):
             b.blockSignals(False)
         self._render_streams_table()
 
+    def _rebuild_provider_filter(self) -> None:
+        """Repeuple la combo multi-sources (checkable) depuis les sources distinctes présentes."""
+        from .rows import filter_streams  # noqa: F401  (import local pour cycle)
+        model = self._providers_model
+        model.blockSignals(True)
+        model.clear()
+        seen = []
+        for s in self.streams:
+            src = s.source or "-"
+            if src not in seen:
+                seen.append(src)
+        for src in seen:
+            it = QStandardItem(src)
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            it.setCheckState(Qt.CheckState.Checked)
+            it.setData(src, Qt.ItemDataRole.UserRole)
+            model.appendRow(it)
+        model.blockSignals(False)
+        self._update_providers_combo_text()
+
+    def _checked_providers(self) -> list | None:
+        """None = toutes cochées (pas de filtre), sinon liste des sources cochées."""
+        model = self._providers_model
+        if model.rowCount() == 0:
+            return None
+        checked = [model.item(i).data(Qt.ItemDataRole.UserRole)
+                   for i in range(model.rowCount())
+                   if model.item(i).checkState() == Qt.CheckState.Checked]
+        total = model.rowCount()
+        return None if len(checked) == total else checked
+
+    def _update_providers_combo_text(self) -> None:
+        checked = self._checked_providers()
+        if checked is None:
+            self.providers_combo.lineEdit().setText(tr("streams.filter.providers_all"))
+        else:
+            self.providers_combo.lineEdit().setText(tr("streams.filter.providers_count").format(n=len(checked)))
+
+    def _on_provider_toggled(self) -> None:
+        self._update_providers_combo_text()
+        self._render_streams_table()
+
     def _filtered_streams(self) -> list:
-        """Streams filtrés par les chips (qualité, seeders min)."""
-        out = list(self.streams)
-        q = self._quality_filter
-        if q:
-            ql = q.lower()
-            def _match(s):
-                rq = (s.quality or "").lower()
-                return ql in rq or (ql == "4k" and ("2160" in rq or "4k" in rq))
-            out = [s for s in out if _match(s)]
-        if self.seeds_chip.isChecked():
-            out = [s for s in out if (s.seeders or 0) >= 10]
-        return out
+        """Streams filtrés par les chips (qualité, seeders min) + barre combinable (lot B)."""
+        from .rows import filter_streams
+        return filter_streams(
+            self.streams,
+            text=self.filter_input.text(),
+            exclude=self.exclude_input.text(),
+            size_bucket_label=self.size_combo.currentData() or "",
+            providers=self._checked_providers(),
+            quality=self._quality_filter,
+            min_seeders=10 if self.seeds_chip.isChecked() else 0,
+        )
 
     def _render_streams_table(self) -> None:
         """Peuple la table depuis self.streams filtrés (appelé aussi a chaque resultat partiel NDJSON)."""
         self.streams_table.setSortingEnabled(False)  # remplissage dans l'ordre de pertinence
         self.streams_table.setRowCount(0)
+        # combo sources : re-peuplée uniquement si l'ensemble des sources a change
+        src_key = tuple(dict.fromkeys((s.source or "-") for s in self.streams))
+        if src_key != getattr(self, "_provider_sources_key", None):
+            self._provider_sources_key = src_key
+            self._rebuild_provider_filter()
         self.streams_filters.setVisible(self._view == "streams" and bool(self.streams))
         # colonne Épisode visible uniquement pour un épisode de série
         has_episode = self.current_episode is not None

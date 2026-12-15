@@ -801,3 +801,37 @@ def test_seeders_dot_states_tooltip_and_recommended_row(app, tmp_path, monkeypat
     assert page.streams_table.item(1, 0).data(_Qt.ItemDataRole.UserRole + 1) != "true"
     page.close()
     page.deleteLater()
+
+
+def _streams_fixture():
+    return [
+        TorrentResult(title="Ranma 1/2 S01E34 1080p", uri="magnet:?xt=1", quality="1080p", size=1500 * 1024**2, seeders=120, source="LimeTorrents"),
+        TorrentResult(title="Ranma 1/2 S01E34 720p", uri="magnet:?xt=2", quality="720p", size=700 * 1024**2, seeders=30, source="RuTor"),
+        TorrentResult(title="Autre E34 1080p", uri="magnet:?xt=3", quality="1080p", size=3 * 1024**3, seeders=5, source="LimeTorrents"),
+    ]
+
+
+def test_filter_bar_combines_text_size_providers(app, tmp_path, monkeypatch):
+    """Lot B : la barre de filtres combine texte, taille et sources via filter_streams."""
+    from PySide6.QtCore import Qt as _Qt
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _streams_fixture()
+    page._render_streams_table()
+    assert len(page._filtered_streams()) == 3
+    page.filter_input.setText("ranma")
+    assert [s.uri for s in page._filtered_streams()] == ["magnet:?xt=1", "magnet:?xt=2"]
+    page.filter_input.setText("")
+    page.size_combo.setCurrentIndex(page.size_combo.findText(">2 Go"))
+    assert [s.uri for s in page._filtered_streams()] == ["magnet:?xt=3"]
+    page.size_combo.setCurrentIndex(0)
+    # décoche RuTor dans la combo multi-sources
+    model = page.providers_combo.model()
+    for i in range(model.rowCount()):
+        it = model.item(i)
+        if it.text() == "RuTor":
+            it.setCheckState(_Qt.CheckState.Unchecked)
+    assert [s.uri for s in page._filtered_streams()] == ["magnet:?xt=1", "magnet:?xt=3"]
+    page.close()
+    page.deleteLater()
