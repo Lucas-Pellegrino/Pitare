@@ -1426,3 +1426,65 @@ def test_title_score_ignores_single_digit_tokens():
     assert _title_score("Ranma 1/2", "[New-raws] RANMA S2 - 18 [1080p]") > 0
     assert _episode_conflict("Cougar Town S01E18 HDTV XviD-2HD [eztv]1", 1, 18, 18,
                             title="Ranma 1/2", alt_titles=["Ranma"])
+
+
+def test_episode_conflict_e34_marker_other_series():
+    """' E34' doit être reconnu comme marqueur d'épisode : un nom d'AUTRE série
+    avec ce marqueur et aucun token du titre est un conflit (capture Ranma S01E34 :
+    'Jeong Do Jeon E34 ...', 'The Legendary Witch E34 ...' à 2256 seeds)."""
+    from pitare.daemon.client import _episode_conflict
+
+    assert _episode_conflict(
+        "Jeong Do Jeon E34 2014-05-04 HDTV H264 720p-WITH [CTRG]",
+        1, 34, 34, title="Ranma1/2", alt_titles=["Ranma ½", "Ranma"])
+    assert _episode_conflict(
+        "The Legendary Witch E34 150215 HDTV H264 720p-WITH1",
+        1, 34, 34, title="Ranma1/2", alt_titles=["Ranma ½", "Ranma"])
+    assert _episode_conflict(
+        "The Woman Who Married Three Times E34 2014-03-09 HDTV H264 720p",
+        1, 34, 34, title="Ranma1/2", alt_titles=["Ranma ½", "Ranma"])
+    # 'E27' pour un épisode 34 reste un conflit de numéro
+    assert _episode_conflict("Naruto E27 1080p", 1, 34, 34, title="Ranma1/2")
+    # date '2014-05-04' : PAS un numéro d'épisode
+    assert not _episode_conflict("Some Movie 2014-05-04 1080p", 1, 34, 34, title="Some Movie")
+
+
+def test_episode_cell_label_bracketed_anime_number():
+    """Format fansub '[34]' : reconnu comme l'épisode demandé (label exact),
+    '(1080p)' non reconnu, '[2024]' (année) non reconnu, '[01-12]' (pack) non reconnu."""
+    from pitare.daemon.client import episode_cell_label
+
+    assert episode_cell_label("[Nekomoe kissaten][Ranma ½ 2024][34](1080p)[JPSC]",
+                              1, 34, 34) == ("S01E34", True)
+    assert episode_cell_label("(1080p) Blu-ray", 1, 34, 34) == ("", False)
+    assert episode_cell_label("Movie [2024] 1080p", 1, 34, 34) == ("", False)
+    assert episode_cell_label("Pack [01-12] 1080p", 1, 34, 34) == ("", False)
+
+
+def test_title_score_glued_fraction_title():
+    """Le titre TMDB réel est 'Ranma1/2' (sans espace) : il doit scorer comme 'Ranma 1/2'."""
+    from pitare.daemon.client import _title_score
+
+    good = "[Nekomoe kissaten][Ranma ½ 2024][34](1080p)[JPSC]"
+    assert _title_score("Ranma1/2", good) == 1.0
+    assert _title_score("Ranma 1/2", good) == 1.0
+    assert _title_score("Ranma1/2", "Jeong Do Jeon E34 2014-05-04 HDTV 720p-WITH [CTRG]") == 0.0
+
+
+def test_sort_episode_streams_ranma_e34_capture_regression():
+    """Repro exacte de la capture utilisateur (Ranma 1/2, S01E34, absolute=34) :
+    les résultats hors sujet 'E34' sont écartés, le fansub Ranma est en tête."""
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    rs = [
+        TorrentResult(title="Jeong Do Jeon E34 2014-05-04 HDTV H264 720p-WITH [CTRG]", uri="j1", seeders=2256),
+        TorrentResult(title="The Legendary Witch E34 150215 HDTV H264 720p-WITH1", uri="j2", seeders=1435),
+        TorrentResult(title="The Woman Who Married Three Times E34 2014-03-09 HDTV H264 720p", uri="j3", seeders=735),
+        TorrentResult(title="[Nekomoe kissaten][Ranma ½ 2024][34](1080p)[JPSC]", uri="g1", seeders=53),
+        TorrentResult(title="Голодные игры: Сойка-пересмешница. Часть I 1080p", uri="j4", seeders=17),
+    ]
+    out = _sort_episode_streams(rs, 1, 34, "Ranma1/2", absolute=34,
+                                alt_titles=["Ranma ½", "Ranma", "らんま1/2"])
+    uris = [r.uri for r in out]
+    assert "j1" not in uris and "j2" not in uris and "j3" not in uris
+    assert uris[0] == "g1"

@@ -182,6 +182,8 @@ def _title_tokens(text: str) -> list:
     des initiales dépend de l'ordre ('Game of Thrones' -> 'got')."""
     from ..search_queries import fold_ascii
 
+    # fraction collée : 'Ranma1/2' et 'Ranma 1/2' doivent donner les mêmes tokens
+    text = re.sub(r"(?<=[A-Za-z])(?=[1-9]/[2-9])", " ", text or "")
     seen = set()
     out = []
     for t in fold_ascii(text).split():
@@ -213,9 +215,24 @@ def _title_score(title: str, torrent_name: str) -> float:
 
 _SXXEYY_ALL_RE = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})")
 # numéro d'épisode "nu" : précédé d'un tiret ou de "E" isolé ("- 27", " E27") —
-# exclut les années (19xx/20xx > 999), les résolutions ("1080p" collé), les
-# tailles ("1.3 Go" : le chiffre est suivi d'un point, pas de \b exploitable ici)
-_EP_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])(?:-\s*(\d{1,3})(?![0-9.])|\s[Ee]\s*(\d{1,3})\b)")
+# exclut les années (19xx/20xx > 999), les dates ("2014-05-04" : le tiret est
+# précédé d'un chiffre), les résolutions ("1080p" collé), les tailles ("1.3 Go" :
+# le chiffre est suivi d'un point). Le lookbehind ne bloque que les CHIFFRES :
+# "Witch E34" (lettre avant l'espace) doit matcher.
+_EP_TOKEN_RE = re.compile(r"(?<![0-9])(?:-\s*(\d{1,3})(?![0-9.])|\s[Ee]\s*(\d{1,3})\b)")
+# format fansub anime : "[34]" / "(34)" — 1 à 3 chiffres suivis du délimiteur
+# fermant, donc ni "(1080p)", ni "[2024]" (4 chiffres), ni "[01-12]" (pack)
+_ANIME_BRACKET_EP_RE = re.compile(r"[\[(]\s*(\d{1,3})(?!\d)\s*[\])]")
+
+
+def _episode_candidates(name: str) -> list:
+    """Numéros d'épisode 'nus' d'un nom de release : '- 27', ' E27', puis en
+    repli le format fansub anime '[34]' / '(34)' quand aucun autre marqueur."""
+    name = name or ""
+    found = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+    if not found:
+        found = [int(v) for v in _ANIME_BRACKET_EP_RE.findall(name)]
+    return found
 
 
 def _mentioned_season(name: str, last_season: int | None = None) -> int | None:
@@ -248,7 +265,7 @@ def episode_cell_label(name: str, season: int, episode: int, absolute: int | Non
         s, e = int(m.group(1)), int(m.group(2))
         return f"S{s:02d}E{e:02d}", (s, e) == (season, episode)
     ms = _mentioned_season(name, last_season)
-    cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+    cands = _episode_candidates(name)
     if cands:
         c = cands[0]
         if ms is not None and ms != season:
@@ -296,12 +313,12 @@ def _episode_conflict(name: str, season: int, episode: int, absolute: int | None
         # conflit (ex. "RANMA S2 - 18" pour S01E18, absolute=18). Une mention par mot
         # ("Season 2", "The Final Season") reste un vrai conflit de saison.
         bare_s = re.search(r"(?<![0-9a-z])s(\d{1,2})(?![0-9a-z])", (name or "").lower())
-        cands0 = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+        cands0 = _episode_candidates(name)
         is_absolute_form = (bare_s is not None and absolute is not None
                             and cands0 and cands0[0] == absolute)
         if not is_absolute_form:
             return True
-    cands = [int(a or b) for a, b in _EP_TOKEN_RE.findall(name)]
+    cands = _episode_candidates(name)
     if cands:
         c = cands[0]
         if ms == season:
@@ -317,7 +334,7 @@ def _episode_conflict(name: str, season: int, episode: int, absolute: int | None
         if max((_title_score(t, name) for t in titles), default=0.0) == 0.0:
             # marqueur d'épisode présent (SxxEyy ou numéro isolé) mais aucun token
             # du titre : c'est une autre série, pas l'épisode demandé
-            if pairs or _EP_TOKEN_RE.search(name):
+            if pairs or _episode_candidates(name):
                 return True
     return False
 
@@ -338,15 +355,16 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
     garde la liste d'origine (mieux vaut du bruit que rien).
     """
     pat = re.compile(rf"S{season:02d}E{episode:02d}", re.IGNORECASE)
-    # numéro absolu : token isolé ("- 27", " E27", " 27") — le lookbehind exclut
-    # le "E27" collé de "S02E27" (déjà géré par SxxEyy et ce n'est pas l'absolu)
-    abs_pat = re.compile(rf"(?<![0-9A-Za-z])(?:-\s*{absolute}\b|\sE\s*{absolute}\b|\s{absolute}\b)", re.IGNORECASE) if absolute else None
 
     def _is_exact(r) -> bool:
         name = r.title or ""
         if pat.search(name):
             return True
-        return bool(abs_pat and abs_pat.search(name))
+        # numéro isolé / fansub '[34]' / absolu : même logique que la colonne Épisode
+        _label, exact = episode_cell_label(name, season, episode, absolute,
+                                          last_season=last_season,
+                                          season_episode_count=season_episode_count)
+        return exact
 
     filtered = [r for r in results if not _episode_conflict(r.title, season, episode, absolute,
                                                             last_season=last_season,
