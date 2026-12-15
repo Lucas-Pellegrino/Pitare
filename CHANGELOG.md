@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 0.5.0 — 2026-12-15
 
 ### Correctifs (revue globale 2026-12-15 — 22 constats, agent kimi-reviewer)
 - **Clés d'œuvre normalisées** (`library.py`) : `show`/`serie`/`episode` → `tv` (une série était
