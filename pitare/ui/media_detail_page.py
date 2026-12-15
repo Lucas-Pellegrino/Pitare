@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QScrollArea,
     QSizePolicy,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -44,6 +45,22 @@ from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, pla
 
 SHOW_TYPES = ("show", "serie", "tv")
 LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
+
+# Marqueur "ligne recommandée" stocké dans les items (QTableWidgetItem n'est pas un QObject :
+# pas de setProperty, on passe par un rôle de données + un delegate pour la bordure).
+_RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 1
+
+
+class _RecommendedRowDelegate(QStyledItemDelegate):
+    """Peint une bordure gauche accent (3px) sur la ligne marquée recommandée."""
+
+    def paint(self, painter, option, index) -> None:
+        if index.data(_RECOMMENDED_ROLE) == "true":
+            from .tokens import tokens as _tokens
+            accent = _tokens(getattr(self.parent(), "_theme", "dark"))["accent"]
+            from PySide6.QtGui import QColor
+            painter.fillRect(option.rect.left(), option.rect.top(), 3, option.rect.height(), QColor(accent))
+        super().paint(painter, option, index)
 
 
 class _FetchWorker(QThread):
@@ -240,6 +257,7 @@ class MediaDetailPage(QWidget):
         for c in (1, 2, 3, 4, 5):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
+        self.streams_table.setItemDelegate(_RecommendedRowDelegate(self.streams_table))
         self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.streams_table.customContextMenuRequested.connect(self._on_streams_context_menu)
         self.streams_table.setVisible(False)
@@ -1257,6 +1275,8 @@ class MediaDetailPage(QWidget):
                 ep_item.setForeground(QColor(accent))
             self.streams_table.setItem(row, 1, ep_item)
             from .rows import quality_tier
+            q_item = QTableWidgetItem(stream.quality or "-")
+            self.streams_table.setItem(row, 2, q_item)  # item conservé pour le tri par colonne
             q_label = QLabel(stream.quality or "-")
             q_label.setObjectName("chip")
             q_label.setProperty("quality", quality_tier(stream.quality))
@@ -1269,11 +1289,26 @@ class MediaDetailPage(QWidget):
             seeds_item = NumericTableItem(str(stream.seeders))
             seeds_item.setData(Qt.ItemDataRole.UserRole, stream.seeders)
             seeds_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.streams_table.setItem(row, 4, seeds_item)
+            self.streams_table.setItem(row, 4, seeds_item)  # item conservé pour le tri
+            from .rows import seeders_health, seeders_per_go
+            dot = QLabel(str(stream.seeders))
+            dot.setObjectName("seedDot")
+            dot.setProperty("state", seeders_health(stream.seeders or 0))
+            dot.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            ratio = seeders_per_go(stream.size, stream.seeders or 0)
+            if ratio is not None:
+                dot.setToolTip(tr("streams.seeders_health_tooltip").format(ratio=ratio))
+            self.streams_table.setCellWidget(row, 4, dot)
             self.streams_table.setItem(row, 5, QTableWidgetItem(stream.source or "-"))
             rank_item = NumericTableItem(str(rank))
             rank_item.setData(Qt.ItemDataRole.UserRole, rank)
             self.streams_table.setItem(row, 6, rank_item)
+            if rank == 0:
+                # ligne recommandée : 1ʳᵉ ligne post-filtre, bordure accent peinte par le delegate
+                for c in range(self.streams_table.columnCount()):
+                    it = self.streams_table.item(row, c)
+                    if it is not None:
+                        it.setData(_RECOMMENDED_ROLE, "true")
         self.streams_table.setSortingEnabled(True)
         # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
         self.streams_table.sortByColumn(6, Qt.SortOrder.AscendingOrder)

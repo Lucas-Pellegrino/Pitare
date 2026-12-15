@@ -776,3 +776,28 @@ def test_quality_cell_is_chip_with_property(app, tmp_path, monkeypatch):
     assert w2.property("quality") == "other"
     page.close()
     page.deleteLater()
+
+
+def test_seeders_dot_states_tooltip_and_recommended_row(app, tmp_path, monkeypatch):
+    """Lot A : pastille seeders 3 états + tooltip ratio + ligne rank 0 marquée recommandée."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = [
+        TorrentResult(title="a", uri="magnet:?xt=1", quality="1080p", size=2 * 1024**3, seeders=200, source="X"),
+        TorrentResult(title="b", uri="magnet:?xt=2", quality="720p", size=1024**3, seeders=30, source="X"),
+        TorrentResult(title="c", uri="magnet:?xt=3", quality="720p", size=1024**3, seeders=5, source="X"),
+    ]
+    page._render_streams_table()
+    d0 = page.streams_table.cellWidget(0, 4)
+    d1 = page.streams_table.cellWidget(1, 4)
+    d2 = page.streams_table.cellWidget(2, 4)
+    assert d0.objectName() == "seedDot" and d0.property("state") == "ok"
+    assert "100.0" in d0.toolTip()  # 200 seeders / 2 Go
+    assert d1.property("state") == "warn"
+    assert d2.property("state") == "low"
+    from PySide6.QtCore import Qt as _Qt
+    assert page.streams_table.item(0, 0).data(_Qt.ItemDataRole.UserRole + 1) == "true"
+    assert page.streams_table.item(1, 0).data(_Qt.ItemDataRole.UserRole + 1) != "true"
+    page.close()
+    page.deleteLater()
