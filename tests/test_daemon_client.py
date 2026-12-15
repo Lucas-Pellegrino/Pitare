@@ -685,7 +685,7 @@ def test_provider_policy_disables_only_blocked_enabled():
 
     c = client_with(handler)
     disabled = apply_provider_policy(c)
-    assert disabled == ["leproduction", "filebase", "zooqle"]
+    assert disabled == ["leproduction", "1337x", "filebase", "zooqle"]  # 1337x ajouté à la liste FR (ARCOM)
 
 
 def test_streams_dedup_by_info_hash_keeps_best_seeders():
