@@ -1276,3 +1276,27 @@ def test_search_movies_progressive_all_fail_raises():
     c.streams = lambda *a, **kw: (_ for _ in ()).throw(DaemonError("down"))
     with pytest.raises(DaemonError):
         c.search_movies_progressive(1, "X", year=2020)
+
+
+def test_title_score_is_token_based_not_substring():
+    from pitare.daemon.client import _title_score
+
+    assert _title_score("The", "Another 2020 1080p") == 0.0   # avant : 1.0 (sous-chaîne de "another")
+    assert _title_score("Her", "Where 2023 1080p") == 0.0     # avant : 1.0 (sous-chaîne de "where")
+    assert _title_score("It", "It 2017 1080p BluRay") == 1.0   # token court conservé (avant : 0.0)
+
+
+def test_title_score_partial_match():
+    from pitare.daemon.client import _title_score
+
+    # 2 tokens sur 3 présents -> 2/3
+    assert abs(_title_score("Attack on Titan", "Attack Titan 1080p") - 2 / 3) < 1e-9
+
+
+def test_movie_sort_year_bonus_only_when_title_matches():
+    from pitare.daemon.client import TorrentResult, _sort_movie_streams
+
+    junk = TorrentResult(title="Random junk 2017 1080p", uri="magnet:?xt=urn:btih:aaaa", seeders=999)
+    good = TorrentResult(title="It 2017 1080p BluRay", uri="magnet:?xt=urn:btih:bbbb", seeders=2)
+    out = _sort_movie_streams([junk, good], "It", year=2017)
+    assert out[0].title.startswith("It 2017")  # avant : junk (999 seeds + bonus année)

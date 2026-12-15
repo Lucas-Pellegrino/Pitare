@@ -176,17 +176,24 @@ def _fetch_provider_page(session, url: str, headers: dict, timeout: float = 20.0
     return ""
 
 
-def _title_score(title: str, torrent_name: str) -> float:
-    """Fraction des tokens du titre (>= 3 caracteres alphanumeriques ascii) presents
-    dans le nom du torrent, accents-insensibles (repli ascii des deux cotes :
-    'Opération' matche 'Operation'). 0.0 = aucun rapport, 1.0 = titre entier retrouve."""
+def _title_tokens(text: str) -> set:
+    """Tokens ascii d'un texte, TOUS conservés (meme < 3 car. : 'It', 'Us', 'Her'
+    sont des titres valides)."""
     from ..search_queries import fold_ascii
 
-    toks = [t for t in re.split(r"[^a-z0-9]+", fold_ascii(title)) if len(t) >= 3]
+    return {t for t in fold_ascii(text).split() if t}
+
+
+def _title_score(title: str, torrent_name: str) -> float:
+    """Fraction des tokens du titre presents COMME TOKENS dans le nom du torrent,
+    accents-insensibles (repli ascii des deux cotes : 'Opération' matche 'Operation').
+    Match par token et non par sous-chaîne : 'The' ne matche plus 'Another'.
+    0.0 = aucun rapport, 1.0 = titre entier retrouve."""
+    toks = _title_tokens(title)
     if not toks:
         return 0.0
-    name = fold_ascii(torrent_name)
-    return sum(1 for t in toks if t in name) / len(toks)
+    name_toks = _title_tokens(torrent_name)
+    return sum(1 for t in toks if t in name_toks) / len(toks)
 
 
 _SXXEYY_ALL_RE = re.compile(r"[Ss](\d{1,2})[Ee](\d{1,3})")
@@ -331,7 +338,9 @@ def _sort_movie_streams(results: list, title: str, alt_titles: list | None = Non
 
     def _score(r) -> float:
         s = max((_title_score(t, r.title) for t in titles), default=0.0)
-        if y and re.search(rf"\b{re.escape(y)}\b", r.title or ""):
+        # bonus année UNIQUEMENT si le titre matche déjà (sinon un junk seedé
+        # avec la bonne année passerait devant le bon résultat peu seedé)
+        if s > 0 and y and re.search(rf"\b{re.escape(y)}\b", r.title or ""):
             s += 0.25
         return s
 
