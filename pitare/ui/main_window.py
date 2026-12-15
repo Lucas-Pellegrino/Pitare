@@ -907,6 +907,16 @@ class MainWindow(QMainWindow):
         self._play_worker = worker
         worker.start()
 
+    def _check_player_alive(self, title: str) -> None:
+        """Alerte si le lecteur est mort juste apres le lancement."""
+        if self.player.is_playing():
+            return
+        tail = self.player.log_tail()
+        body = tr("player.crashed_body").format(title=title)
+        if tail:
+            body += f"\n\n{self.player.log_path}:\n{tail[-800:]}"
+        warn(self, tr("player.error_title"), body)
+
     def _poll_subtitle(self) -> None:
         """Ajoute le .srt à chaud (sub-add) quand le thread de téléchargement termine."""
         if self._sub_path is not None:
@@ -976,6 +986,9 @@ class MainWindow(QMainWindow):
             self._hide_busy()
             warn(self, tr("player.error_title"), str(exc))
             return
+        # mpv peut demarrer puis mourir aussitot (URL refusee, pas
+        # d'affichage, hwdec casse...) : sans ce controle, aucun message.
+        QTimer.singleShot(3000, lambda: self._check_player_alive(result.title))
         self._hide_busy()
         self.current = result
         self._auto_next_fired = False

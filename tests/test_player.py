@@ -1,3 +1,4 @@
+import subprocess
 from unittest import mock
 
 from pitare.player import Player, VlcPlayer
@@ -6,6 +7,8 @@ from pitare.player import Player, VlcPlayer
 def test_play_builds_mpv_args():
     player = Player("mpv")
     with mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"), mock.patch(
+        "pitare.player.platform.machine", return_value="x86_64"
+    ), mock.patch(
         "pitare.player.subprocess.Popen"
     ) as popen:
         player.play("http://127.0.0.1:7070/stream/abc", "/tmp/sub.srt")
@@ -14,6 +17,45 @@ def test_play_builds_mpv_args():
     assert "http://127.0.0.1:7070/stream/abc" in args
     assert "--hwdec=auto" in args
     assert "--sub-file=/tmp/sub.srt" in args
+
+
+def test_hwdec_auto_safe_on_arm():
+    from pitare.player import _hwdec_flag
+
+    with mock.patch("pitare.player.platform.machine", return_value="aarch64"):
+        assert _hwdec_flag() == "--hwdec=auto-safe"
+    with mock.patch("pitare.player.platform.machine", return_value="x86_64"):
+        assert _hwdec_flag() == "--hwdec=auto"
+
+
+def test_play_missing_binary_raises_clear_error(tmp_path):
+    import pytest
+
+    from pitare.player import PlayerError
+
+    player = Player("lecteur-inexistant-xyz", log_path=tmp_path / "player.log")
+    with mock.patch("pitare.player.shutil.which", return_value=None):
+        with pytest.raises(PlayerError, match="introuvable dans le PATH"):
+            player.play("http://127.0.0.1:7070/x")
+
+
+def test_play_redirects_output_to_log(tmp_path):
+    player = Player("mpv", log_path=tmp_path / "player.log")
+    with mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"), mock.patch(
+        "pitare.player.subprocess.Popen"
+    ) as popen:
+        player.play("http://127.0.0.1:7070/x")
+    assert popen.call_args.kwargs["stdout"] is not None
+    assert popen.call_args.kwargs["stdout"] != subprocess.DEVNULL
+
+
+def test_log_tail(tmp_path):
+    from pitare.player import Player
+
+    log_path = tmp_path / "player.log"
+    log_path.write_text("ligne1\nligne2\n")
+    player = Player("mpv", log_path=log_path)
+    assert "ligne2" in player.log_tail()
 
 
 def test_play_without_subtitle():

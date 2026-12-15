@@ -7,13 +7,17 @@ Windows) : l'app peut alors piloter pause, seek, volume, sous-titres, etc.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import platform
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 
 class PlayerError(Exception):
@@ -26,19 +30,49 @@ def _default_ipc_path() -> str:
     return os.path.join(tempfile.gettempdir(), "pitare-mpv.sock")
 
 
+def default_player_log_path() -> Path:
+    from .config import default_config_dir
+
+    return default_config_dir() / "player.log"
+
+
+def _hwdec_flag() -> str:
+    # Sur ARM (Raspberry Pi), --hwdec=auto tente vulkan/CUDA/VDPAU et
+    # echoue bruyamment avant de retomber en software ; auto-safe va
+    # directement au decodeur utilisable.
+    machine = platform.machine().lower()
+    if machine in ("aarch64", "arm64", "armv7l", "armv6l"):
+        return "--hwdec=auto-safe"
+    return "--hwdec=auto"
+
+
 class Player:
-    def __init__(self, player_path: str = "mpv", ipc_path: str | None = None) -> None:
+    def __init__(self, player_path: str = "mpv", ipc_path: str | None = None,
+                 log_path: Path | None = None) -> None:
         self.player_path = player_path
         self.ipc_path = ipc_path or _default_ipc_path()
+        self.log_path = log_path or default_player_log_path()
         self._process: subprocess.Popen | None = None
+        self._log_file = None
+
+    def _resolve_binary(self) -> str:
+        found = shutil.which(self.player_path)
+        if found:
+            return found
+        if os.path.sep in self.player_path:
+            return self.player_path  # chemin explicite : Popen levera l'erreur OS
+        raise PlayerError(
+            f"lecteur '{self.player_path}' introuvable dans le PATH "
+            "(installez mpv, ex. 'sudo apt install mpv')"
+        )
 
     def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None,
              subtitle_lang: str | None = None) -> subprocess.Popen:
         self.stop()
-        binary = shutil.which(self.player_path) or self.player_path
+        binary = self._resolve_binary()
         args = [
             binary, stream_url,
-            "--hwdec=auto",
+            _hwdec_flag(),
             "--force-window=immediate",
             f"--input-ipc-server={self.ipc_path}",
         ]
@@ -49,10 +83,31 @@ class Player:
             args.append(f"--slang={subtitle_lang}")
         if start_percent:
             args.append(f"--start={start_percent:.1f}%")
+        # Sortie mpv dans un fichier : quand Pitare est lance depuis le
+        # .desktop (sans terminal), un mpv qui plante est sinon invisible.
         try:
-            self._process = subprocess.Popen(args)
+            self.log_path.parent.mkdir(parents=True, exist_ok=True)
+            self._log_file = self.log_path.open("ab")
         except OSError as exc:
+            log.warning("journal lecteur indisponible (%s): %s", self.log_path, exc)
+            self._log_file = None
+        try:
+            self._process = subprocess.Popen(
+                args,
+                stdout=self._log_file or subprocess.DEVNULL,
+                stderr=subprocess.STDOUT if self._log_file else subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            if self._log_file is not None:
+                self._log_file.close()
+                self._log_file = None
             raise PlayerError(f"impossible de lancer le lecteur '{self.player_path}': {exc}") from exc
+        finally:
+            # Le fils a herite du descripteur : on peut fermer notre copie.
+            if self._log_file is not None and self._process is not None:
+                self._log_file.close()
+                self._log_file = None
+        log.info("lecteur lance: %s (journal: %s)", " ".join(args), self.log_path)
         return self._process
 
     def _send(self, command: list) -> dict:
@@ -132,6 +187,20 @@ class Player:
 
     def is_playing(self) -> bool:
         return self._process is not None and self._process.poll() is None
+
+    def exit_code(self) -> int | None:
+        """Code de retour si le lecteur s'est deja arrete, None sinon."""
+        if self._process is None:
+            return None
+        return self._process.poll()
+
+    def log_tail(self, max_bytes: int = 2000) -> str:
+        """Fin du journal mpv, pour expliquer un crash au lancement."""
+        try:
+            data = self.log_path.read_bytes()
+        except OSError:
+            return ""
+        return data[-max_bytes:].decode("utf-8", errors="replace").strip()
 
     def stop(self) -> None:
         if self._process is not None and self._process.poll() is None:

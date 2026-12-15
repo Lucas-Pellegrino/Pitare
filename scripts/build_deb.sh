@@ -42,6 +42,17 @@ mkdir -p deb/pitare/usr/bin deb/pitare/DEBIAN deb/pitare/usr/share/applications
 cp "build/bin/elementum-${KEY}" deb/pitare/usr/bin/elementum
 
 cp dist/pitare deb/pitare/usr/bin/pitare
+
+# Les deux binaires DOIVENT etre executables dans le paquet : l'artefact CI
+# elementum est livre en 644, et sans le bit x shutil.which() ne le trouve pas
+# -> le daemon ne demarre jamais ("daemon non joignable" au lancement).
+chmod 0755 deb/pitare/usr/bin/pitare deb/pitare/usr/bin/elementum
+file deb/pitare/usr/bin/elementum | grep -q "ELF 64-bit" || {
+  echo "ERREUR: le binaire elementum embarque n'est pas un ELF 64-bit valide" >&2
+  exit 1
+}
+test -x deb/pitare/usr/bin/pitare && test -x deb/pitare/usr/bin/elementum
+
 cat > deb/pitare/usr/share/applications/pitare.desktop <<'EOF'
 [Desktop Entry]
 Name=Pitare
