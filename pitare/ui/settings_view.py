@@ -485,6 +485,11 @@ class SettingsView(QWidget):
         enabled = item.checkState() == Qt.CheckState.Checked
         try:
             self.client.set_provider_enabled(pid, enabled)
+            if enabled:
+                # réactivation manuelle (ex. VPN) : remet le compteur d'échecs à zéro
+                from ..providers.policy import record_provider_failure
+
+                record_provider_failure(pid, "ok")
         except Exception as exc:
             item.setCheckState(Qt.CheckState.Unchecked if enabled else Qt.CheckState.Checked)
             self.burst_status.setText(str(exc))

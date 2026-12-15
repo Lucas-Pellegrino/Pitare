@@ -2,67 +2,83 @@
   "providers": [
     {
       "id": "leproduction",
-      "reason": "Renvoie des resultats hors sujet (packs de saison d'autres series, avec ads) qui polluent les fiches. Desactive par defaut."
+      "reason": "Renvoie des resultats hors sujet (packs de saison d'autres series, avec ads) qui polluent les fiches. Desactive par defaut.",
+      "kind": "junk"
     },
     {
       "id": "filebase",
-      "reason": "Ne repond qu'apres ~15s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche."
+      "reason": "Ne repond qu'apres ~15s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche.",
+      "kind": "network"
     },
     {
       "id": "magnetdl",
-      "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche."
+      "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche.",
+      "kind": "network"
     },
     {
       "id": "zooqle",
-      "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche."
+      "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche.",
+      "kind": "network"
     },
     {
       "id": "ilcorsaronero",
-      "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche."
+      "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche.",
+      "kind": "network"
     },
     {
       "id": "1337x",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "cpasbien",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "extratorrent",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "limetorrents",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "yggtorrent",
-      "reason": "DNS bloque par les FAI francais (ARCOM) ; site privé en plus. Aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) ; site privé en plus. Aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "torlock",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "torrentdownloads",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "thepiratebay",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "torrentz2",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "skytorrents",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     },
     {
       "id": "sumotorrent",
-      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique.",
+      "kind": "network"
     }
   ]
 }

@@ -45,3 +45,25 @@ def test_reset_provider_failures(tmp_path, monkeypatch):
     policy.record_provider_failure("nyaa", "timeout")
     policy.reset_provider_failures()
     assert policy.load_provider_failures() == {}
+
+
+def test_apply_policy_static_disables_only_junk_not_network(tmp_path, monkeypatch):
+    """VPN : les providers 'network' bloqués ne sont PAS désactivés statiquement
+    au démarrage — seul le compteur d'échecs mesuré les désactive (seuil)."""
+    monkeypatch.setattr(policy, "_failures_path", lambda: tmp_path / "f.json")
+
+    class FakeClient:
+        def __init__(self):
+            self.disabled = []
+
+        def list_providers(self):
+            return [{"id": "leproduction", "enabled": True},   # kind=junk
+                    {"id": "1337x", "enabled": True}]             # kind=network
+
+        def set_provider_enabled(self, pid, on):
+            if not on:
+                self.disabled.append(pid)
+
+    c = FakeClient()
+    disabled = policy.apply_provider_policy(c)
+    assert disabled == ["leproduction"]  # 1337x reste actif (VPN ou non : le compteur décide)

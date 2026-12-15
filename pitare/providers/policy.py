@@ -13,14 +13,20 @@ from ..daemon.client import DaemonError, ElementumClient
 log = logging.getLogger(__name__)
 
 
-def load_blocked_providers() -> list[dict]:
+def load_blocked_providers(kind: str | None = None) -> list[dict]:
+    """Providers bloqués. kind='junk' : désactivés statiquement (contenu hors sujet).
+    kind='network' : NON désactivés statiquement — ils le sont par le compteur
+    d'échecs mesuré (seuil), donc réactivables sous VPN."""
     import json
 
     ref = resources.files("pitare.providers").joinpath("blocked_providers.json")
     try:
-        return json.loads(ref.read_text(encoding="utf-8")).get("providers", [])
+        providers = json.loads(ref.read_text(encoding="utf-8")).get("providers", [])
     except Exception:
         return []
+    if kind is None:
+        return providers
+    return [p for p in providers if p.get("kind", "network") == kind]
 
 
 # Auto-désactivation : un provider qui échoue FAIL_THRESHOLD fois de suite
@@ -79,8 +85,11 @@ def reset_provider_failures() -> None:
 
 def apply_provider_policy(client: ElementumClient) -> list[str]:
     """Desactive les providers bloques. Retourne les ids desactives."""
-    blocked = {p.get("id") for p in load_blocked_providers() if p.get("id")}
-    if not blocked:
+    # Seuls les providers 'junk' sont désactivés statiquement au démarrage.
+    # Les 'network' (blocage FAI) suivent le compteur d'échecs mesuré : sous VPN
+    # ils répondent, le compteur retombe à 0 et ils restent actifs.
+    blocked = {p.get("id") for p in load_blocked_providers(kind="junk") if p.get("id")}
+    if not blocked and not load_provider_failures():
         return []
     disabled: list[str] = []
     try:

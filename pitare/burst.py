@@ -139,7 +139,10 @@ def ensure_burst(dest_dir: Path, client=None, session: requests.Session | None =
     if client is not None:
         from .providers.policy import apply_provider_policy, load_blocked_providers
 
-        blocked = {p.get("id") for p in load_blocked_providers() if p.get("id")}
+        # Install : on ignore seulement les providers 'junk' (hors sujet). Les
+        # 'network' sont activés : sous VPN ils répondent, sans VPN le compteur
+        # d'échecs les désactive tout seul au seuil.
+        blocked = {p.get("id") for p in load_blocked_providers(kind="junk") if p.get("id")}
         result["activation"] = enable_all_providers(client, providers, blocked_ids=blocked)
         # Réapplique la policy juste après l'activation : un provider bloqué encore
         # actif (install précédente) est re-désactivé immédiatement.

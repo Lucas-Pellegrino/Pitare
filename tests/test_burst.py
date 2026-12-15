@@ -131,7 +131,7 @@ def test_ensure_burst_skips_blocked_and_reapplies_policy(tmp_path, monkeypatch):
         return dest_dir, "v9.9.9"
 
     monkeypatch.setattr(burst, "download_burst", fake_download)
-    monkeypatch.setattr(burst, "read_providers_from", lambda d: [{"id": "zooqle"}, {"id": "seedpool"}])
+    monkeypatch.setattr(burst, "read_providers_from", lambda d: [{"id": "leproduction"}, {"id": "seedpool"}])
 
     class FakeClient:
         def __init__(self):
@@ -142,8 +142,8 @@ def test_ensure_burst_skips_blocked_and_reapplies_policy(tmp_path, monkeypatch):
             self.enabled.append(pid)
 
         def list_providers(self):
-            # zooqle était déjà actif (install Burst précédente) ; seedpool aussi
-            return [{"id": "zooqle", "enabled": True}, {"id": "seedpool", "enabled": True}]
+            # leproduction était déjà actif (install Burst précédente) ; seedpool aussi
+            return [{"id": "leproduction", "enabled": True}, {"id": "seedpool", "enabled": True}]
 
         def set_provider_enabled(self, pid, on):
             if not on:
@@ -152,5 +152,43 @@ def test_ensure_burst_skips_blocked_and_reapplies_policy(tmp_path, monkeypatch):
     client = FakeClient()
     recap = burst.ensure_burst(tmp_path / "burst", client)
     act = recap["activation"]
-    assert act["enabled"] == ["seedpool"] and act["skipped"] == ["zooqle"]
-    assert client.disabled == ["zooqle"]  # policy réappliquée juste après l'activation
+    assert act["enabled"] == ["seedpool"] and act["skipped"] == ["leproduction"]
+    assert client.disabled == ["leproduction"]  # junk re-désactivé par la policy juste après
+
+
+def test_ensure_burst_skips_only_junk_at_install(tmp_path, monkeypatch):
+    """Install Burst : seuls les providers 'junk' sont ignorés ; les 'network'
+    sont activés (ils réussissent sous VPN, et le compteur d'échecs les
+    désactive tout seul sans VPN)."""
+    import pitare.burst as burst
+
+    def fake_download(dest_dir, session=None, timeout=0):
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        return dest_dir, "v9.9.9"
+
+    monkeypatch.setattr(burst, "download_burst", fake_download)
+    monkeypatch.setattr(burst, "read_providers_from",
+                        lambda d: [{"id": "leproduction"}, {"id": "1337x"}, {"id": "seedpool"}])
+
+    class FakeClient:
+        def __init__(self):
+            self.enabled = []
+            self.disabled = []
+
+        def enable_provider(self, pid):
+            self.enabled.append(pid)
+
+        def list_providers(self):
+            # leproduction était déjà actif avant l'install (state daemon persistant)
+            return [{"id": "leproduction", "enabled": True}] + [{"id": p, "enabled": True} for p in self.enabled]
+
+        def set_provider_enabled(self, pid, on):
+            if not on:
+                self.disabled.append(pid)
+
+    client = FakeClient()
+    recap = burst.ensure_burst(tmp_path / "burst", client)
+    act = recap["activation"]
+    assert act["skipped"] == ["leproduction"]
+    assert sorted(act["enabled"]) == ["1337x", "seedpool"]
+    assert client.disabled == ["leproduction"]  # junk re-désactivé par la policy
