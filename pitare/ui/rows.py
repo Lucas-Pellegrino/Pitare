@@ -65,3 +65,46 @@ class RowWidget(QWidget):
             self.meta_label.setObjectName("rowMeta")
             self.meta_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             layout.addWidget(self.meta_label)
+
+
+# --- Grille de résultats torrents : fonctions pures (testables sans UI) ---
+
+SIZE_BUCKETS = ("<500 Mo", "500 Mo-2 Go", ">2 Go")
+
+
+def quality_tier(quality: str) -> str:
+    """Normalise une chaîne qualité en '4k' | '1080p' | '720p' | 'other'."""
+    q = (quality or "").lower()
+    if "2160" in q or "4k" in q:
+        return "4k"
+    if "1080" in q:
+        return "1080p"
+    if "720" in q:
+        return "720p"
+    return "other"
+
+
+def seeders_health(seeders: int) -> str:
+    """3 états ; seuils alignés avec le chip 'Seeders >= 10' (>=10 = visible)."""
+    if seeders >= 100:
+        return "ok"
+    if seeders >= 10:
+        return "warn"
+    return "low"
+
+
+def seeders_per_go(size: int, seeders: int) -> float | None:
+    """Densité de seeders par Go (santé du swarm), None si taille inconnue."""
+    if not size or size <= 0:
+        return None
+    return seeders / (size / (1024 ** 3))
+
+
+def size_bucket(size: int) -> str:
+    """Seau de taille pour le filtre combinable (seuils en octets exacts)."""
+    b = size or 0
+    if b < 500 * (1024 ** 2):
+        return SIZE_BUCKETS[0]
+    if b <= 2 * (1024 ** 3):
+        return SIZE_BUCKETS[1]
+    return SIZE_BUCKETS[2]
