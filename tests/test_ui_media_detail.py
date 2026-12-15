@@ -835,3 +835,37 @@ def test_filter_bar_combines_text_size_providers(app, tmp_path, monkeypatch):
     assert [s.uri for s in page._filtered_streams()] == ["magnet:?xt=1", "magnet:?xt=3"]
     page.close()
     page.deleteLater()
+
+
+def test_streams_context_menu_actions(app, tmp_path, monkeypatch):
+    """Lot B : menu contextuel enrichi (6 actions avec data)."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    stream = TorrentResult(title="X", uri="magnet:?xt=9", quality="1080p", size=1024**3, seeders=42, source="LimeTorrents")
+    menu = page._build_streams_context_menu(stream)
+    datas = [a.data() for a in menu.actions() if a.data()]
+    assert datas == ["play", "queue", "magnet", "title", "page", "exclude"]
+    page.close()
+    page.deleteLater()
+
+
+def test_exclude_provider_persists_and_filters(app, tmp_path, monkeypatch):
+    """Lot B : exclure une source la persiste et la filtre immédiatement."""
+    from pitare.providers import policy
+    from pitare.config import load_settings
+    monkeypatch.setattr("pitare.config.default_config_dir", lambda: tmp_path)
+    assert policy.exclude_provider("RuTor") is True
+    assert policy.exclude_provider("RuTor") is False  # idempotent
+    assert "RuTor" in load_settings(tmp_path / "settings.json").disabled_providers
+    assert policy.provider_home_url("LimeTorrents") == "https://www.limetorrents.lol"
+    assert policy.provider_home_url("Inconnue") is None
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _streams_fixture()
+    page._render_streams_table()
+    assert len(page._filtered_streams()) == 3
+    page._excluded_sources = {"RuTor"}
+    assert [s.uri for s in page._filtered_streams()] == ["magnet:?xt=1", "magnet:?xt=3"]
+    page.close()
+    page.deleteLater()

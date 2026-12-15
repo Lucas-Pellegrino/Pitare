@@ -386,6 +386,7 @@ class MediaDetailPage(QWidget):
         self._intent = None
         self.current_episode = None
         self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
+        self._excluded_sources = set()  # sources exclues via le menu contextuel (lot B)
         self.streams_table.setRowCount(0)  # plus de lignes fantômes de la fiche précédente
         # reset synchrone : la fiche courante s'affiche TOUT DE SUITE avec son propre
         # header, même si la précédente était encore en chargement (avant :
@@ -1306,7 +1307,7 @@ class MediaDetailPage(QWidget):
     def _filtered_streams(self) -> list:
         """Streams filtrés par les chips (qualité, seeders min) + barre combinable (lot B)."""
         from .rows import filter_streams
-        return filter_streams(
+        out = filter_streams(
             self.streams,
             text=self.filter_input.text(),
             exclude=self.exclude_input.text(),
@@ -1315,6 +1316,10 @@ class MediaDetailPage(QWidget):
             quality=self._quality_filter,
             min_seeders=10 if self.seeds_chip.isChecked() else 0,
         )
+        excluded = getattr(self, "_excluded_sources", set())
+        if excluded:
+            out = [s for s in out if s.source not in excluded]
+        return out
 
     def _render_streams_table(self) -> None:
         """Peuple la table depuis self.streams filtrés (appelé aussi a chaque resultat partiel NDJSON)."""
@@ -1491,6 +1496,28 @@ class MediaDetailPage(QWidget):
         if isinstance(stream, TorrentResult):
             self.enqueue_requested.emit(self._with_episode_context(stream))
 
+    def _build_streams_context_menu(self, stream: TorrentResult) -> QMenu:
+        """Construit le menu contextuel d'un stream (testable sans exec)."""
+        from ..providers.policy import provider_home_url
+        menu = QMenu(self)
+        act_play = menu.addAction(tr("ctx.play_now"))
+        act_queue = menu.addAction(tr("ctx.add_to_queue"))
+        menu.addSeparator()
+        act_magnet = menu.addAction(tr("ctx.copy_magnet"))
+        act_title = menu.addAction(tr("ctx.copy_title"))
+        home = provider_home_url(stream.source)
+        act_page = menu.addAction(tr("ctx.open_provider_page"))
+        act_page.setEnabled(home is not None)
+        menu.addSeparator()
+        act_exclude = menu.addAction(tr("ctx.exclude_provider"))
+        act_play.setData("play")
+        act_queue.setData("queue")
+        act_magnet.setData("magnet")
+        act_title.setData("title")
+        act_page.setData("page")
+        act_exclude.setData("exclude")
+        return menu
+
     def _on_streams_context_menu(self, pos) -> None:
         item = self.streams_table.itemAt(pos)
         if item is None:
@@ -1498,14 +1525,33 @@ class MediaDetailPage(QWidget):
         stream = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(stream, TorrentResult):
             return
-        menu = QMenu(self)
-        act_play = menu.addAction(tr("ctx.play_now"))
-        act_queue = menu.addAction(tr("ctx.add_to_queue"))
+        menu = self._build_streams_context_menu(stream)
         chosen = menu.exec(self.streams_table.viewport().mapToGlobal(pos))
-        if chosen is act_play:
+        if chosen is None:
+            return
+        action = chosen.data()
+        if action == "play":
             self.play_requested.emit(self._with_episode_context(stream))
-        elif chosen is act_queue:
+        elif action == "queue":
             self.enqueue_requested.emit(self._with_episode_context(stream))
+        elif action == "magnet":
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(stream.uri)
+        elif action == "title":
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(stream.title)
+        elif action == "page":
+            from ..providers.policy import provider_home_url
+            from PySide6.QtGui import QDesktopServices
+            from PySide6.QtCore import QUrl
+            home = provider_home_url(stream.source)
+            if home:
+                QDesktopServices.openUrl(QUrl(home))
+        elif action == "exclude":
+            from ..providers.policy import exclude_provider
+            if exclude_provider(stream.source):
+                self._excluded_sources = getattr(self, "_excluded_sources", set()) | {stream.source}
+                self._render_streams_table()
 
     def _on_stream_activated(self, row: int, col: int) -> None:
         """Double-clic ou Entree sur une ligne de stream -> lecture."""

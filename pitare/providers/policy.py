@@ -123,3 +123,36 @@ def apply_provider_policy(client: ElementumClient) -> list[str]:
             except DaemonError as exc:
                 log.warning("impossible de desactiver le provider %s: %s", pid, exc)
     return disabled
+
+
+# Pages d'accueil des sources connues (menu contextuel « ouvrir la page »).
+PROVIDER_DOMAINS = {
+    "limetorrents": "https://www.limetorrents.lol",
+    "rutor": "https://rutor.info",
+    "1337x": "https://1337x.to",
+    "thepiratebay": "https://thepiratebay.org",
+    "yts": "https://yts.mx",
+    "nyaa": "https://nyaa.si",
+}
+
+
+def provider_home_url(source: str) -> str | None:
+    """URL de la page d'accueil d'une source, None si inconnue."""
+    key = (source or "").strip().lower()
+    return PROVIDER_DOMAINS.get(key)
+
+
+def exclude_provider(provider_id: str) -> bool:
+    """Ajoute un provider aux providers désactivés (persisté dans settings.json).
+    Retourne True si l'ajout a eu lieu, False si déjà présent ou id vide."""
+    from ..config import load_settings, save_settings
+    if not provider_id:
+        return False
+    settings = load_settings()
+    disabled = list(settings.disabled_providers)
+    if provider_id in disabled:
+        return False
+    disabled.append(provider_id)
+    settings.disabled_providers = disabled
+    save_settings(settings)
+    return True
