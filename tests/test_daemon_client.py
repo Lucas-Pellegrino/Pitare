@@ -1329,3 +1329,22 @@ def test_pick_autoplay_stream_rejects_no_episode_marker():
 
     pack = TorrentResult(title="Breaking Bad S01 COMPLETE 1080p", uri="magnet:?xt=urn:btih:abcd", seeders=900)
     assert pick_autoplay_stream([pack], "Breaking Bad", 1, 2) is None  # pas de S01E02 -> pas d'auto-next
+
+
+def test_rank_torrents_orders_by_relevance_then_seeders():
+    """rank_torrents : la pertinence à la requête prime sur les seeders."""
+    from pitare.daemon.client import TorrentResult, rank_torrents
+
+    off = TorrentResult(title="Completely unrelated 2019 1080p", uri="magnet:?xt=urn:btih:1111", seeders=900)
+    on = TorrentResult(title="My Movie 2024 1080p BluRay", uri="magnet:?xt=urn:btih:2222", seeders=5)
+    out = rank_torrents("My Movie 2024", [off, on])
+    assert out[0].uri.endswith("2222")
+
+
+def test_rank_torrents_detects_episode_marker():
+    from pitare.daemon.client import TorrentResult, rank_torrents
+
+    pack = TorrentResult(title="My Show S01 COMPLETE", uri="magnet:?xt=urn:btih:3333", seeders=800)
+    ep = TorrentResult(title="My Show S01E02 1080p", uri="magnet:?xt=urn:btih:4444", seeders=2)
+    out = rank_torrents("My Show S01E02", [pack, ep])
+    assert out[0].uri.endswith("4444")

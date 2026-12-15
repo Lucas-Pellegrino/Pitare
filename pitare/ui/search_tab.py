@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
 
 from ..anime import TmdbResolver, anime_to_result, search_anime
 from ..config import default_config_dir
-from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams
+from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams, rank_torrents
 from ..i18n import tr
 from ..media import format_size
 from .card_grid import CardGrid, CardItem
@@ -420,6 +420,7 @@ class SearchTab(QWidget):
         self._sort_col = -1
         self._sort_desc = False
         self.results = []
+        self._raw_query = ""
         self.tmdb_results = []
         self._tmdb_page = 1
         self._tmdb_has_more = False
@@ -440,6 +441,8 @@ class SearchTab(QWidget):
 
     def _spawn_raw(self, query: str) -> None:
         worker = None
+
+        self._raw_query = query  # pour le tri de pertinence à la fin (rank_torrents)
 
         def fn():
             return self.client.search_torrents(
@@ -734,7 +737,10 @@ class SearchTab(QWidget):
         self._render()
 
     def _on_raw_done(self, results: list) -> None:
-        self.results = dedup_streams(list(self.results) + list(results))
+        merged = dedup_streams(list(self.results) + list(results))
+        # tri de pertinence à la requête (les partiels NDJSON arrivent en streaming,
+        # le classement final s'applique sur la liste fusionnée)
+        self.results = rank_torrents(self._raw_query, merged)
         self._render()
 
     def _cancel_workers(self) -> None:

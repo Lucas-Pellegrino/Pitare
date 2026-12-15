@@ -362,6 +362,27 @@ def _sort_movie_streams(results: list, title: str, alt_titles: list | None = Non
     return sorted(results, key=lambda r: (-_score(r), -(r.seeders or 0)))
 
 
+def rank_torrents(query: str, results: list) -> list:
+    """Tri de pertinence d'une recherche BRUTE (texte libre) : score de tokens de la
+    requête dans le nom du torrent, bonus année/SxxEyy détecté dans la requête,
+    puis seeders. Le contenu sans rapport (score 0) est repoussé en bas, jamais supprimé."""
+    q = query or ""
+    m = re.search(r"\b(19|20)\d{2}\b", q)
+    year = m.group(0) if m else ""
+    sxey = re.search(r"[Ss]\d{1,2}[Ee]\d{1,3}", q)
+
+    def _score(r) -> float:
+        s = _title_score(q, r.title)
+        if s > 0:
+            if year and re.search(rf"\b{re.escape(year)}\b", r.title or ""):
+                s += 0.25
+            if sxey and sxey.group(0).lower() in (r.title or "").lower():
+                s += 0.25
+        return s
+
+    return sorted(results, key=lambda r: (-_score(r), -(r.seeders or 0)))
+
+
 def _norm_title(title: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
 

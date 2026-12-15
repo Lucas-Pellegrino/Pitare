@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..daemon.client import TorrentResult
+from ..daemon.client import TorrentResult, rank_torrents
 from ..i18n import tr
 from ..media import format_size
 from . import icons as ui_icons
@@ -352,6 +352,7 @@ class CommandPalette(QDialog):
         query = self.edit.text().strip()
         self._search_gen += 1  # nouvelle génération : les callbacks des recherches précédentes sont ignorés
         self._seen_uris = set()
+        self._raw_query = query
         # annule les workers en cours (graveyard : refs gardées jusqu'au finished)
         for w in list(self._workers.values()):
             w.cancelled = True
@@ -416,7 +417,12 @@ class CommandPalette(QDialog):
             return
         self._workers.pop(key, None)
         self._pending.discard(key)
-        for r in results or []:
+        ordered = results or []
+        if key == "raw":
+            # tri de pertinence à la requête (avant : ordre d'arrivée des providers)
+            ordered = rank_torrents(getattr(self, "_raw_query", ""),
+                                    [r for r in ordered if isinstance(r, TorrentResult)])
+        for r in ordered:
             if not isinstance(r, TorrentResult):
                 continue
             if r.uri:
