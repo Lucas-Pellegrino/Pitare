@@ -17,6 +17,24 @@ from .ui.main_window import MainWindow
 log = logging.getLogger(__name__)
 
 
+def _install_qt_message_handler() -> None:
+    """Filtre le warning cosmétique 'Unknown property transition'.
+
+    Il est emis par Qt quand le stylesheet du theme systeme (ex. Raspberry Pi
+    OS) contient une propriete `transition` que Qt Widgets ne supporte pas :
+    aucun impact fonctionnel, mais bruyant dans le terminal.
+    """
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
+
+    def handler(mode, context, message):
+        if "Unknown property" in message:
+            return
+        if mode in (QtMsgType.QtWarningMsg, QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
+            print(message, file=sys.stderr)
+
+    qInstallMessageHandler(handler)
+
+
 def ensure_daemon_binary(settings: Settings) -> None:
     """Verifie/installe/maj le binaire Elementum automatiquement si demande."""
     if not settings.auto_update_daemon:
@@ -47,6 +65,7 @@ def build_app(settings: Settings) -> tuple[QApplication, MainWindow, DaemonManag
 
 
 def main() -> int:
+    _install_qt_message_handler()
     settings = load_settings()
     ensure_daemon_binary(settings)
     qt_app, window, manager = build_app(settings)

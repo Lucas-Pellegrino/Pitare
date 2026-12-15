@@ -29,7 +29,7 @@ class ElementumClient:
     def __init__(
         self,
         host: str = "127.0.0.1",
-        port: int = 7070,
+        port: int = 65221,
         api_prefix: str = "",
         timeout: float = 15.0,
         session: requests.Session | None = None,

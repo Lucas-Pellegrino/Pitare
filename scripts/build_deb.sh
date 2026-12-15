@@ -24,6 +24,15 @@ python scripts/fetch_elementum.py --platform-key "${KEY}" --dest deb/pitare/usr/
 
 mkdir -p deb/pitare/DEBIAN deb/pitare/usr/share/applications
 cp dist/pitare deb/pitare/usr/bin/pitare
+
+# Les deux binaires DOIVENT etre executables dans le paquet : sans le bit x,
+# shutil.which() ne trouve pas elementum et le daemon ne demarre jamais.
+chmod 0755 deb/pitare/usr/bin/pitare deb/pitare/usr/bin/elementum
+file deb/pitare/usr/bin/elementum | grep -q "ELF 64-bit" || {
+  echo "ERREUR: le binaire elementum embarque n'est pas un ELF 64-bit valide" >&2
+  exit 1
+}
+test -x deb/pitare/usr/bin/pitare && test -x deb/pitare/usr/bin/elementum
 cat > deb/pitare/usr/share/applications/pitare.desktop <<'EOF'
 [Desktop Entry]
 Name=Pitare

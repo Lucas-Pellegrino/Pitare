@@ -31,6 +31,36 @@ PLATFORM_DIRS = {
     "windows_amd64": "windows_x64",
 }
 
+# e_machine ELF attendue par plateforme (evite d'embarquer un binaire
+# d'une autre archi, ex. page d'erreur HTML ou build x64 sur un Pi arm64).
+ELF_E_MACHINE = {
+    "linux_arm64": 183,  # EM_AARCH64
+    "linux_amd64": 62,   # EM_X86_64
+}
+
+
+def validate_binary(path: Path, key: str) -> None:
+    """Verifie que le binaire telecharge correspond bien a la plateforme cible."""
+    if key.startswith("windows"):
+        with open(path, "rb") as fh:
+            if fh.read(2) != b"MZ":
+                raise UpdaterError(f"binaire windows invalide (pas un PE/MZ): {path}")
+        return
+    expected = ELF_E_MACHINE.get(key)
+    if expected is None:
+        return
+    with open(path, "rb") as fh:
+        head = fh.read(20)
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        raise UpdaterError(f"binaire linux invalide (pas un ELF): {path}")
+    if head[4] != 2 or head[5] != 1:
+        raise UpdaterError(f"binaire {key} attendu en ELF 64-bit little-endian: {path}")
+    machine = int.from_bytes(head[18:20], "little")
+    if machine != expected:
+        raise UpdaterError(
+            f"mauvaise architecture pour {key}: e_machine={machine}, attendu {expected} ({path})"
+        )
+
 
 class UpdaterError(Exception):
     pass
@@ -106,6 +136,7 @@ def download_release(
             tmp_path.unlink()
     if not sys.platform.startswith("win"):
         dest.chmod(0o755)
+    validate_binary(dest, key)
     return str(dest), version
 
 

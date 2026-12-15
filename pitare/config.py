@@ -14,7 +14,8 @@ APP_NAME = "pitare"
 @dataclass
 class Settings:
     daemon_host: str = "127.0.0.1"
-    daemon_port: int = 7070
+    # 65221 = port HTTP par defaut du daemon Elementum.
+    daemon_port: int = 65221
     api_prefix: str = ""
     daemon_path: str = "elementum"
     autostart_daemon: bool = True

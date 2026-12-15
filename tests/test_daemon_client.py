@@ -65,7 +65,7 @@ def test_stream_url_relative_is_absolutized():
     session = requests.Session()
     session.post = lambda url, json=None, timeout=None: make_response({"url": "/stream/abc"})
     c._session = session
-    assert c.stream_url("magnet:?xt=1") == "http://127.0.0.1:7070/stream/abc"
+    assert c.stream_url("magnet:?xt=1") == "http://127.0.0.1:65221/stream/abc"
 
 
 def test_stream_url_missing_raises():

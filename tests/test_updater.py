@@ -28,10 +28,21 @@ class FakeResp:
         yield self._content
 
 
+def fake_elf_aarch64() -> bytes:
+    """En-tete ELF 64-bit little-endian minimal avec e_machine=EM_AARCH64 (183)."""
+    return (
+        b"\x7fELF"          # magic
+        + bytes([2, 1, 1, 0])  # 64-bit, little-endian, version
+        + b"\x00" * 8
+        + b"\x02\x00"       # e_type = ET_EXEC
+        + (183).to_bytes(2, "little")  # e_machine = EM_AARCH64
+    )
+
+
 class FakeSession:
-    def __init__(self, sha="abcdef1234567890", content=b"#!/bin/sh\necho elementum\n"):
+    def __init__(self, sha="abcdef1234567890", content=None):
         self.sha = sha
-        self.content = content
+        self.content = content if content is not None else fake_elf_aarch64()
         self.urls = []
 
     def get(self, url, **kwargs):
@@ -121,6 +132,25 @@ def test_ensure_updates_when_version_differs(tmp_path):
         path = ensure_elementum(install, session=session)
     assert Path(path).read_bytes() == session.content
     assert (install / "elementum.version").read_text() == "abcdef123456"
+
+
+def test_download_release_rejects_wrong_arch(tmp_path):
+    with mock.patch.object(sys, "platform", "linux"), mock.patch(
+        "platform.machine", return_value="aarch64"
+    ):
+        x64_elf = fake_elf_aarch64()[:18] + (62).to_bytes(2, "little")  # EM_X86_64
+        session = FakeSession(content=x64_elf)
+        with pytest.raises(UpdaterError, match="mauvaise architecture"):
+            download_release("linux_arm64", tmp_path / "bin", session=session)
+
+
+def test_download_release_rejects_non_elf(tmp_path):
+    with mock.patch.object(sys, "platform", "linux"), mock.patch(
+        "platform.machine", return_value="aarch64"
+    ):
+        session = FakeSession(content=b"<html>404 Not Found</html>")
+        with pytest.raises(UpdaterError, match="pas un ELF"):
+            download_release("linux_arm64", tmp_path / "bin", session=session)
 
 
 def test_remote_version_api_error_raises(tmp_path):
