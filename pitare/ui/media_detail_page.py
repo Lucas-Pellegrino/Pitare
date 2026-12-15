@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import default_config_dir
+from ..config import default_config_dir, load_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import tr, tr_plural
 from ..media import format_size
@@ -57,6 +57,10 @@ LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
 _RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 1
 _SKELETON_ROLE = Qt.ItemDataRole.UserRole + 2
 _GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
+
+# colonnes de la grille de streams masquables (lot C) : index -> clé persistée
+_STREAMS_COL_KEYS = {0: "title", 1: "episode", 2: "quality", 3: "size", 4: "seeders", 5: "source", 7: "actions"}
+_STREAMS_COL_LABELS = {0: "raw.col.title", 1: "raw.col.episode", 2: "raw.col.quality", 3: "raw.col.size", 4: "raw.col.seeds", 5: "raw.col.source", 7: "streams.col.actions"}
 
 
 class _RecommendedRowDelegate(QStyledItemDelegate):
@@ -270,6 +274,9 @@ class MediaDetailPage(QWidget):
         self.streams_table.viewport().installEventFilter(self)  # hover -> actions visibles
         self._streams_sort_col = 6  # tri par défaut = pertinence (rang)
         self.streams_table.horizontalHeader().sortIndicatorChanged.connect(self._on_streams_sort_changed)
+        self.streams_table.horizontalHeader().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.streams_table.horizontalHeader().customContextMenuRequested.connect(self._on_streams_header_menu)
+        self._apply_streams_columns(load_settings().streams_columns)
         self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.streams_table.customContextMenuRequested.connect(self._on_streams_context_menu)
         self.streams_table.setVisible(False)
@@ -1676,6 +1683,45 @@ class MediaDetailPage(QWidget):
                 break
             self.streams_table.setRowHidden(r, not hidden)
             r += 1
+
+    def _apply_streams_columns(self, columns) -> None:
+        """Applique la visibilité des colonnes persistées (lot C)."""
+        visible = set(columns or [])
+        for col, key in _STREAMS_COL_KEYS.items():
+            self.streams_table.setColumnHidden(col, key not in visible)
+
+    def _build_streams_header_menu(self) -> QMenu:
+        """Menu clic droit sur l'en-tête : colonnes masquables (sauf rang)."""
+        menu = QMenu(self)
+        title = menu.addAction(tr("streams.columns"))
+        title.setEnabled(False)
+        for col, key in _STREAMS_COL_KEYS.items():
+            act = menu.addAction(tr(_STREAMS_COL_LABELS[col]))
+            act.setCheckable(True)
+            act.setChecked(not self.streams_table.isColumnHidden(col))
+            act.setData(col)
+        return menu
+
+    def _apply_header_menu(self, menu) -> None:
+        """Applique les cases cochées du menu en-tête et persiste streams_columns."""
+        visible = []
+        for act in menu.actions():
+            col = act.data()
+            if not isinstance(col, int):
+                continue
+            self.streams_table.setColumnHidden(col, not act.isChecked())
+            if act.isChecked():
+                visible.append(_STREAMS_COL_KEYS[col])
+        from ..config import load_settings, save_settings
+        settings = load_settings()
+        settings.streams_columns = visible
+        save_settings(settings)
+
+    def _on_streams_header_menu(self, pos) -> None:
+        menu = self._build_streams_header_menu()
+        chosen = menu.exec(self.streams_table.horizontalHeader().mapToGlobal(pos))
+        if chosen is not None and isinstance(chosen.data(), int):
+            self._apply_header_menu(menu)
 
     def _on_streams_context_menu(self, pos) -> None:
         item = self.streams_table.itemAt(pos)

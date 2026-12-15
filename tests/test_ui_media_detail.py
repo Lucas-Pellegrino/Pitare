@@ -964,3 +964,40 @@ def test_streams_grouped_by_provider_when_many(app, tmp_path, monkeypatch):
     assert flat == []
     page.close()
     page.deleteLater()
+
+
+def test_streams_columns_hideable_and_persisted(app, tmp_path, monkeypatch):
+    """Lot C : menu clic droit en-tête masque des colonnes, persisté dans streams_columns."""
+    from pitare.config import load_settings
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("pitare.config.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _streams_fixture()
+    page._render_streams_table()
+    assert not page.streams_table.isColumnHidden(3)  # Taille visible par défaut
+    menu = page._build_streams_header_menu()
+    acts = {a.data(): a for a in menu.actions() if a.data() is not None}
+    assert set(acts) == {0, 1, 2, 3, 4, 5, 7}  # rang (6) jamais masquable
+    acts[3].setChecked(False)  # décoche "Taille"
+    page._apply_header_menu(menu)
+    assert page.streams_table.isColumnHidden(3)
+    cols = load_settings(tmp_path / "settings.json").streams_columns
+    assert "size" not in cols and "title" in cols
+    page.close()
+    page.deleteLater()
+
+
+def test_streams_columns_restored_on_start(app, tmp_path, monkeypatch):
+    """Lot C : les colonnes masquées la veille sont restaurées au démarrage."""
+    from pitare.config import Settings, save_settings
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    monkeypatch.setattr("pitare.config.default_config_dir", lambda: tmp_path)
+    st = Settings()
+    st.streams_columns = ["title", "episode", "quality", "seeders", "source", "actions"]  # size masquée
+    save_settings(st, tmp_path / "settings.json")
+    page = MediaDetailPage(client=StubClient())
+    assert page.streams_table.isColumnHidden(3)
+    assert not page.streams_table.isColumnHidden(4)
+    page.close()
+    page.deleteLater()
