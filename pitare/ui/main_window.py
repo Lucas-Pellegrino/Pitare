@@ -1078,10 +1078,13 @@ class MainWindow(QMainWindow):
             self.library.record_play(self.current.uri, self.current.title, ratio, extra=extra or None)
 
     def _resolve_next_stream(self, tmdb_id: int, title: str, season: int, episode: int,
-                             seasons: list | None = None, show: dict | None = None) -> TorrentResult | None:
+                             seasons: list | None = None, show: dict | None = None,
+                             autoplay: bool = False) -> TorrentResult | None:
         """Stream d'un épisode : requête structurée d'abord, puis fallback multi-queries
         (SxxEyy + numéro absolu + titres alternatifs original/EN) — partagé par le bouton
-        « épisode suivant » de la bibliothèque ET l'auto-next (constat #5)."""
+        « épisode suivant » de la bibliothèque ET l'auto-next (constat #5).
+        autoplay=True (auto-next) : applique pick_autoplay_stream — jamais de lecture
+        automatique d'un torrent hors-sujet, même avec le bon marqueur SxxEyy."""
         streams = self.client.streams(tmdb_id, "episode", season, episode, title=title)
         if not streams:
             from ..episode_queries import absolute_episode_number, alt_titles_for
@@ -1100,6 +1103,10 @@ class MainWindow(QMainWindow):
             alt = alt_titles_for(title, show, en_alt)
             streams = self.client.streams_progressive_multi(title, season, episode,
                                                             alt_titles=alt, absolute=absolute)
+        if autoplay:
+            from ..daemon.client import pick_autoplay_stream
+
+            return pick_autoplay_stream(streams, title, season, episode)
         return streams[0] if streams else None
 
     def _play_next_episode(self, work: dict) -> None:
@@ -1163,7 +1170,7 @@ class MainWindow(QMainWindow):
         title = extra.get("show_title") or extra.get("series_title") or cur.title
 
         def fn(progress_cb=lambda s: None):
-            stream = self._resolve_next_stream(tmdb_id, title, season, episode)
+            stream = self._resolve_next_stream(tmdb_id, title, season, episode, autoplay=True)
             if stream is not None and isinstance(stream.extra, dict):
                 stream.extra.setdefault("season", season)
                 stream.extra.setdefault("episode", episode)

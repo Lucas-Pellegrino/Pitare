@@ -46,7 +46,8 @@ class FakeClient:
         return []
 
     def streams(self, tmdb_id, media_type="movie", season=None, episode=None, title=""):
-        return [TorrentResult(title="NextEp", uri="magnet:?next")]
+        # titre conforme au garde auto-next : contient le titre de la série et le SxxEyy
+        return [TorrentResult(title="GoT S01E03 1080p", uri="magnet:?next")]
 
 
 class FakePlayer:
@@ -189,7 +190,7 @@ def test_auto_next_episode_uses_current_media_not_detail_page(app, window, monke
     while not played and time.monotonic() < deadline:
         QTest.qWait(50)
     assert len(played) == 1
-    assert played[0].title == "NextEp"
+    assert played[0].title == "GoT S01E03 1080p"
     assert played[0].extra.get("season") == 1 and played[0].extra.get("episode") == 3  # depuis current
     w = window._auto_next_worker  # attendre la fin reelle du thread (pas de QThread orphelin)
     if w is not None:
@@ -510,3 +511,24 @@ def test_poll_done_records_work_metadata(app, window):
     w = window.library.work("tmdb:tv:42")
     assert w.get("tmdb_id") == 42 and w.get("poster") == "http://p"
     assert w.get("last_season") == 1 and w.get("last_episode") == 2
+
+
+def test_auto_next_rejects_offtopic_stream(app, window, monkeypatch):
+    """Garde auto-next : si le meilleur stream ne correspond pas au média en cours
+    (score de titre < seuil ou pas de SxxEyy), RIEN n'est lu automatiquement."""
+    import time
+
+    played = []
+    monkeypatch.setattr(window, "_play", lambda r, **k: played.append(r))
+    monkeypatch.setattr(window.client, "streams",
+                        lambda *a, **k: [TorrentResult(title="Zeta News S01E03 1080p", uri="magnet:?bad")])
+    window.current = TorrentResult(title="GoT S01E02", uri="magnet:?x", media_type="episode",
+                                   extra={"tmdb_id": 1399, "season": 1, "episode": 2})
+    window._try_auto_next_episode()
+    deadline = time.monotonic() + 5
+    while window._auto_next_worker is not None and not window._auto_next_worker.isFinished() and time.monotonic() < deadline:
+        QTest.qWait(50)
+    w = window._auto_next_worker
+    if w is not None:
+        w.wait(2000)
+    assert played == []

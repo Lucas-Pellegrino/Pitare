@@ -320,11 +320,26 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
     return sorted(
         results,
         key=lambda r: (
-            0 if _is_exact(r) else 1,
-            -_title_score(title, r.title),
+            -_title_score(title, r.title),  # 1. correspondance au titre de la série d'abord :
+            0 if _is_exact(r) else 1,      #    un SxxEyy exact d'une AUTRE série ne passe plus devant
             -(r.seeders or 0),
         ),
     )
+
+
+def pick_autoplay_stream(results: list, title: str, season: int, episode: int,
+                         min_title_score: float = 0.5) -> object | None:
+    """Garde de l'auto-next : ne JAMAIS lire automatiquement un stream dont le nom ne
+    correspond pas au média (score de titre < seuil) ou qui ne porte pas le marqueur
+    SxxEyy de l'épisode demandé. Retourne None plutôt qu'un mauvais candidat."""
+    if not results:
+        return None
+    best = results[0]
+    if _title_score(title, best.title or "") < min_title_score:
+        return None
+    if not re.search(rf"S{season:02d}E{episode:02d}", best.title or "", re.IGNORECASE):
+        return None
+    return best
 
 
 def _sort_movie_streams(results: list, title: str, alt_titles: list | None = None,

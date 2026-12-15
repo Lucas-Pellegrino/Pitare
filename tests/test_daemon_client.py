@@ -1300,3 +1300,32 @@ def test_movie_sort_year_bonus_only_when_title_matches():
     good = TorrentResult(title="It 2017 1080p BluRay", uri="magnet:?xt=urn:btih:bbbb", seeders=2)
     out = _sort_movie_streams([junk, good], "It", year=2017)
     assert out[0].title.startswith("It 2017")  # avant : junk (999 seeds + bonus année)
+
+
+def test_episode_sort_title_first_not_exact_first():
+    """Un SxxEyy exact d'une AUTRE série ne doit pas passer devant le bon média :
+    le score de titre prime sur le marqueur d'épisode."""
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    wrong_show = TorrentResult(title="Zeta News S01E02 1080p", uri="magnet:?xt=urn:btih:cccc", seeders=500)
+    right_pack = TorrentResult(title="My Show S01 COMPLETE 1080p", uri="magnet:?xt=urn:btih:dddd", seeders=10)
+    out = _sort_episode_streams([wrong_show, right_pack], 1, 2, "My Show")
+    assert out[0].title.startswith("My Show")  # avant : wrong_show (SxxEyy exact en premier)
+
+
+def test_pick_autoplay_stream_rejects_wrong_show():
+    """Garde auto-next : jamais de lecture automatique d'un torrent hors-sujet,
+    même s'il porte le bon marqueur SxxEyy."""
+    from pitare.daemon.client import TorrentResult, pick_autoplay_stream
+
+    wrong = TorrentResult(title="Zeta News S01E02 1080p", uri="magnet:?xt=urn:btih:eeee", seeders=500)
+    assert pick_autoplay_stream([wrong], "Breaking Bad", 1, 2) is None
+    good = TorrentResult(title="Breaking Bad S01E02 1080p", uri="magnet:?xt=urn:btih:ffff", seeders=3)
+    assert pick_autoplay_stream([good], "Breaking Bad", 1, 2) is good
+
+
+def test_pick_autoplay_stream_rejects_no_episode_marker():
+    from pitare.daemon.client import TorrentResult, pick_autoplay_stream
+
+    pack = TorrentResult(title="Breaking Bad S01 COMPLETE 1080p", uri="magnet:?xt=urn:btih:abcd", seeders=900)
+    assert pick_autoplay_stream([pack], "Breaking Bad", 1, 2) is None  # pas de S01E02 -> pas d'auto-next
