@@ -754,3 +754,25 @@ def test_open_episode_anime_flag_for_animation_genre(app, tmp_path, monkeypatch)
     assert c.multi_calls and c.multi_calls[-1]["anime"] is True
     page.close()
     page.deleteLater()
+
+
+def test_quality_cell_is_chip_with_property(app, tmp_path, monkeypatch):
+    """Lot A : la cellule Qualité est un QLabel#chip avec property quality=<tier>."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = [
+        TorrentResult(title="a", uri="magnet:?xt=1", quality="2160p 4K", size=4 * 1024**3, seeders=200, source="X"),
+        TorrentResult(title="b", uri="magnet:?xt=2", quality="1080p", size=2 * 1024**3, seeders=50, source="X"),
+        TorrentResult(title="c", uri="magnet:?xt=3", quality="HDTV", size=1024**3, seeders=5, source="X"),
+    ]
+    page._render_streams_table()
+    w0 = page.streams_table.cellWidget(0, 2)
+    w1 = page.streams_table.cellWidget(1, 2)
+    w2 = page.streams_table.cellWidget(2, 2)
+    assert w0 is not None and w0.objectName() == "chip"
+    assert w0.property("quality") == "4k"
+    assert w1.property("quality") == "1080p"
+    assert w2.property("quality") == "other"
+    page.close()
+    page.deleteLater()

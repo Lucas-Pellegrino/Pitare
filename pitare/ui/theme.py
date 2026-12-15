@@ -70,6 +70,10 @@ QLabel#chip a:hover {{ text-decoration: underline; }}
 QLabel#chip[cast="true"] {{ color: #ffffff; }}
 QLabel#chip[cast="true"] a {{ color: #ffffff; }}
 QLabel#chip[cast="true"] a:hover {{ text-decoration: underline; }}
+/* pastille qualité de la grille de streams (lot A) : 4K accent plein, 1080p soft, le reste neutre */
+QLabel#chip[quality="4k"] {{ background: {t['accent']}; border-color: {t['accent']}; color: #ffffff; }}
+QLabel#chip[quality="1080p"] {{ background: {t['accent_soft']}; border-color: transparent; color: {t['accent_text']}; }}
+QLabel#chip[quality="720p"], QLabel#chip[quality="other"] {{ background: {t['surface_2']}; color: {t['muted']}; }}
 
 /* --- pilules --- */
 QLabel#daemonPill, QPushButton#daemonPill {{
