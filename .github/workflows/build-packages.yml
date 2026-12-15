@@ -92,6 +92,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
+      # Tags mutables : on épingle l'image par digest (scripts/pin_libtorrent_image.sh)
+      # avant le make, sinon docker pull la dernière image upstream (cassée depuis
+      # le re-push du 2026-12-14, libtorrent 1.2.20 au lieu de RC_1_1).
+      - name: Pin l'image libtorrent-go par digest (windows-x64)
+        run: bash scripts/pin_libtorrent_image.sh windows-x64
       - name: Build elementum.exe depuis vendor/elementum + patches Pitare
         run: |
           # Le Makefile d'Elementum utilise la variable d'env GOPATH (pas
@@ -133,6 +138,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
+      - name: Pin l'image libtorrent-go par digest (linux-x64)
+        run: bash scripts/pin_libtorrent_image.sh linux-x64
       - name: Build elementum linux-amd64 depuis vendor/elementum + patches
         run: |
           export GOPATH="$(go env GOPATH)"
@@ -163,6 +170,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
+      - name: Pin l'image libtorrent-go par digest (linux-arm64)
+        run: bash scripts/pin_libtorrent_image.sh linux-arm64
       - name: Build elementum linux-arm64 depuis vendor/elementum + patches
         run: |
           export GOPATH="$(go env GOPATH)"
@@ -195,6 +204,8 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.24"
+      - name: Pin l'image libtorrent-go par digest (linux-x64)
+        run: bash scripts/pin_libtorrent_image.sh linux-x64
       - name: go test sur vendor/elementum patché (image libtorrent-go linux-x64)
         run: |
           export GOPATH="$(go env GOPATH)"
