@@ -102,12 +102,17 @@ def read_providers_from(dest_dir: Path) -> list[dict]:
     return providers
 
 
-def enable_all_providers(client, providers: list[dict]) -> dict:
-    """Active chaque provider Burst via l'API du daemon. Retourne un récap."""
-    enabled, failed = [], []
+def enable_all_providers(client, providers: list[dict], blocked_ids=None) -> dict:
+    """Active chaque provider Burst via l'API du daemon, SAUF les ids bloqués
+    (blocked_providers.json : hors sujet ou bloqués réseau). Retourne un récap."""
+    blocked = set(blocked_ids or ())
+    enabled, failed, skipped = [], [], []
     for p in providers:
         pid = p.get("id") or p.get("name")
         if not pid:
+            continue
+        if pid in blocked:
+            skipped.append(pid)
             continue
         try:
             client.enable_provider(pid)
@@ -115,7 +120,7 @@ def enable_all_providers(client, providers: list[dict]) -> dict:
         except Exception as exc:
             log.warning("activation provider %s echouee: %s", pid, exc)
             failed.append(pid)
-    return {"enabled": enabled, "failed": failed, "total": len(providers)}
+    return {"enabled": enabled, "failed": failed, "skipped": skipped, "total": len(providers)}
 
 
 def installed_version(dest_dir: Path) -> str | None:
@@ -132,5 +137,15 @@ def ensure_burst(dest_dir: Path, client=None, session: requests.Session | None =
     providers = read_providers_from(dest_dir)
     result = {"version": tag, "providers_count": len(providers)}
     if client is not None:
-        result["activation"] = enable_all_providers(client, providers)
+        from .providers.policy import apply_provider_policy, load_blocked_providers
+
+        blocked = {p.get("id") for p in load_blocked_providers() if p.get("id")}
+        result["activation"] = enable_all_providers(client, providers, blocked_ids=blocked)
+        # Réapplique la policy juste après l'activation : un provider bloqué encore
+        # actif (install précédente) est re-désactivé immédiatement.
+        try:
+            result["blocked_disabled"] = apply_provider_policy(client)
+        except Exception as exc:
+            log.warning("reapply provider policy: %s", exc)
+            result["blocked_disabled"] = []
     return result

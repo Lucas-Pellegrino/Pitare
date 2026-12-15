@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import Settings, app_cache_size, clear_app_cache, default_config_dir, save_settings
-from ..i18n import tr
+from ..i18n import tr, tr_plural
 from . import icons as ui_icons
 from .tokens import tokens
 
@@ -520,13 +520,19 @@ class SettingsView(QWidget):
 
     def _on_burst_done(self, recap: dict) -> None:
         act = recap.get("activation", {})
-        self.burst_status.setText(
-            tr("settings.providers.burst_ok").format(
-                version=recap["version"],
-                count=recap["providers_count"],
-                enabled=len(act.get("enabled", [])),
-            )
+        text = tr("settings.providers.burst_ok").format(
+            version=recap["version"],
+            count=recap["providers_count"],
+            enabled=len(act.get("enabled", [])),
         )
+        skipped = act.get("skipped") or []
+        if skipped:
+            text += " " + tr_plural("settings.providers.burst_skipped", len(skipped), n=len(skipped))
+        failed = act.get("failed") or []
+        if failed:
+            shown = ", ".join(failed[:5]) + ("…" if len(failed) > 5 else "")
+            text += " " + tr("settings.providers.burst_failed_ids").format(ids=shown)
+        self.burst_status.setText(text)
         self.burst_btn.setEnabled(True)
         self.refresh_daemon_providers()  # les providers Burst apparaissent cochés
 

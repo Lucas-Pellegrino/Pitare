@@ -19,6 +19,50 @@
     {
       "id": "ilcorsaronero",
       "reason": "Ne repond qu'apres ~20s (timeout reseau) et ne renvoie jamais de resultats depuis ce reseau. Ralentit chaque recherche."
+    },
+    {
+      "id": "1337x",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "cpasbien",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "extratorrent",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "limetorrents",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "yggtorrent",
+      "reason": "DNS bloque par les FAI francais (ARCOM) ; site privé en plus. Aucun resultat, timeout systematique."
+    },
+    {
+      "id": "torlock",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "torrentdownloads",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "thepiratebay",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "torrentz2",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "skytorrents",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
+    },
+    {
+      "id": "sumotorrent",
+      "reason": "DNS bloque par les FAI francais (ARCOM) : aucun resultat, timeout systematique."
     }
   ]
 }

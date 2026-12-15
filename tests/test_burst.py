@@ -104,3 +104,53 @@ def test_read_providers_dict_keyed_by_id(tmp_path):
     providers = read_providers_from(d)
     ids = sorted(p["id"] for p in providers)
     assert ids == ["rarbg", "yts"]
+
+
+def test_enable_all_providers_skips_blocked():
+    class FakeClient:
+        def __init__(self):
+            self.calls = []
+
+        def enable_provider(self, pid):
+            self.calls.append(pid)
+
+    client = FakeClient()
+    recap = enable_all_providers(client, [{"id": "zooqle"}, {"id": "seedpool"}], blocked_ids={"zooqle"})
+    assert recap["enabled"] == ["seedpool"]
+    assert recap["skipped"] == ["zooqle"]
+    assert client.calls == ["seedpool"]
+
+
+def test_ensure_burst_skips_blocked_and_reapplies_policy(tmp_path, monkeypatch):
+    """Après l'activation, la policy bloqués est réappliquée immédiatement :
+    un provider bloqué déjà actif chez l'utilisateur est re-désactivé."""
+    import pitare.burst as burst
+
+    def fake_download(dest_dir, session=None, timeout=0):
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        return dest_dir, "v9.9.9"
+
+    monkeypatch.setattr(burst, "download_burst", fake_download)
+    monkeypatch.setattr(burst, "read_providers_from", lambda d: [{"id": "zooqle"}, {"id": "seedpool"}])
+
+    class FakeClient:
+        def __init__(self):
+            self.enabled = []
+            self.disabled = []
+
+        def enable_provider(self, pid):
+            self.enabled.append(pid)
+
+        def list_providers(self):
+            # zooqle était déjà actif (install Burst précédente) ; seedpool aussi
+            return [{"id": "zooqle", "enabled": True}, {"id": "seedpool", "enabled": True}]
+
+        def set_provider_enabled(self, pid, on):
+            if not on:
+                self.disabled.append(pid)
+
+    client = FakeClient()
+    recap = burst.ensure_burst(tmp_path / "burst", client)
+    act = recap["activation"]
+    assert act["enabled"] == ["seedpool"] and act["skipped"] == ["zooqle"]
+    assert client.disabled == ["zooqle"]  # policy réappliquée juste après l'activation

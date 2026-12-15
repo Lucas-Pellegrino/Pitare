@@ -711,6 +711,12 @@ class MediaDetailPage(QWidget):
             return
         if evt.get("type") == "provider_result" and evt.get("id"):
             self._provider_status[evt["id"]] = evt.get("status")
+            try:  # compteur d'échecs -> auto-désactivation au seuil (policy providers)
+                from ..providers.policy import record_provider_failure
+
+                record_provider_failure(evt["id"], evt.get("status") or "")
+            except Exception:
+                pass
             self._apply_loading_text()
 
     def _apply_loading_text(self) -> None:
