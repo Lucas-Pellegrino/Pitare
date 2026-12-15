@@ -1,0 +1,212 @@
+diff --git a/api/json/search_torrents.go b/api/json/search_torrents.go
+index b7fd60a..b1a3ca0 100644
+--- a/api/json/search_torrents.go
++++ b/api/json/search_torrents.go
+@@ -70,6 +70,8 @@ func (Server) SearchTorrents(c *gin.Context) {
+ 	// la deconnexion HTTP du client annule la recherche (avant : context.Background() — constat #10, revue 2026-12-15)
+ 	ctx, cancel := context.WithTimeout(c.Request.Context(), providers.SearchTimeout())
+ 	defer cancel()
++	var provMu sync.Mutex
++	answered, emptyCount, failed := 0, 0, []string{}
+ 	results := burst.Search(ctx, providers.ProvidersDir(), q, func(done, total int, waiting []string) {
+ 		writeLine(map[string]any{"type": "progress", "done": done, "total": total, "waiting": waiting})
+ 	}, func(new []burst.Result) {
+@@ -83,6 +85,20 @@ func (Server) SearchTorrents(c *gin.Context) {
+ 				writeLine(map[string]any{"type": "streams", "streams": toStreams(tf)})
+ 			}
+ 		}
++	}, func(id, status string, count int, errMsg string) {
++		// Pitare patch 0009: télémétrie provider -> NDJSON (distinguer 0 résultat
++		// d'un provider bloqué/indisponible, ex. DNS FAI) + récap final.
++		provMu.Lock()
++		switch status {
++		case "ok":
++			answered++
++		case "empty":
++			emptyCount++
++		default:
++			failed = append(failed, id)
++		}
++		provMu.Unlock()
++		writeLine(map[string]any{"type": "provider_result", "id": id, "status": status, "count": count, "error": errMsg})
+ 	})
+ 
+ 	// Conversion identique a builtinSearcher.search : JSON Burst -> TorrentFile.
+@@ -99,4 +115,5 @@ func (Server) SearchTorrents(c *gin.Context) {
+ 		log.Warningf("Caching raw search for %q: %v", query, err)
+ 	}
+ 	writeLine(map[string]any{"type": "results", "streams": toStreams(torrents)})
++	writeLine(map[string]any{"type": "providers_summary", "answered": answered, "empty": emptyCount, "failed": failed})
+ }
+diff --git a/providers/builtin.go b/providers/builtin.go
+index 340630a..d3b2baf 100644
+--- a/providers/builtin.go
++++ b/providers/builtin.go
+@@ -125,7 +125,7 @@ func (b builtinSearcher) search(q burst.Query, silent bool) []*bittorrent.Torren
+ 	q.Language = strings.ToLower(strings.SplitN(config.Get().Language, "-", 2)[0])
+ 	// Through JSON, as add-on results come: decoding fills resolution, codecs and size of a TorrentFile.
+ 	torrents := make([]*bittorrent.TorrentFile, 0)
+-	if b, err := json.Marshal(burst.Search(ctx, ProvidersDir(), q, progress, nil)); err != nil {
++	if b, err := json.Marshal(burst.Search(ctx, ProvidersDir(), q, progress, nil, nil)); err != nil {
+ 		log.Errorf("Failed to encode built-in results: %s", err)
+ 	} else if err := json.Unmarshal(b, &torrents); err != nil {
+ 		log.Errorf("Failed to decode built-in results: %s", err)
+diff --git a/providers/burst/burst_test.go b/providers/burst/burst_test.go
+index 364dba1..0e6fe9a 100644
+--- a/providers/burst/burst_test.go
++++ b/providers/burst/burst_test.go
+@@ -274,7 +274,7 @@ func TestSearch(t *testing.T) {
+ 	var steps []string
+ 	got := Search(context.Background(), dir, Query{Method: "movie", Title: "first movie", Year: 2020}, func(done, total int, waiting []string) {
+ 		steps = append(steps, fmt.Sprintf("%d/%d", done, total))
+-	}, nil)  // signature 5 args depuis le patch 0002
++	}, nil, nil) // signature 6 args depuis le patch 0009 (onProvider)
+ 	if !reflect.DeepEqual(steps, []string{"0/2", "1/2", "2/2"}) {
+ 		t.Errorf("progress: %v", steps)
+ 	}
+diff --git a/providers/burst/search.go b/providers/burst/search.go
+index bb96560..cca417c 100644
+--- a/providers/burst/search.go
++++ b/providers/burst/search.go
+@@ -47,7 +47,10 @@ var Client = func() *http.Client { return http.DefaultClient }
+ // told how many providers have answered, and the names of those still searching.
+ // onResults, when not nil, receives the fresh results of each provider as soon as it answers
+ // (Pitare patch: lets the UI display streams progressively instead of waiting for all providers).
+-func Search(ctx context.Context, dir string, q Query, progress func(done, total int, waiting []string), onResults func(new []Result)) []Result {
++// onProvider, when not nil, is told the final status of each provider: "ok" (results),
++// "empty" (answered, no result) or "timeout" (still waiting at the deadline of ctx).
++// Pitare patch 0009: lets the UI tell "no result" apart from a blocked/unreachable provider.
++func Search(ctx context.Context, dir string, q Query, progress func(done, total int, waiting []string), onResults func(new []Result), onProvider func(id, status string, count int, errMsg string)) []Result {
+ 	defs, settings, opts := Load(dir), LoadSettings(dir), LoadGeneral(dir)
+ 	// Before the providers are picked: synced cookies are the login of some private ones.
+ 	jar.open(dir)
+@@ -98,8 +101,21 @@ func Search(ctx context.Context, dir string, q Query, progress func(done, total
+ 			}
+ 			mu.Lock()
+ 			all = append(all, results...)
++			wasWaiting := waiting[id]
+ 			delete(waiting, id)
+ 			report()
++			if onProvider != nil && wasWaiting { // pas déjà rapporté "timeout" par le select
++				status := "ok"
++				if len(results) == 0 {
++					status = "empty"
++				}
++				errMsg := ""
++				if ctx.Err() != nil { // interrompu par le deadline -> timeout, pas empty
++					status = "timeout"
++					errMsg = ctx.Err().Error()
++				}
++				onProvider(id, status, len(results), errMsg)
++			}
+ 			mu.Unlock()
+ 			if onResults != nil && len(results) > 0 {
+ 				onResults(results) // results est local au goroutine : safe hors mutex
+@@ -114,6 +130,16 @@ func Search(ctx context.Context, dir string, q Query, progress func(done, total
+ 	}
+ 	mu.Lock()
+ 	defer mu.Unlock()
++	if onProvider != nil {
++		for id := range waiting { // providers partis au deadline : jamais répondu
++			errMsg := ""
++			if ctx.Err() != nil {
++				errMsg = ctx.Err().Error()
++			}
++			onProvider(id, "timeout", 0, errMsg)
++			delete(waiting, id) // le goroutine ne re rapportera pas
++		}
++	}
+ 	return cleanup(all, opts.on("allow_noseeds"))
+ }
+ 
+diff --git a/providers/burst/search_onprovider_test.go b/providers/burst/search_onprovider_test.go
+new file mode 100644
+index 0000000..8952a5b
+--- /dev/null
++++ b/providers/burst/search_onprovider_test.go
+@@ -0,0 +1,72 @@
++package burst
++
++import (
++	"context"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"sync"
++	"testing"
++	"time"
++)
++
++// Patch 0009 : onProvider rapporte le statut final de chaque provider
++// ("ok" / "empty" / "timeout") pour distinguer "0 résultat" d'un provider
++// bloqué ou indisponible (ex. blocage DNS FAI).
++func TestSearchOnProviderReportsStatus(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path == "/slow" {
++			time.Sleep(2 * time.Second) // dépassera le ctx de 150ms -> "timeout"
++			return
++		}
++		http.NotFound(w, r) // /fast : erreur HTTP -> 0 résultat -> "empty"
++	}))
++	defer srv.Close()
++
++	dir := t.TempDir()
++	custom := fmt.Sprintf(`{
++	 "fast": {"name": "Fast", "base_url": "%[1]s/fast?q=QUERY", "movie_keywords": "{title}"},
++	 "slow": {"name": "Slow", "base_url": "%[1]s/slow?q=QUERY", "movie_keywords": "{title}"}
++	}`, srv.URL)
++	if err := os.WriteFile(filepath.Join(dir, "custom.json"), []byte(custom), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(Reload)
++	defs := Load(dir)
++	off, on := false, true
++	for id := range defs { // on isole les 2 providers de test
++		if id == "fast" || id == "slow" {
++			if err := SaveSettings(dir, id, Settings{Enabled: &on}); err != nil {
++				t.Fatal(err)
++			}
++			continue
++		}
++		if err := SaveSettings(dir, id, Settings{Enabled: &off}); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if got := Enabled(defs, LoadSettings(dir), "movie"); len(got) != 2 {
++		t.Fatalf("enabled providers: %v", got)
++	}
++
++	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
++	defer cancel()
++
++	var mu sync.Mutex
++	statuses := map[string]string{}
++	Search(ctx, dir, Query{Method: "movie", Title: "x", Year: 2020}, nil, nil, func(id, status string, count int, errMsg string) {
++		mu.Lock()
++		statuses[id] = status
++		mu.Unlock()
++	})
++	mu.Lock()
++	defer mu.Unlock()
++	if statuses["fast"] != "empty" {
++		t.Errorf("fast: status %q, want \"empty\"", statuses["fast"])
++	}
++	if statuses["slow"] != "timeout" {
++		t.Errorf("slow: status %q, want \"timeout\"", statuses["slow"])
++	}
++}
+diff --git a/providers/burst/sync_test.go b/providers/burst/sync_test.go
+index 7fc54a1..defd02f 100644
+--- a/providers/burst/sync_test.go
++++ b/providers/burst/sync_test.go
+@@ -157,7 +157,7 @@ func TestCookieSync(t *testing.T) {
+ 
+ 	// The private provider has no login stored: the synced cookies are its login.
+ 	q := Query{Method: "movie", Title: "synced movie"}
+-	got := Search(context.Background(), dir, q, nil, nil)  // signature 5 args depuis le patch 0002
++	got := Search(context.Background(), dir, q, nil, nil, nil) // signature 6 args depuis le patch 0009
+ 	if len(got) != 1 || got[0].Name != "Synced Movie 1080p" {
+ 		t.Fatalf("results: %+v", got)
+ 	}

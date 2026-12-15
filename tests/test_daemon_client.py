@@ -1232,7 +1232,7 @@ def test_search_movies_progressive_merges_raw_queries_and_native_streams():
 
     c = client_with(lambda m, u, params=None, payload=None: make_response({}))
 
-    def fake_search(query, progress_cb=None, streams_cb=None):
+    def fake_search(query, progress_cb=None, streams_cb=None, providers_cb=None):
         if "2025" in query:
             res = [TorrentResult(title="Operation Kaboul 2025 1080p", uri="magnet:?xt=urn:btih:" + "b" * 40,
                                  seeders=10, extra={"info_hash": "b" * 40})]
@@ -1268,7 +1268,7 @@ def test_search_movies_progressive_merges_raw_queries_and_native_streams():
 def test_search_movies_progressive_all_fail_raises():
     c = client_with(lambda m, u, params=None, payload=None: make_response({}))
 
-    def boom(query, progress_cb=None, streams_cb=None):
+    def boom(query, progress_cb=None, streams_cb=None, providers_cb=None):
         raise DaemonError("down")
 
     c.search_torrents = boom
@@ -1348,3 +1348,33 @@ def test_rank_torrents_detects_episode_marker():
     ep = TorrentResult(title="My Show S01E02 1080p", uri="magnet:?xt=urn:btih:4444", seeders=2)
     out = rank_torrents("My Show S01E02", [pack, ep])
     assert out[0].uri.endswith("4444")
+
+
+def test_search_torrents_ndjson_provider_events():
+    """Patch 0009 : events provider_result + providers_summary -> providers_cb."""
+    lines = [
+        '{"type":"provider_result","id":"seedpool","status":"ok","count":2,"error":""}',
+        '{"type":"provider_result","id":"zooqle","status":"timeout","count":0,"error":"context deadline exceeded"}',
+        '{"type":"progress","done":2,"total":2,"waiting":[]}',
+        '{"type":"results","streams":[]}',
+        '{"type":"providers_summary","answered":1,"empty":0,"failed":["zooqle"]}',
+    ]
+
+    class StreamResp:
+        status_code = 200
+        headers = {"Content-Type": "application/x-ndjson"}
+
+        def iter_lines(self, decode_unicode=False):
+            return iter(lines)
+
+    class StreamSession:
+        def request(self, method, url, params=None, json=None, timeout=None, stream=False):
+            return StreamResp()
+
+    events = []
+    client = ElementumClient(session=StreamSession())
+    client.search_torrents("x", providers_cb=events.append)
+    kinds = [e.get("type") for e in events]
+    assert kinds == ["provider_result", "provider_result", "providers_summary"]
+    assert events[1]["id"] == "zooqle" and events[1]["status"] == "timeout"
+    assert events[-1]["failed"] == ["zooqle"]

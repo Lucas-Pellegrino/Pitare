@@ -40,7 +40,7 @@ class StubClient:
         self.movie_calls.append(tmdb_id)
         return dict(MOVIE_DETAIL)
 
-    def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
+    def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None, providers_cb=None):
         return []
 
     def streams(self, *a, **k):
@@ -521,7 +521,7 @@ def test_show_media_rerenders_header_immediately_during_previous_load(app, tmp_p
     gate = threading.Event()
 
     class GatedClient(StubClient):
-        def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
+        def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None, providers_cb=None):
             gate.wait(5)
             return []
 
@@ -549,7 +549,7 @@ def test_back_from_root_cancels_running_worker(app, tmp_path, monkeypatch):
     gate = threading.Event()
 
     class GatedClient(StubClient):
-        def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None):
+        def streams_progressive(self, tmdb_id, kind, title="", progress_cb=None, streams_cb=None, providers_cb=None):
             gate.wait(5)
             return []
 

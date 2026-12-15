@@ -53,6 +53,7 @@ class _FetchWorker(QThread):
     failed = Signal(str)
     partial = Signal(list)  # resultats partiels NDJSON (streams au fur et a mesure)
     progress = Signal(int, int, list)  # done, total, waiting (providers)
+    providers = Signal(object)  # events provider_result / providers_summary (patch daemon 0009)
 
     def __init__(self, fn: Callable, streaming: bool = False) -> None:
         super().__init__()
@@ -66,6 +67,7 @@ class _FetchWorker(QThread):
                 result = self._fn(
                     progress_cb=lambda d, t, w: self.progress.emit(d, t, w),
                     streams_cb=lambda s: self.partial.emit(s),
+                    providers_cb=lambda e: self.providers.emit(e),
                 )
             else:
                 result = self._fn()
@@ -371,8 +373,9 @@ class MediaDetailPage(QWidget):
             # multi-query + route native /api/movies/{id}/streams, voir daemon/client.py)
             self._start_fetch(
                 "streams",
-                lambda progress_cb=None, streams_cb=None: self.client.streams_progressive(
-                    tmdb_id, "movie", title=result.title, progress_cb=progress_cb, streams_cb=streams_cb
+                lambda progress_cb=None, streams_cb=None, providers_cb=None: self.client.streams_progressive(
+                    tmdb_id, "movie", title=result.title, progress_cb=progress_cb, streams_cb=streams_cb,
+                    providers_cb=providers_cb,
                 ),
                 streaming=True,
             )
@@ -517,11 +520,11 @@ class MediaDetailPage(QWidget):
         last_season, season_episode_count = self._season_context(int(season))
         self._start_fetch(
             "streams",
-            lambda progress_cb=None, streams_cb=None: self.client.streams_progressive_multi(
+            lambda progress_cb=None, streams_cb=None, providers_cb=None: self.client.streams_progressive_multi(
                 title, int(season), int(episode), alt_titles=alt_titles, absolute=absolute,
                 progress_cb=progress_cb, streams_cb=streams_cb, cancel_event=self._cancel_event,
                 last_season=last_season, season_episode_count=season_episode_count,
-                anime=self._anime_fallback_media() is not None,
+                anime=self._anime_fallback_media() is not None, providers_cb=providers_cb,
             ),
             streaming=True,
         )
@@ -597,9 +600,12 @@ class MediaDetailPage(QWidget):
         worker = _FetchWorker(fn, streaming=streaming)
         worker.done.connect(self._on_fetch_done)
         worker.failed.connect(self._on_fetch_failed)
+        self._provider_status = {}  # id -> status (ok/empty/timeout), remis à zéro à chaque fetch
+        self._loading_base = ""
         if streaming:
             worker.partial.connect(self._on_partial)
             worker.progress.connect(self._on_progress)
+            worker.providers.connect(self._on_providers)
         self._worker = worker
         worker.start()
 
@@ -695,7 +701,24 @@ class MediaDetailPage(QWidget):
         """Progression de la recherche providers : barre determinee + libelle."""
         self.list_progress.setRange(0, max(1, total))
         self.list_progress.setValue(done)
-        self.loading_label.setText(tr("detail.searching").format(done=done, total=total, n=len(waiting)))
+        self._loading_base = tr("detail.searching").format(done=done, total=total, n=len(waiting))
+        self._apply_loading_text()
+
+    def _on_providers(self, evt: dict) -> None:
+        """Télémétrie provider (patch daemon 0009) : status ok/empty/timeout par
+        provider — permet de distinguer '0 résultat' d'une source bloquée/indisponible."""
+        if not isinstance(evt, dict):
+            return
+        if evt.get("type") == "provider_result" and evt.get("id"):
+            self._provider_status[evt["id"]] = evt.get("status")
+            self._apply_loading_text()
+
+    def _apply_loading_text(self) -> None:
+        text = self._loading_base
+        failed = sum(1 for s in self._provider_status.values() if s == "timeout")
+        if failed:
+            text += tr_plural("detail.providers_failed", failed, n=failed)
+        self.loading_label.setText(text)
 
     def _retry(self) -> None:
         """Reessayer relance le fetch de la vue courante."""

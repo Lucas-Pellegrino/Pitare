@@ -612,7 +612,7 @@ class ElementumClient:
             items += self.search_page(query, media_type=api_type, page=page).items
         return items
 
-    def search_torrents(self, query: str, progress_cb=None, streams_cb=None) -> list[TorrentResult]:
+    def search_torrents(self, query: str, progress_cb=None, streams_cb=None, providers_cb=None) -> list[TorrentResult]:
         """Recherche brute (texte libre) sur les providers de torrents du daemon.
 
         Endpoint ajoute par le patch Pitare (patches/elementum/) :
@@ -622,6 +622,9 @@ class ElementumClient:
         "done", "total", "waiting"}, puis un event {"type":"streams","streams":[...]}
         PARTIEL par provider des qu'il repond, puis l'event final
         {"type":"results","streams":[...]} avec tous les streams.
+        Patch 0009 : events {"type":"provider_result","id","status","count","error"}
+        (status ok/empty/timeout) par provider + {"type":"providers_summary",...}
+        final -> providers_cb(evt) si fourni.
         progress_cb(done, total, waiting) et streams_cb(streams_partiels) sont
         appeles a chaque event (streams_cb recoit des TorrentResult).
         Daemon non patche (reponse JSON classique) : repli sans progression.
@@ -649,6 +652,8 @@ class ElementumClient:
                     continue
                 if evt.get("type") == "progress" and progress_cb is not None:
                     progress_cb(int(evt.get("done") or 0), int(evt.get("total") or 1), list(evt.get("waiting") or []))
+                elif evt.get("type") in ("provider_result", "providers_summary") and providers_cb is not None:
+                    providers_cb(evt)
                 elif evt.get("type") == "streams" and streams_cb is not None:
                     partial = [self._stream_to_result(s, 0, "torrent") for s in evt.get("streams") or [] if isinstance(s, dict)]
                     streams_cb(partial)
@@ -837,6 +842,7 @@ class ElementumClient:
         title: str = "",
         progress_cb=None,
         streams_cb=None,
+        providers_cb=None,
         last_season: int | None = None,
         season_episode_count: int | None = None,
     ) -> list[TorrentResult]:
@@ -856,7 +862,7 @@ class ElementumClient:
             if not title:
                 return []
             return self.search_movies_progressive(tmdb_id, title, progress_cb=progress_cb,
-                                                  streams_cb=streams_cb)
+                                                  streams_cb=streams_cb, providers_cb=providers_cb)
         if not query:
             return []
         seen: list = []
@@ -875,7 +881,8 @@ class ElementumClient:
             if streams_cb is not None:
                 streams_cb(_sort(list(seen)))
 
-        results = self.search_torrents(query, progress_cb=progress_cb, streams_cb=on_partial if streams_cb else None)
+        results = self.search_torrents(query, progress_cb=progress_cb, streams_cb=on_partial if streams_cb else None,
+                                       providers_cb=providers_cb)
         return _sort(results)
 
     def streams_progressive_multi(self, title: str, season: int, episode: int,
@@ -885,7 +892,8 @@ class ElementumClient:
                                     cancel_event: "threading.Event | None" = None,
                                     last_season: int | None = None,
                                     season_episode_count: int | None = None,
-                                    anime: bool = False) -> list[TorrentResult]:
+                                    anime: bool = False,
+                                    providers_cb=None) -> list[TorrentResult]:
         """Lance build_episode_queries(...) en parallèle (un thread par query),
         merge au fur et à mesure via streams_cb, dedup + tri épisode au final.
         anime=True : variantes en numérotation absolue pour tous les titres.
@@ -929,7 +937,8 @@ class ElementumClient:
                     seen.extend(partial)
                     _emit()
             try:
-                res = self.search_torrents(q, streams_cb=_on_partial if streams_cb is not None else None)
+                res = self.search_torrents(q, streams_cb=_on_partial if streams_cb is not None else None,
+                                            providers_cb=providers_cb)
             except Exception as exc:  # DaemonError ou autre : cette query échoue, les autres continuent
                 with lock:
                     errors.append(str(exc))
@@ -953,7 +962,8 @@ class ElementumClient:
     def search_movies_progressive(self, tmdb_id: int, title: str, year=None,
                                   extra: dict | None = None,
                                   progress_cb=None, streams_cb=None,
-                                  cancel_event: "threading.Event | None" = None) -> list[TorrentResult]:
+                                  cancel_event: "threading.Event | None" = None,
+                                  providers_cb=None) -> list[TorrentResult]:
         """Streams d'un film depuis la fiche : multi-query raw (build_movie_queries :
         titre+année, variante ascii, titres alternatifs original/EN lus dans la fiche
         TMDB) EN PARALLÈLE de la route native /api/movies/{id}/streams (Burst par imdb —
@@ -1010,7 +1020,8 @@ class ElementumClient:
                     seen.extend(partial)
                     _emit()
             try:
-                res = self.search_torrents(q, streams_cb=_on_partial if streams_cb is not None else None)
+                res = self.search_torrents(q, streams_cb=_on_partial if streams_cb is not None else None,
+                                            providers_cb=providers_cb)
             except Exception as exc:  # cette query échoue, les autres continuent
                 with lock:
                     errors.append(str(exc))
