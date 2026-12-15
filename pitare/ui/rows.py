@@ -137,3 +137,20 @@ def filter_streams(streams, text: str = "", exclude: str = "", size_bucket_label
     if min_seeders:
         out = [s for s in out if (s.seeders or 0) >= min_seeders]
     return out
+
+
+def group_streams_by_provider(streams) -> list:
+    """Groupe les streams par source, dans l'ordre de 1ʳᵉ apparition.
+    Retourne [(source, [streams...]), ...]."""
+    groups: dict = {}
+    for s in streams:
+        key = s.source or "-"
+        groups.setdefault(key, []).append(s)
+    return list(groups.items())
+
+
+def should_group_streams(streams) -> bool:
+    """Groupage par provider actif seulement si >15 résultats ET >2 sources."""
+    if len(streams) <= 15:
+        return False
+    return len({s.source for s in streams}) > 2
