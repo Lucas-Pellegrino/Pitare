@@ -58,6 +58,40 @@ def test_log_tail(tmp_path):
     assert "ligne2" in player.log_tail()
 
 
+def test_child_env_strips_meipass_library_paths(monkeypatch):
+    from pitare.player import sanitize_child_env
+
+    monkeypatch.setenv(
+        "LD_LIBRARY_PATH",
+        "/tmp/_MEI123456:/usr/local/lib:/tmp/_MEIabcdef",
+    )
+    monkeypatch.setenv("LD_PRELOAD", "/tmp/_MEI123456/libx.so /usr/lib/keep.so")
+    env = sanitize_child_env()
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib"
+    assert env["LD_PRELOAD"] == "/usr/lib/keep.so"
+
+
+def test_child_env_drops_vars_when_only_meipass(monkeypatch):
+    from pitare.player import sanitize_child_env
+
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/_MEI123456")
+    env = sanitize_child_env()
+    assert "LD_LIBRARY_PATH" not in env
+
+
+def test_play_passes_sanitized_env(tmp_path, monkeypatch):
+    from pitare.player import sanitize_child_env  # noqa: F401
+
+    player = Player("mpv", log_path=tmp_path / "player.log")
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/_MEI999")
+    with mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"), mock.patch(
+        "pitare.player.subprocess.Popen"
+    ) as popen:
+        player.play("http://127.0.0.1:7070/x")
+    env = popen.call_args.kwargs["env"]
+    assert "LD_LIBRARY_PATH" not in env
+
+
 def test_play_without_subtitle():
     player = Player("mpv")
     with mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"), mock.patch(

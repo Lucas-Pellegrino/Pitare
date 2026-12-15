@@ -15,6 +15,7 @@ import sys
 import time
 from pathlib import Path
 
+from ..player import sanitize_child_env
 from .client import DaemonError, ElementumClient
 
 log = logging.getLogger("pitare")
@@ -205,6 +206,7 @@ class DaemonManager:
                 kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
             self._process = subprocess.Popen(
                 self._args(),
+                env=sanitize_child_env(),
                 stdout=stdout,
                 stderr=subprocess.STDOUT,
                 **kwargs,

@@ -46,6 +46,35 @@ def _hwdec_flag() -> str:
     return "--hwdec=auto"
 
 
+def sanitize_child_env() -> dict:
+    """Env herite par les processus externes, nettoye des libs embarquees de Pitare.
+
+    Le binaire PyInstaller (onefile) exporte LD_LIBRARY_PATH vers son dossier
+    _MEIxxx, qui contient des libs embarquees (ex. une vieille
+    libfontconfig) : un mpv lance depuis l'app en herite et plante avec
+    'symbol lookup error: libpangoft2 ... FcConfigSetDefaultSubstitute'.
+    On retire ces entrees ; le reste de l'env utilisateur est preserve.
+    """
+    env = dict(os.environ)
+    for var in ("LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FALLBACK_LIBRARY_PATH"):
+        value = env.get(var)
+        if not value:
+            continue
+        kept = [p for p in value.split(os.pathsep) if p and "_MEI" not in p]
+        if kept:
+            env[var] = os.pathsep.join(kept)
+        else:
+            env.pop(var, None)
+    preload = env.get("LD_PRELOAD")
+    if preload:
+        kept = [p for p in preload.split() if p and "_MEI" not in p]
+        if kept:
+            env["LD_PRELOAD"] = " ".join(kept)
+        else:
+            env.pop("LD_PRELOAD", None)
+    return env
+
+
 class Player:
     def __init__(self, player_path: str = "mpv", ipc_path: str | None = None,
                  log_path: Path | None = None) -> None:
@@ -94,6 +123,7 @@ class Player:
         try:
             self._process = subprocess.Popen(
                 args,
+                env=sanitize_child_env(),
                 stdout=self._log_file or subprocess.DEVNULL,
                 stderr=subprocess.STDOUT if self._log_file else subprocess.DEVNULL,
             )
@@ -246,7 +276,8 @@ class VlcPlayer:
         if start_percent:
             args += ["--start-time", str(start_percent)]
         try:
-            self._process = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._process = subprocess.Popen(args, env=sanitize_child_env(),
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as exc:
             raise PlayerError(f"impossible de lancer VLC '{self.player_path}': {exc}") from exc
         return self._process
