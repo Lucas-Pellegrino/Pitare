@@ -59,11 +59,14 @@ def test_log_tail(tmp_path):
 
 
 def test_child_env_strips_meipass_library_paths(monkeypatch):
+    import os
+
     from pitare.player import sanitize_child_env
 
+    sep = os.pathsep  # ';' sur Windows, ':' sur Linux : le filtre split sur os.pathsep
     monkeypatch.setenv(
         "LD_LIBRARY_PATH",
-        "/tmp/_MEI123456:/usr/local/lib:/tmp/_MEIabcdef",
+        sep.join(["/tmp/_MEI123456", "/usr/local/lib", "/tmp/_MEIabcdef"]),
     )
     monkeypatch.setenv("LD_PRELOAD", "/tmp/_MEI123456/libx.so /usr/lib/keep.so")
     env = sanitize_child_env()

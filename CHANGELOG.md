@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.5.2 — 2026-12-15
+
+### Correctifs (Raspberry Pi — commit a34847a)
+- **Player mpv qui plantait au lancement sur Pi 5** : le binaire onefile PyInstaller exporte `LD_LIBRARY_PATH` vers son dossier `_MEIxxx` (vieille libfontconfig embarquée, sans `FcConfigSetDefaultSubstitute`) ; mpv héritait de cet env et crashait (`symbol lookup error: libpangoft2`). `sanitize_child_env()` (`player.py`) retire les entrées `_MEI` de `LD_LIBRARY_PATH`/`DYLD_*`/`LD_PRELOAD` pour les processus externes (mpv, vlc) et pour le lancement du daemon (`daemon/manager.py`).
+- **Test** : `test_child_env_strips_meipass_library_paths` utilisait le séparateur `:` en dur → échec sur Windows (`os.pathsep` = `;`) ; il construit maintenant la valeur avec `os.pathsep` (115 tests player/daemon passent en local).
+
 ## 0.5.1 — 2026-12-15
 
 ### Correctifs (Raspberry Pi / deb arm64 — commit b1b134c)
