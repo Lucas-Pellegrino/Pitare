@@ -36,3 +36,24 @@ def test_size_bucket():
     assert size_bucket(2 * 1024 * mo) == "500 Mo-2 Go"
     assert size_bucket(2 * 1024 * mo + 1) == ">2 Go"
     assert size_bucket(0) == "<500 Mo"
+
+
+def _s(title, uri, quality="", size=0, seeders=0, source=""):
+    from pitare.daemon.client import TorrentResult
+    return TorrentResult(title=title, uri=uri, quality=quality, size=size, seeders=seeders, source=source)
+
+
+def test_filter_streams_combines_all_criteria():
+    from pitare.ui.rows import filter_streams
+    streams = [
+        _s("Ranma 1/2 S01E34 1080p", "magnet:?xt=1", quality="1080p", size=1500 * 1024**2, seeders=120, source="LimeTorrents"),
+        _s("Ranma 1/2 S01E34 720p", "magnet:?xt=2", quality="720p", size=700 * 1024**2, seeders=30, source="RuTor"),
+        _s("Autre série E34 1080p", "magnet:?xt=3", quality="1080p", size=3 * 1024**3, seeders=5, source="LimeTorrents"),
+    ]
+    out = filter_streams(streams, text="ranma", quality="1080p", min_seeders=10)
+    assert [s.uri for s in out] == ["magnet:?xt=1"]
+    out = filter_streams(streams, exclude="ranma", size_bucket_label=">2 Go")
+    assert [s.uri for s in out] == ["magnet:?xt=3"]
+    out = filter_streams(streams, providers=["RuTor"])
+    assert [s.uri for s in out] == ["magnet:?xt=2"]
+    assert filter_streams(streams) == streams  # aucun critère = tout

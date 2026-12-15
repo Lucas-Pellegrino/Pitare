@@ -108,3 +108,32 @@ def size_bucket(size: int) -> str:
     if b <= 2 * (1024 ** 3):
         return SIZE_BUCKETS[1]
     return SIZE_BUCKETS[2]
+
+
+def filter_streams(streams, text: str = "", exclude: str = "", size_bucket_label: str = "",
+                   providers: list | None = None, quality: str = "", min_seeders: int = 0) -> list:
+    """Filtre combinable (ET) sur une liste de TorrentResult.
+
+    text/exclude : match insensible à la casse sur le titre ; providers : sources à GARDER ;
+    quality : tier ('4k'/'1080p'/'720p') ou sous-chaîne ; min_seeders : seuil plancher.
+    """
+    out = list(streams)
+    t = (text or "").strip().lower()
+    x = (exclude or "").strip().lower()
+    if t:
+        out = [s for s in out if t in (s.title or "").lower()]
+    if x:
+        out = [s for s in out if x not in (s.title or "").lower()]
+    if size_bucket_label:
+        out = [s for s in out if size_bucket(s.size) == size_bucket_label]
+    if providers:
+        out = [s for s in out if s.source in providers]
+    if quality:
+        ql = quality.lower()
+        if quality_tier(quality) != "other":
+            out = [s for s in out if quality_tier(s.quality) == quality_tier(quality)]
+        else:
+            out = [s for s in out if ql in (s.quality or "").lower()]
+    if min_seeders:
+        out = [s for s in out if (s.seeders or 0) >= min_seeders]
+    return out
