@@ -8,6 +8,9 @@
 - **UI** (`main_window.py`) : alerte avec le journal mpv si le lecteur meurt dans les 3 s après le lancement (avant : aucun message) ; clé i18n `player.crashed_body` (fr/en).
 - **Tests** : hwdec ARM, binaire absent, redirection log, log_tail (`tests/test_player.py`).
 
+### CI
+- **deb arm64** : la vérification ELF du binaire embarqué n'utilise plus le paquet `file` (absent du conteneur `Dockerfile.arm64` → build QEMU en échec) mais `od` sur l'en-tête ELF (magic, classe 64-bit, e_machine) — `scripts/build_deb.sh`.
+
 ## 0.5.0 — 2026-12-15
 
 ### Correctifs (revue globale 2026-12-15 — 22 constats, agent kimi-reviewer)

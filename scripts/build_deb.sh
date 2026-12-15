@@ -47,10 +47,21 @@ cp dist/pitare deb/pitare/usr/bin/pitare
 # elementum est livre en 644, et sans le bit x shutil.which() ne le trouve pas
 # -> le daemon ne demarre jamais ("daemon non joignable" au lancement).
 chmod 0755 deb/pitare/usr/bin/pitare deb/pitare/usr/bin/elementum
-file deb/pitare/usr/bin/elementum | grep -q "ELF 64-bit" || {
-  echo "ERREUR: le binaire elementum embarque n'est pas un ELF 64-bit valide" >&2
+# Vérification ELF de l'en-tête avec `od` (coreutils, présent partout) et PAS le
+# paquet `file` : absent du conteneur arm64 (scripts/Dockerfile.arm64), le build
+# deb-arm64 plantait en CI ("file: command not found"). Octets : magic 7f 45 4c 46,
+# classe 02 = 64-bit, e_machine en 18-19 (3e00 = x86-64, b700 = aarch64).
+ELF_MAGIC="$(od -An -tx1 -N4 deb/pitare/usr/bin/elementum | tr -d ' \n')"
+ELF_CLASS="$(od -An -tx1 -j4 -N1 deb/pitare/usr/bin/elementum | tr -d ' \n')"
+ELF_MACHINE="$(od -An -tx1 -j18 -N2 deb/pitare/usr/bin/elementum | tr -d ' \n')"
+case "${ARCH}" in
+  arm64) WANT_MACHINE="b700" ;;
+  amd64) WANT_MACHINE="3e00" ;;
+esac
+if [ "${ELF_MAGIC}" != "7f454c46" ] || [ "${ELF_CLASS}" != "02" ] || [ "${ELF_MACHINE}" != "${WANT_MACHINE}" ]; then
+  echo "ERREUR: le binaire elementum embarque n'est pas un ELF 64-bit ${ARCH} valide (magic=${ELF_MAGIC} class=${ELF_CLASS} machine=${ELF_MACHINE})" >&2
   exit 1
-}
+fi
 test -x deb/pitare/usr/bin/pitare && test -x deb/pitare/usr/bin/elementum
 
 cat > deb/pitare/usr/share/applications/pitare.desktop <<'EOF'
