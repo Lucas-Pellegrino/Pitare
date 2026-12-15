@@ -329,11 +329,12 @@ class TmdbResolver:
             return int(self._cache[key])
         tmdb_id = 0
         failed = False  # daemon indisponible : on NE met PAS 0 en cache (constat #7)
+        mt = "movie" if (entry.format or "").upper() == "MOVIE" else "show"
         for q in (entry.title, entry.title_english):
             if not q:
                 continue
             try:
-                hits = self.client.search(q, "show")
+                hits = self.client.search(q, mt)
             except Exception as exc:  # daemon down : pas de resolution, fallback texte
                 log.warning("tmdb resolve: %s", exc)
                 failed = True
@@ -411,7 +412,7 @@ def anime_to_result(entry: AnimeEntry, tmdb_id: int = 0) -> "TorrentResult":
         title=entry.title,
         uri="",
         quality="",
-        media_type="show",
+        media_type="movie" if (entry.format or "").upper() == "MOVIE" else "show",
         extra={
             "tmdb_id": int(tmdb_id),
             "anime": True,

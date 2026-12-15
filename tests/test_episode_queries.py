@@ -56,3 +56,22 @@ def test_alt_titles_for_dedupes_skips_primary_and_missing():
     assert alt_titles_for("", None, {"original_name": "X"}) == ["X"]
     assert alt_titles_for("Naruto", {"title_english": "Naruto"}) == []  # == primary -> exclu
     assert alt_titles_for("Naruto", {}) == []
+
+
+def test_anime_mode_adds_absolute_variants_even_when_equal():
+    """Mode anime : variantes en numérotation absolue pour TOUS les titres, même
+    quand absolute == episode (cas mono-saison : fansubs 'Titre - 02')."""
+    qs = build_episode_queries("Naruto", 1, 2, alt_titles=["Naruto EN"], absolute=2, anime=True)
+    assert qs[0] == "Naruto S01E02"
+    assert "Naruto S1E2" in qs
+    assert "Naruto - 2" in qs and "Naruto E2" in qs and "Naruto 02" in qs
+    assert "Naruto EN - 2" in qs and "Naruto EN S01E02" in qs
+    assert len(qs) == len(set(qs))
+
+
+def test_non_anime_keeps_restricted_absolute_variants():
+    """Hors anime, comportement inchangé : pas de variantes absolues quand
+    absolute == episode, et seules les SxxEyy pour les titres alternatifs."""
+    qs = build_episode_queries("My Show", 1, 2, alt_titles=["My Show EN"], absolute=2)
+    assert "My Show - 2" not in qs and "My Show E2" not in qs
+    assert "My Show EN S01E02" in qs and "My Show EN S1E2" not in qs

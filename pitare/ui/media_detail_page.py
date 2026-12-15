@@ -521,6 +521,7 @@ class MediaDetailPage(QWidget):
                 title, int(season), int(episode), alt_titles=alt_titles, absolute=absolute,
                 progress_cb=progress_cb, streams_cb=streams_cb, cancel_event=self._cancel_event,
                 last_season=last_season, season_episode_count=season_episode_count,
+                anime=self._anime_fallback_media() is not None,
             ),
             streaming=True,
         )

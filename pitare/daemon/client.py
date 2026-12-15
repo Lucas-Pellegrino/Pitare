@@ -863,9 +863,11 @@ class ElementumClient:
                                     progress_cb=None, streams_cb=None,
                                     cancel_event: "threading.Event | None" = None,
                                     last_season: int | None = None,
-                                    season_episode_count: int | None = None) -> list[TorrentResult]:
+                                    season_episode_count: int | None = None,
+                                    anime: bool = False) -> list[TorrentResult]:
         """Lance build_episode_queries(...) en parallèle (un thread par query),
         merge au fur et à mesure via streams_cb, dedup + tri épisode au final.
+        anime=True : variantes en numérotation absolue pour tous les titres.
         La query SxxEyy est toujours incluse (première).
 
         cancel_event : si posé, aucun streams_cb n'est émis après annulation et
@@ -876,7 +878,8 @@ class ElementumClient:
         def _cancelled() -> bool:
             return cancel_event is not None and cancel_event.is_set()
 
-        queries = build_episode_queries(title, season, episode, alt_titles=alt_titles, absolute=absolute)
+        queries = build_episode_queries(title, season, episode, alt_titles=alt_titles, absolute=absolute,
+                                        anime=anime)
         if not queries:
             return []
         lock = threading.Lock()

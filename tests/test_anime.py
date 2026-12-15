@@ -334,3 +334,28 @@ def test_anime_tmdb_params_no_origins_no_pool():
 
     assert "anime_pool" not in anime_tmdb_params(origins=[])
     assert "anime_pool" not in anime_tmdb_params(origins=None)
+
+
+def test_anime_movie_format_maps_to_movie_media_type():
+    """Un film d'animation AniList (format=MOVIE) doit ouvrir en media_type='movie'
+    (recherche 'Titre année'), pas en série avec saison synthétique S01E01."""
+    e = AnimeEntry(anilist_id=99, title="Mon voisin Totoro", title_english="My Neighbor Totoro",
+                   year=1988, episodes=1, format="MOVIE")
+    r = anime_to_result(e, tmdb_id=0)
+    assert r.media_type == "movie"  # avant : toujours "show"
+
+
+def test_resolver_searches_movies_for_movie_format(tmp_path):
+    """Le resolver TMDB interroge /api/search?type=movie pour un format MOVIE."""
+    seen = []
+
+    class FakeClient:
+        def search(self, q, t):
+            seen.append(t)
+            return [TorrentResult(title="My Neighbor Totoro (1988)", uri="",
+                                 extra={"tmdb_id": 129, "year": 1988})]
+
+    r = TmdbResolver(FakeClient(), cache_path=tmp_path / "c.json")
+    entry = AnimeEntry(anilist_id=99, title="Totoro", year=1988, format="MOVIE")
+    assert r.resolve(entry) == 129
+    assert seen and all(t == "movie" for t in seen)

@@ -47,9 +47,12 @@ def alt_titles_for(title: str, *sources) -> list[str]:
 
 def build_episode_queries(title: str, season: int, episode: int,
                           alt_titles: list[str] | None = None,
-                          absolute: int | None = None) -> list[str]:
+                          absolute: int | None = None,
+                          anime: bool = False) -> list[str]:
     """Queries ordonnées pour un épisode : SxxEyy du titre principal d'abord,
-    puis variantes (S1E2, numéro absolu), puis SxxEyy des titres alternatifs."""
+    puis variantes (S1E2, numéro absolu), puis SxxEyy des titres alternatifs.
+    anime=True : variantes en numérotation absolue ('Titre - 27', 'Titre E27',
+    'Titre 27') pour CHAQUE titre, même quand absolute == episode (mono-saison)."""
     titles = [title] + [t for t in (alt_titles or []) if t and t.strip() and t.strip() != title.strip()]
     queries: list[str] = []
     primary = title.strip()
@@ -59,9 +62,19 @@ def build_episode_queries(title: str, season: int, episode: int,
         if absolute and absolute != episode:
             queries.append(f"{primary} - {absolute}")             # numérotation absolue (anime)
             queries.append(f"{primary} E{absolute}")
+        if anime and absolute is not None and absolute == episode:
+            # anime mono-saison : absolute == episode est le cas courant et les
+            # fansubs indexent 'Titre - 02' / 'Titre E02' / 'Titre 02'
+            queries.append(f"{primary} - {absolute}")
+            queries.append(f"{primary} E{absolute}")
+            queries.append(f"{primary} {absolute:02d}")
     for t in titles[1:]:
         t = t.strip()
         queries.append(f"{t} S{season:02d}E{episode:02d}")
+        if anime and absolute is not None:
+            queries.append(f"{t} - {absolute}")
+            queries.append(f"{t} E{absolute}")
+            queries.append(f"{t} {absolute:02d}")
     # dédoublon en conservant l'ordre
     seen: set[str] = set()
     out: list[str] = []
