@@ -56,6 +56,7 @@ LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
 # pas de setProperty, on passe par un rôle de données + un delegate pour la bordure).
 _RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 1
 _SKELETON_ROLE = Qt.ItemDataRole.UserRole + 2
+_GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
 
 
 class _RecommendedRowDelegate(QStyledItemDelegate):
@@ -267,6 +268,8 @@ class MediaDetailPage(QWidget):
         self.streams_table.cellActivated.connect(self._on_stream_activated)
         self.streams_table.setItemDelegate(_RecommendedRowDelegate(self.streams_table))
         self.streams_table.viewport().installEventFilter(self)  # hover -> actions visibles
+        self._streams_sort_col = 6  # tri par défaut = pertinence (rang)
+        self.streams_table.horizontalHeader().sortIndicatorChanged.connect(self._on_streams_sort_changed)
         self.streams_table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.streams_table.customContextMenuRequested.connect(self._on_streams_context_menu)
         self.streams_table.setVisible(False)
@@ -1383,8 +1386,42 @@ class MediaDetailPage(QWidget):
         self.streams_table.setColumnHidden(1, not has_episode)
         from ..daemon.client import episode_cell_label
         from .tokens import tokens as _tokens
+        from .rows import group_streams_by_provider, should_group_streams
         accent = _tokens(self._theme)["accent"]
-        for rank, stream in enumerate(self._filtered_streams()):
+        filtered = self._filtered_streams()
+        grouping = should_group_streams(filtered) and getattr(self, "_streams_sort_col", 6) == 6
+        if grouping:
+            plan = []
+            for src, grp in group_streams_by_provider(filtered):
+                plan.append(("group", src, len(grp), filtered.index(grp[0])))
+                for stream in grp:
+                    plan.append(("stream", None, None, stream))
+        else:
+            plan = [("stream", None, None, st) for st in filtered]
+        for entry in plan:
+            if entry[0] == "group":
+                _, src, count, _s = entry
+                row = self.streams_table.rowCount()
+                self.streams_table.insertRow(row)
+                gitem = QTableWidgetItem(f"{src} ({count})")
+                gitem.setData(_GROUP_ROLE, src)
+                gf = gitem.font()
+                gf.setBold(True)
+                gitem.setFont(gf)
+                from PySide6.QtGui import QColor as _QC
+                gitem.setBackground(_QC(_tokens(self._theme)["surface_2"]))
+                self.streams_table.setItem(row, 0, gitem)
+                grank = NumericTableItem(str(entry[3]))
+                grank.setData(Qt.ItemDataRole.UserRole, entry[3] - 0.5)
+                self.streams_table.setItem(row, 6, grank)
+                for c in range(1, self.streams_table.columnCount()):
+                    if c == 6:
+                        continue
+                    self.streams_table.setItem(row, c, QTableWidgetItem(""))
+                continue
+            rank, stream = entry[1], entry[3]
+            if rank is None:
+                rank = self._rank_of(stream, filtered)
             row = self.streams_table.rowCount()
             self.streams_table.insertRow(row)
             title = QTableWidgetItem(stream.title)
@@ -1614,6 +1651,32 @@ class MediaDetailPage(QWidget):
         if isinstance(media, TorrentResult):
             self.show_media(media)
 
+    @staticmethod
+    def _rank_of(stream, filtered) -> int:
+        """Rang de pertinence d'un stream dans la liste filtrée."""
+        for i, s in enumerate(filtered):
+            if s is stream:
+                return i
+        return len(filtered) - 1
+
+    def _on_streams_sort_changed(self, col: int, _order) -> None:
+        """Mémorise la colonne de tri ; hors rang (6) -> grille plate (lot C)."""
+        self._streams_sort_col = col
+        self._render_streams_table()
+
+    def _toggle_group_row(self, row: int) -> None:
+        """Plie/déplie les lignes suivant une ligne de groupe provider."""
+        if row < 0 or row >= self.streams_table.rowCount():
+            return
+        hidden = self.streams_table.isRowHidden(row + 1) if row + 1 < self.streams_table.rowCount() else False
+        r = row + 1
+        while r < self.streams_table.rowCount():
+            it = self.streams_table.item(r, 0)
+            if it is not None and it.data(_GROUP_ROLE):
+                break
+            self.streams_table.setRowHidden(r, not hidden)
+            r += 1
+
     def _on_streams_context_menu(self, pos) -> None:
         item = self.streams_table.itemAt(pos)
         if item is None:
@@ -1654,6 +1717,9 @@ class MediaDetailPage(QWidget):
         if self._view != "streams":
             return
         item = self.streams_table.item(row, 0)
+        if item is not None and item.data(_GROUP_ROLE):
+            self._toggle_group_row(row)
+            return
         stream = item.data(Qt.ItemDataRole.UserRole) if item else None
         if isinstance(stream, TorrentResult):
             self.play_requested.emit(self._with_episode_context(stream))

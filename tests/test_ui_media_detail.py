@@ -930,3 +930,37 @@ def test_streams_empty_state_with_retry(app, tmp_path, monkeypatch):
     assert called and called[0].title == "Film A"
     page.close()
     page.deleteLater()
+
+
+def _many_streams(n=16, providers=("P0", "P1", "P2")):
+    return [
+        TorrentResult(title=f"Titre {i} S01E01 1080p", uri=f"magnet:?xt={i}", quality="1080p",
+                      size=(i + 1) * 100 * 1024**2, seeders=100 - i, source=providers[i % len(providers)])
+        for i in range(n)
+    ]
+
+
+def test_streams_grouped_by_provider_when_many(app, tmp_path, monkeypatch):
+    """Lot C : lignes de groupe par source si >15 résultats et >2 sources, tri pertinence."""
+    from PySide6.QtCore import Qt as _Qt
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _many_streams()
+    page._streams_sort_col = 6  # tri par défaut = pertinence
+    page._render_streams_table()
+    group_role = _Qt.ItemDataRole.UserRole + 3
+    group_rows = [r for r in range(page.streams_table.rowCount())
+                  if page.streams_table.item(r, 0) is not None
+                  and page.streams_table.item(r, 0).data(group_role)]
+    assert len(group_rows) == 3  # 3 providers
+    assert page.streams_table.item(group_rows[0], 0).data(group_role) == "P0"
+    # tri sur une autre colonne -> mode plat
+    page._streams_sort_col = 2
+    page._render_streams_table()
+    flat = [r for r in range(page.streams_table.rowCount())
+            if page.streams_table.item(r, 0) is not None
+            and page.streams_table.item(r, 0).data(group_role)]
+    assert flat == []
+    page.close()
+    page.deleteLater()
