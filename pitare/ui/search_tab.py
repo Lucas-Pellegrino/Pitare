@@ -44,7 +44,7 @@ from ..media import format_size
 from .card_grid import CardGrid, CardItem
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
-from .rows import RecommendedRowDelegate, _RECOMMENDED_ROLE, quality_tier, seeders_health, seeders_per_go
+from .rows import QualityTableItem, RecommendedRowDelegate, _RECOMMENDED_ROLE, quality_tier, seeders_health, seeders_per_go
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compose_card, placeholder_pixmap, year_of
 
@@ -1279,7 +1279,9 @@ class SearchTab(QWidget):
             title = QTableWidgetItem(r.title)
             title.setData(Qt.ItemDataRole.UserRole, r)
             self.table.setItem(row, 0, title)
-            self.table.setItem(row, 1, QTableWidgetItem(r.quality or "-"))  # item conservé pour le tri
+            q_item = QualityTableItem("")  # texte vide : seul le chip cellWidget affiche le badge
+            q_item.setData(Qt.ItemDataRole.UserRole, r.quality or "")
+            self.table.setItem(row, 1, q_item)
             q_label = QLabel(r.quality or "-")
             q_label.setObjectName("chip")
             q_label.setFixedWidth(94)  # pilule pleine largeur (colonne fixe 96)

@@ -57,3 +57,17 @@ def test_filter_streams_combines_all_criteria():
     out = filter_streams(streams, providers=["RuTor"])
     assert [s.uri for s in out] == ["magnet:?xt=2"]
     assert filter_streams(streams) == streams  # aucun critère = tout
+
+
+def test_quality_table_item_paints_nothing_and_sorts_by_tier():
+    """2026-12-16 : l'item qualité ne peint aucun texte (le chip cellWidget affiche seul le
+    badge) et trie sur UserRole par rang de tier 4k > 1080p > 720p > autre."""
+    from PySide6.QtCore import Qt
+    from pitare.ui.rows import QualityTableItem
+    items = []
+    for q in ("1080p", "4k", "720p", "HDTV"):
+        it = QualityTableItem("")
+        it.setData(Qt.ItemDataRole.UserRole, q)
+        items.append(it)
+    assert all(it.text() == "" for it in items)
+    assert [it.data(Qt.ItemDataRole.UserRole) for it in sorted(items, reverse=True)] == ["4k", "1080p", "720p", "HDTV"]

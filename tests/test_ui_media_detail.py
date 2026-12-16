@@ -891,6 +891,24 @@ def test_stream_row_no_actions_column_context_menu_covers_play(app, tmp_path, mo
     page.deleteLater()
 
 
+def test_quality_cell_single_badge_no_overlay_text(app, tmp_path, monkeypatch):
+    """2026-12-16 : l'item de la colonne qualité ne peint aucun texte — seul le chip
+    cellWidget affiche le badge (sinon superposition item+chip = caractères parasites)."""
+    from PySide6.QtCore import Qt as _Qt
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _streams_fixture()
+    page._render_streams_table()
+    it = page.streams_table.item(0, 2)
+    assert it is not None and it.text() == ""
+    assert it.data(_Qt.ItemDataRole.UserRole) == "1080p"  # tri conservé via UserRole
+    chip = page.streams_table.cellWidget(0, 2)
+    assert chip is not None and chip.text() == "1080p" and chip.objectName() == "chip"
+    page.close()
+    page.deleteLater()
+
+
 _SKELETON_ROLE = None  # set below via import
 
 

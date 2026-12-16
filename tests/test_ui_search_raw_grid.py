@@ -62,6 +62,9 @@ def test_raw_grid_chips_dots_recommended_no_actions_column(app, tmp_path, monkey
     menu = tab._build_raw_context_menu(tab.results[0])
     datas = [a.data() for a in menu.actions() if a.data() is not None]
     assert "play" in datas and "queue" in datas
+    # 2026-12-16 : l'item qualité ne peint aucun texte, seul le chip affiche le badge
+    it = tab.table.item(0, 1)
+    assert it.text() == "" and it.data(Qt.ItemDataRole.UserRole) == "1080p"
     tab.close()
     tab.deleteLater()
 

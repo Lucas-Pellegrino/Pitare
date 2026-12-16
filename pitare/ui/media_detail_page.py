@@ -44,7 +44,7 @@ from ..media import format_size
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 
 from .card_grid import CardGrid, CardItem
-from .rows import NumericTableItem, RecommendedRowDelegate, _RECOMMENDED_ROLE
+from .rows import NumericTableItem, QualityTableItem, RecommendedRowDelegate, _RECOMMENDED_ROLE
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_for, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
@@ -1406,8 +1406,9 @@ class MediaDetailPage(QWidget):
                 ep_item.setForeground(QColor(accent))
             self.streams_table.setItem(row, 1, ep_item)
             from .rows import quality_tier
-            q_item = QTableWidgetItem(stream.quality or "-")
-            self.streams_table.setItem(row, 2, q_item)  # item conservé pour le tri par colonne
+            q_item = QualityTableItem("")  # texte vide : seul le chip cellWidget affiche le badge
+            q_item.setData(Qt.ItemDataRole.UserRole, stream.quality or "")
+            self.streams_table.setItem(row, 2, q_item)  # tri par colonne via UserRole (tier)
             q_label = QLabel(stream.quality or "-")
             q_label.setObjectName("chip")
             q_label.setFixedWidth(94)  # la vue ne redimensionne pas toujours le cellWidget : pilule pleine largeur
