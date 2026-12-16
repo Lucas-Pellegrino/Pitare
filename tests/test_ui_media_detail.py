@@ -874,24 +874,19 @@ def test_exclude_provider_persists_and_filters(app, tmp_path, monkeypatch):
     page.deleteLater()
 
 
-def test_stream_row_has_inline_actions_with_hover_opacity(app, tmp_path, monkeypatch):
-    """Lot B : colonne actions inline (play/queue), opacité 0.35 -> 1.0 au hover."""
-    from PySide6.QtWidgets import QAbstractButton
+def test_stream_row_no_actions_column_context_menu_covers_play(app, tmp_path, monkeypatch):
+    """2026-12-16 : plus de colonne actions inline ; le clic droit couvre play/queue."""
+    from PySide6.QtCore import Qt as _Qt
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     page = MediaDetailPage(client=StubClient())
     page._view = "streams"
     page.streams = _streams_fixture()
     page._render_streams_table()
-    assert page.streams_table.columnCount() == 8
-    w = page.streams_table.cellWidget(0, 7)
-    assert w is not None and w.objectName() == "rowActions"
-    btns = w.findChildren(QAbstractButton)
-    assert len(btns) == 2
-    page._set_row_actions_opacity(0, 1.0)
-    eff = w.graphicsEffect()
-    assert eff is not None and abs(eff.opacity() - 1.0) < 1e-6
-    page._set_row_actions_opacity(0, 0.5)
-    assert abs(w.graphicsEffect().opacity() - 0.5) < 1e-6
+    assert page.streams_table.columnCount() == 7  # 6 colonnes métier + rang caché
+    stream = page.streams_table.item(0, 0).data(_Qt.ItemDataRole.UserRole)
+    menu = page._build_streams_context_menu(stream)
+    datas = [a.data() for a in menu.actions() if a.data()]
+    assert "play" in datas and "queue" in datas
     page.close()
     page.deleteLater()
 
@@ -943,8 +938,8 @@ def _many_streams(n=16, providers=("P0", "P1", "P2")):
     ]
 
 
-def test_streams_grouped_by_provider_when_many(app, tmp_path, monkeypatch):
-    """Lot C : lignes de groupe par source si >15 résultats et >2 sources, tri pertinence."""
+def test_streams_never_grouped_by_provider(app, tmp_path, monkeypatch):
+    """2026-12-16 : plus de groupage par source, même avec >15 résultats / >2 sources."""
     from PySide6.QtCore import Qt as _Qt
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     page = MediaDetailPage(client=StubClient())
@@ -953,18 +948,19 @@ def test_streams_grouped_by_provider_when_many(app, tmp_path, monkeypatch):
     page._streams_sort_col = 6  # tri par défaut = pertinence
     page._render_streams_table()
     group_role = _Qt.ItemDataRole.UserRole + 3
-    group_rows = [r for r in range(page.streams_table.rowCount())
-                  if page.streams_table.item(r, 0) is not None
-                  and page.streams_table.item(r, 0).data(group_role)]
-    assert len(group_rows) == 3  # 3 providers
-    assert page.streams_table.item(group_rows[0], 0).data(group_role) == "P0"
-    # tri sur une autre colonne -> mode plat
+
+    def group_rows():
+        return [r for r in range(page.streams_table.rowCount())
+                if page.streams_table.item(r, 0) is not None
+                and page.streams_table.item(r, 0).data(group_role)]
+
+    assert group_rows() == []
+    assert page.streams_table.rowCount() == 16  # toutes les lignes sont des streams
+    # tri sur une autre colonne -> toujours plat
     page._streams_sort_col = 2
     page._render_streams_table()
-    flat = [r for r in range(page.streams_table.rowCount())
-            if page.streams_table.item(r, 0) is not None
-            and page.streams_table.item(r, 0).data(group_role)]
-    assert flat == []
+    assert group_rows() == []
+    assert page.streams_table.rowCount() == 16
     page.close()
     page.deleteLater()
 
@@ -981,7 +977,7 @@ def test_streams_columns_hideable_and_persisted(app, tmp_path, monkeypatch):
     assert not page.streams_table.isColumnHidden(3)  # Taille visible par défaut
     menu = page._build_streams_header_menu()
     acts = {a.data(): a for a in menu.actions() if a.data() is not None}
-    assert set(acts) == {0, 1, 2, 3, 4, 5, 7}  # rang (6) jamais masquable
+    assert set(acts) == {0, 1, 2, 3, 4, 5}  # rang (6) jamais masquable, plus de colonne actions (7)
     acts[3].setChecked(False)  # décoche "Taille"
     page._apply_header_menu(menu)
     assert page.streams_table.isColumnHidden(3)
@@ -997,7 +993,7 @@ def test_streams_columns_restored_on_start(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     monkeypatch.setattr("pitare.config.default_config_dir", lambda: tmp_path)
     st = Settings()
-    st.streams_columns = ["title", "episode", "quality", "seeders", "source", "actions"]  # size masquée
+    st.streams_columns = ["title", "episode", "quality", "seeders", "source"]  # size masquée
     save_settings(st, tmp_path / "settings.json")
     page = MediaDetailPage(client=StubClient())
     assert page.streams_table.isColumnHidden(3)

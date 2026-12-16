@@ -16,10 +16,9 @@ from __future__ import annotations
 import threading
 from typing import Callable
 
-from PySide6.QtCore import QEvent, QSize, Qt, QThread, Signal
+from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -34,7 +33,6 @@ from PySide6.QtWidgets import (
     QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -54,11 +52,11 @@ LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
 
 # Marqueur "ligne recommandée" + delegate mutualisés dans rows.py (grille streams).
 _SKELETON_ROLE = Qt.ItemDataRole.UserRole + 2
-_GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
 
-# colonnes de la grille de streams masquables (lot C) : index -> clé persistée
-_STREAMS_COL_KEYS = {0: "title", 1: "episode", 2: "quality", 3: "size", 4: "seeders", 5: "source", 7: "actions"}
-_STREAMS_COL_LABELS = {0: "raw.col.title", 1: "raw.col.episode", 2: "raw.col.quality", 3: "raw.col.size", 4: "raw.col.seeds", 5: "raw.col.source", 7: "streams.col.actions"}
+# colonnes de la grille de streams masquables : index -> clé persistée
+# (colonne 6 = rang caché, jamais masquable ; plus de colonne actions depuis 2026-12-16)
+_STREAMS_COL_KEYS = {0: "title", 1: "episode", 2: "quality", 3: "size", 4: "seeders", 5: "source"}
+_STREAMS_COL_LABELS = {0: "raw.col.title", 1: "raw.col.episode", 2: "raw.col.quality", 3: "raw.col.size", 4: "raw.col.seeds", 5: "raw.col.source"}
 
 
 class _FetchWorker(QThread):
@@ -231,13 +229,12 @@ class MediaDetailPage(QWidget):
 
         # streams : table triable (titre, episode, qualite, taille, seeders, source)
         # + colonne rang cachee (colonne 6 = ordre de pertinence renvoye par le client, tri initial)
-        self.streams_table = QTableWidget(0, 8)
+        self.streams_table = QTableWidget(0, 7)
         self.streams_table.setObjectName("streamsTable")
         self.streams_table.setHorizontalHeaderLabels(
-            [tr("raw.col.title"), tr("raw.col.episode"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), "", ""]
+            [tr("raw.col.title"), tr("raw.col.episode"), tr("raw.col.quality"), tr("raw.col.size"), tr("raw.col.seeds"), tr("raw.col.source"), ""]
         )
-        self.streams_table.setColumnHidden(6, True)
-        self.streams_table.setColumnHidden(7, False)  # actions inline (lot B)
+        self.streams_table.setColumnHidden(6, True)  # rang (tri pertinence)
         # F7 : chaque header aligne comme ses cellules (texte a gauche, chiffres a droite)
         for _col in range(self.streams_table.columnCount()):
             _hitem = self.streams_table.horizontalHeaderItem(_col)
@@ -255,14 +252,11 @@ class MediaDetailPage(QWidget):
         self.streams_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for c in (1, 3, 4, 5):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
-        # qualité (chip avec padding) et actions (2 boutons) en largeur fixe pour éviter le rognage
+        # qualité (chip avec padding) en largeur fixe pour éviter le rognage
         self.streams_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
         self.streams_table.setColumnWidth(2, 96)
-        self.streams_table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Fixed)
-        self.streams_table.setColumnWidth(7, 64)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
         self.streams_table.setItemDelegate(RecommendedRowDelegate(self.streams_table))
-        self.streams_table.viewport().installEventFilter(self)  # hover -> actions visibles
         self._streams_sort_col = 6  # tri par défaut = pertinence (rang)
         self.streams_table.horizontalHeader().sortIndicatorChanged.connect(self._on_streams_sort_changed)
         self.streams_table.horizontalHeader().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1384,39 +1378,10 @@ class MediaDetailPage(QWidget):
         self.streams_table.setColumnHidden(1, not has_episode)
         from ..daemon.client import episode_cell_label
         from .tokens import tokens as _tokens
-        from .rows import group_streams_by_provider, should_group_streams
         accent = _tokens(self._theme)["accent"]
         filtered = self._filtered_streams()
-        grouping = should_group_streams(filtered) and getattr(self, "_streams_sort_col", 6) == 6
-        if grouping:
-            plan = []
-            for src, grp in group_streams_by_provider(filtered):
-                plan.append(("group", src, len(grp), filtered.index(grp[0])))
-                for stream in grp:
-                    plan.append(("stream", None, None, stream))
-        else:
-            plan = [("stream", None, None, st) for st in filtered]
+        plan = [("stream", None, None, st) for st in filtered]
         for entry in plan:
-            if entry[0] == "group":
-                _, src, count, _s = entry
-                row = self.streams_table.rowCount()
-                self.streams_table.insertRow(row)
-                gitem = QTableWidgetItem(f"{src} ({count})")
-                gitem.setData(_GROUP_ROLE, src)
-                gf = gitem.font()
-                gf.setBold(True)
-                gitem.setFont(gf)
-                from PySide6.QtGui import QColor as _QC
-                gitem.setBackground(_QC(_tokens(self._theme)["surface_2"]))
-                self.streams_table.setItem(row, 0, gitem)
-                grank = NumericTableItem(str(entry[3]))
-                grank.setData(Qt.ItemDataRole.UserRole, entry[3] - 0.5)
-                self.streams_table.setItem(row, 6, grank)
-                for c in range(1, self.streams_table.columnCount()):
-                    if c == 6:
-                        continue
-                    self.streams_table.setItem(row, c, QTableWidgetItem(""))
-                continue
             rank, stream = entry[1], entry[3]
             if rank is None:
                 rank = self._rank_of(stream, filtered)
@@ -1479,29 +1444,6 @@ class MediaDetailPage(QWidget):
                     it = self.streams_table.item(row, c)
                     if it is not None:
                         it.setData(_RECOMMENDED_ROLE, "true")
-            from . import icons as _icons
-            from .tokens import tokens as _tk
-            actions = QWidget()
-            actions.setObjectName("rowActions")
-            al = QHBoxLayout(actions)
-            al.setContentsMargins(4, 0, 4, 0)
-            al.setSpacing(2)
-            play_btn = QToolButton()
-            play_btn.setObjectName("rowAction")
-            play_btn.setToolTip(tr("ctx.play_now"))
-            play_btn.setIcon(_icons.icon("play", 14, _tk(self._theme)["muted"]))
-            play_btn.setAutoRaise(True)
-            play_btn.clicked.connect(lambda _c, s=stream: self.play_requested.emit(self._with_episode_context(s)))
-            queue_btn = QToolButton()
-            queue_btn.setObjectName("rowAction")
-            queue_btn.setToolTip(tr("ctx.add_to_queue"))
-            queue_btn.setIcon(_icons.icon("list", 14, _tk(self._theme)["muted"]))
-            queue_btn.setAutoRaise(True)
-            queue_btn.clicked.connect(lambda _c, s=stream: self.enqueue_requested.emit(self._with_episode_context(s)))
-            al.addWidget(play_btn)
-            al.addWidget(queue_btn)
-            self.streams_table.setCellWidget(row, 7, actions)
-            self._set_row_actions_opacity(row, 0.5)
         self.streams_table.setSortingEnabled(True)
         # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
         self.streams_table.sortByColumn(6, Qt.SortOrder.AscendingOrder)
@@ -1627,30 +1569,6 @@ class MediaDetailPage(QWidget):
         act_exclude.setData("exclude")
         return menu
 
-    def _set_row_actions_opacity(self, row: int, opacity: float) -> None:
-        """Opacité du widget d'actions inline d'une ligne (0.35 repos, 1.0 hover)."""
-        w = self.streams_table.cellWidget(row, 7)
-        if w is None:
-            return
-        eff = w.graphicsEffect()
-        if not isinstance(eff, QGraphicsOpacityEffect):
-            eff = QGraphicsOpacityEffect(w)
-            w.setGraphicsEffect(eff)
-        eff.setOpacity(opacity)
-
-    def eventFilter(self, obj, event) -> bool:
-        try:
-            is_viewport = obj is self.streams_table.viewport()
-        except RuntimeError:
-            return super().eventFilter(obj, event)  # table C++ déjà supprimée (teardown)
-        if is_viewport and event.type() in (
-            QEvent.Type.HoverEnter, QEvent.Type.HoverLeave, QEvent.Type.HoverMove,
-        ):
-            row = self.streams_table.rowAt(event.position().toPoint().y())
-            for r in range(self.streams_table.rowCount()):
-                self._set_row_actions_opacity(r, 1.0 if r == row else 0.5)
-        return super().eventFilter(obj, event)
-
     def _on_streams_retry(self) -> None:
         """Réessaye la recherche de streams sur la fiche courante."""
         media = getattr(self, "_detail_media", None)
@@ -1666,25 +1584,12 @@ class MediaDetailPage(QWidget):
         return len(filtered) - 1
 
     def _on_streams_sort_changed(self, col: int, _order) -> None:
-        """Mémorise la colonne de tri ; hors rang (6) -> grille plate (lot C)."""
+        """Mémorise la colonne de tri."""
         self._streams_sort_col = col
         self._render_streams_table()
 
-    def _toggle_group_row(self, row: int) -> None:
-        """Plie/déplie les lignes suivant une ligne de groupe provider."""
-        if row < 0 or row >= self.streams_table.rowCount():
-            return
-        hidden = self.streams_table.isRowHidden(row + 1) if row + 1 < self.streams_table.rowCount() else False
-        r = row + 1
-        while r < self.streams_table.rowCount():
-            it = self.streams_table.item(r, 0)
-            if it is not None and it.data(_GROUP_ROLE):
-                break
-            self.streams_table.setRowHidden(r, not hidden)
-            r += 1
-
     def _apply_streams_columns(self, columns) -> None:
-        """Applique la visibilité des colonnes persistées (lot C)."""
+        """Applique la visibilité des colonnes persistées."""
         visible = set(columns or [])
         for col, key in _STREAMS_COL_KEYS.items():
             self.streams_table.setColumnHidden(col, key not in visible)
@@ -1762,9 +1667,6 @@ class MediaDetailPage(QWidget):
         if self._view != "streams":
             return
         item = self.streams_table.item(row, 0)
-        if item is not None and item.data(_GROUP_ROLE):
-            self._toggle_group_row(row)
-            return
         stream = item.data(Qt.ItemDataRole.UserRole) if item else None
         if isinstance(stream, TorrentResult):
             self.play_requested.emit(self._with_episode_context(stream))
