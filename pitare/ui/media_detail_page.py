@@ -253,8 +253,13 @@ class MediaDetailPage(QWidget):
         self.streams_table.verticalHeader().setVisible(False)
         self.streams_table.setSortingEnabled(True)
         self.streams_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for c in (1, 2, 3, 4, 5, 7):
+        for c in (1, 3, 4, 5):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        # qualité (chip avec padding) et actions (2 boutons) en largeur fixe pour éviter le rognage
+        self.streams_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.streams_table.setColumnWidth(2, 96)
+        self.streams_table.horizontalHeader().setSectionResizeMode(7, QHeaderView.ResizeMode.Fixed)
+        self.streams_table.setColumnWidth(7, 64)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
         self.streams_table.setItemDelegate(RecommendedRowDelegate(self.streams_table))
         self.streams_table.viewport().installEventFilter(self)  # hover -> actions visibles
@@ -1440,6 +1445,7 @@ class MediaDetailPage(QWidget):
             self.streams_table.setItem(row, 2, q_item)  # item conservé pour le tri par colonne
             q_label = QLabel(stream.quality or "-")
             q_label.setObjectName("chip")
+            q_label.setFixedWidth(94)  # la vue ne redimensionne pas toujours le cellWidget : pilule pleine largeur
             q_label.setProperty("quality", quality_tier(stream.quality))
             q_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.streams_table.setCellWidget(row, 2, q_label)
@@ -1452,14 +1458,17 @@ class MediaDetailPage(QWidget):
             seeds_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.streams_table.setItem(row, 4, seeds_item)  # item conservé pour le tri
             from .rows import seeders_health, seeders_per_go
-            dot = QLabel(str(stream.seeders))
-            dot.setObjectName("seedDot")
-            dot.setProperty("state", seeders_health(stream.seeders or 0))
-            dot.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            from .tokens import tokens as _tk3
+            from PySide6.QtGui import QColor as _QC2
+            _state = seeders_health(stream.seeders or 0)
+            seeds_item.setForeground(_QC2(_tk3(self._theme)[{"ok": "ok", "warn": "warn", "low": "faint"}[_state]]))
+            if _state == "ok":
+                _f = seeds_item.font()
+                _f.setBold(True)
+                seeds_item.setFont(_f)
             ratio = seeders_per_go(stream.size, stream.seeders or 0)
             if ratio is not None:
-                dot.setToolTip(tr("streams.seeders_health_tooltip").format(ratio=ratio))
-            self.streams_table.setCellWidget(row, 4, dot)
+                seeds_item.setToolTip(tr("streams.seeders_health_tooltip").format(ratio=ratio))
             self.streams_table.setItem(row, 5, QTableWidgetItem(stream.source or "-"))
             rank_item = NumericTableItem(str(rank))
             rank_item.setData(Qt.ItemDataRole.UserRole, rank)
@@ -1492,7 +1501,7 @@ class MediaDetailPage(QWidget):
             al.addWidget(play_btn)
             al.addWidget(queue_btn)
             self.streams_table.setCellWidget(row, 7, actions)
-            self._set_row_actions_opacity(row, 0.35)
+            self._set_row_actions_opacity(row, 0.5)
         self.streams_table.setSortingEnabled(True)
         # tri initial = pertinence (colonne rang cachee), pas un tri alphabetique
         self.streams_table.sortByColumn(6, Qt.SortOrder.AscendingOrder)
@@ -1639,7 +1648,7 @@ class MediaDetailPage(QWidget):
         ):
             row = self.streams_table.rowAt(event.position().toPoint().y())
             for r in range(self.streams_table.rowCount()):
-                self._set_row_actions_opacity(r, 1.0 if r == row else 0.35)
+                self._set_row_actions_opacity(r, 1.0 if r == row else 0.5)
         return super().eventFilter(obj, event)
 
     def _on_streams_retry(self) -> None:

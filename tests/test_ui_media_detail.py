@@ -789,13 +789,16 @@ def test_seeders_dot_states_tooltip_and_recommended_row(app, tmp_path, monkeypat
         TorrentResult(title="c", uri="magnet:?xt=3", quality="720p", size=1024**3, seeders=5, source="X"),
     ]
     page._render_streams_table()
-    d0 = page.streams_table.cellWidget(0, 4)
-    d1 = page.streams_table.cellWidget(1, 4)
-    d2 = page.streams_table.cellWidget(2, 4)
-    assert d0.objectName() == "seedDot" and d0.property("state") == "ok"
-    assert "100.0" in d0.toolTip()  # 200 seeders / 2 Go
-    assert d1.property("state") == "warn"
-    assert d2.property("state") == "low"
+    from PySide6.QtGui import QColor
+    from pitare.ui.tokens import tokens as _tokens
+    _tk = _tokens("dark")
+    i0 = page.streams_table.item(0, 4)
+    i1 = page.streams_table.item(1, 4)
+    i2 = page.streams_table.item(2, 4)
+    assert i0.foreground().color() == QColor(_tk["ok"]) and i0.font().bold()
+    assert "100.0" in i0.toolTip()  # 200 seeders / 2 Go
+    assert i1.foreground().color() == QColor(_tk["warn"])
+    assert i2.foreground().color() == QColor(_tk["faint"])
     from PySide6.QtCore import Qt as _Qt
     assert page.streams_table.item(0, 0).data(_Qt.ItemDataRole.UserRole + 1) == "true"
     assert page.streams_table.item(1, 0).data(_Qt.ItemDataRole.UserRole + 1) != "true"
@@ -887,8 +890,8 @@ def test_stream_row_has_inline_actions_with_hover_opacity(app, tmp_path, monkeyp
     page._set_row_actions_opacity(0, 1.0)
     eff = w.graphicsEffect()
     assert eff is not None and abs(eff.opacity() - 1.0) < 1e-6
-    page._set_row_actions_opacity(0, 0.35)
-    assert abs(w.graphicsEffect().opacity() - 0.35) < 1e-6
+    page._set_row_actions_opacity(0, 0.5)
+    assert abs(w.graphicsEffect().opacity() - 0.5) < 1e-6
     page.close()
     page.deleteLater()
 

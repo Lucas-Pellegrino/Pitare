@@ -49,8 +49,10 @@ def test_raw_grid_chips_dots_recommended_actions(app, tmp_path, monkeypatch):
     assert tab.table.columnCount() == 6  # 5 colonnes + actions
     w = tab.table.cellWidget(0, 1)
     assert w is not None and w.objectName() == "chip" and w.property("quality") == "1080p"
-    d = tab.table.cellWidget(0, 3)
-    assert d.objectName() == "seedDot" and d.property("state") == "ok"
+    from PySide6.QtGui import QColor
+    from pitare.ui.tokens import tokens as _tokens
+    d = tab.table.item(0, 3)
+    assert d.foreground().color() == QColor(_tokens("dark")["ok"]) and d.font().bold()
     ratio = 120 / (1500 * 1024**2 / 1024**3)
     assert f"{ratio:.1f}" in d.toolTip()
     assert tab.table.item(0, 0).data(Qt.ItemDataRole.UserRole + 1) == "true"  # recommandée (page 0, tri pertinence)

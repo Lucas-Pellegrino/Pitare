@@ -332,7 +332,7 @@ class SearchTab(QWidget):
 
         self.table = QTableWidget(0, len(RAW_HEADER_KEYS) + 1)  # + colonne actions (lot B)
         self.table.setObjectName("rawTable")
-        self.table.setHorizontalHeaderLabels([tr(k) for k in RAW_HEADER_KEYS] + [tr("streams.col.actions")])
+        self.table.setHorizontalHeaderLabels([tr(k) for k in RAW_HEADER_KEYS] + [""])  # en-tête actions vide (boutons avec tooltips)
         # F7 : chaque header aligne comme ses cellules (texte a gauche, chiffres a droite)
         for _col in range(len(RAW_HEADER_KEYS)):
             _hitem = self.table.horizontalHeaderItem(_col)
@@ -351,8 +351,13 @@ class SearchTab(QWidget):
         header = self.table.horizontalHeader()
         header.sectionClicked.connect(self._on_sort_header)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for c in (1, 2, 3, 4, 5):
+        for c in (2, 3, 4):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        # qualité (chip avec padding) et actions (2 boutons) en largeur fixe pour éviter le rognage
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(1, 96)
+        header.setSectionResizeMode(5, QHeaderView.ResizeMode.Fixed)
+        self.table.setColumnWidth(5, 64)
         self.table.setItemDelegate(RecommendedRowDelegate(self.table))
         self.table.viewport().installEventFilter(self)  # hover -> actions visibles
         header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -1281,6 +1286,7 @@ class SearchTab(QWidget):
             self.table.setItem(row, 1, QTableWidgetItem(r.quality or "-"))  # item conservé pour le tri
             q_label = QLabel(r.quality or "-")
             q_label.setObjectName("chip")
+            q_label.setFixedWidth(94)  # pilule pleine largeur (colonne fixe 96)
             q_label.setProperty("quality", quality_tier(r.quality))
             q_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.table.setCellWidget(row, 1, q_label)
@@ -1291,14 +1297,17 @@ class SearchTab(QWidget):
             seeds.setData(Qt.ItemDataRole.UserRole, r.seeders)
             seeds.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 3, seeds)  # item conservé pour le tri
-            dot = QLabel(str(r.seeders))
-            dot.setObjectName("seedDot")
-            dot.setProperty("state", seeders_health(r.seeders or 0))
-            dot.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            from .tokens import tokens as _tk3
+            from PySide6.QtGui import QColor as _QC2
+            _state = seeders_health(r.seeders or 0)
+            seeds.setForeground(_QC2(_tk3(self._theme)[{"ok": "ok", "warn": "warn", "low": "faint"}[_state]]))
+            if _state == "ok":
+                _f = seeds.font()
+                _f.setBold(True)
+                seeds.setFont(_f)
             ratio = seeders_per_go(r.size, r.seeders or 0)
             if ratio is not None:
-                dot.setToolTip(tr("streams.seeders_health_tooltip").format(ratio=ratio))
-            self.table.setCellWidget(row, 3, dot)
+                seeds.setToolTip(tr("streams.seeders_health_tooltip").format(ratio=ratio))
             self.table.setItem(row, 4, QTableWidgetItem(r.source or "-"))
             # actions inline (lot B)
             from . import icons as _icons
@@ -1323,7 +1332,7 @@ class SearchTab(QWidget):
             al.addWidget(play_btn)
             al.addWidget(queue_btn)
             self.table.setCellWidget(row, 5, actions)
-            self._set_row_actions_opacity(row, 0.35)
+            self._set_row_actions_opacity(row, 0.5)
             if self.page == 0 and self._sort_col == -1 and row == 0:
                 title.setData(_RECOMMENDED_ROLE, "true")  # 1ʳᵉ résultat = pertinence daemon
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
@@ -1453,7 +1462,7 @@ class SearchTab(QWidget):
         ):
             row = self.table.rowAt(event.position().toPoint().y())
             for r in range(self.table.rowCount()):
-                self._set_row_actions_opacity(r, 1.0 if r == row else 0.35)
+                self._set_row_actions_opacity(r, 1.0 if r == row else 0.5)
         return super().eventFilter(obj, event)
 
     def _apply_raw_columns(self, columns) -> None:

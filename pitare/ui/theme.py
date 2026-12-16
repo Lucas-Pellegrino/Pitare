@@ -74,10 +74,6 @@ QLabel#chip[cast="true"] a:hover {{ text-decoration: underline; }}
 QLabel#chip[quality="4k"] {{ background: {t['accent']}; border-color: {t['accent']}; color: #ffffff; }}
 QLabel#chip[quality="1080p"] {{ background: {t['accent_soft']}; border-color: transparent; color: {t['accent_text']}; }}
 QLabel#chip[quality="720p"], QLabel#chip[quality="other"] {{ background: {t['surface_2']}; color: {t['muted']}; }}
-/* pastille seeders (lot A) : 3 états de santé, seuils alignés avec le chip « Seeders >= 10 » */
-QLabel#seedDot[state="ok"] {{ color: {t['ok']}; font-weight: 700; }}
-QLabel#seedDot[state="warn"] {{ color: {t['warn']}; font-weight: 600; }}
-QLabel#seedDot[state="low"] {{ color: {t['faint']}; }}
 /* actions inline des lignes de streams (lot B) : discrets, fond au hover */
 QToolButton#rowAction {{ background: transparent; border: none; border-radius: 4px; padding: 2px; }}
 QToolButton#rowAction:hover {{ background: {t['surface_2']}; }}
@@ -202,7 +198,7 @@ QTableWidget {{
     outline: none;
 }}
 QTableWidget:focus {{ border: 1px solid {t['accent']}; }}
-QTableWidget::item {{ padding: 8px 12px; border: none; color: {t['text']}; }}
+QTableWidget::item {{ padding: 8px 12px; border: none; }}  /* pas de color ici : laisser le ForegroundRole des items (seeders colorés) */
 QTableWidget::item:hover {{ background: {t['surface_2']}; }}
 QTableWidget::item:selected {{
     background: {t['accent_soft']};
