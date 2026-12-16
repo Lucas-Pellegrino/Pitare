@@ -630,8 +630,8 @@ def test_streams_episode_matching_torrents_first():
 
     streams = client_with(handler).streams(1399, "episode", 1, 2)
     assert [s.title for s in streams] == [
+        "GoT.S01E02.1080p.WEBRip",  # match épisode : qualité d'abord (1080p > 720p), même avec moins de seeds
         "GoT.S01E02.720p",      # match épisode, 30 seeds
-        "GoT.S01E02.1080p.WEBRip",  # match épisode, 12 seeds
         "Game.of.Thrones.S01.COMPLETE.1080p",  # pack de saison en dernier malgré 900 seeds
     ]
 
@@ -1329,6 +1329,38 @@ def test_pick_autoplay_stream_rejects_no_episode_marker():
 
     pack = TorrentResult(title="Breaking Bad S01 COMPLETE 1080p", uri="magnet:?xt=urn:btih:abcd", seeders=900)
     assert pick_autoplay_stream([pack], "Breaking Bad", 1, 2) is None  # pas de S01E02 -> pas d'auto-next
+
+
+def test_sort_movie_streams_tie_break_quality_before_seeders():
+    """À score de titre égal, la qualité prime sur les seeders (4K > 1080p > 720p) :
+    l'ordre affiché reflète la pertinence, pas le nombre de seeders."""
+    from pitare.daemon.client import TorrentResult, _sort_movie_streams
+
+    q4k = TorrentResult(title="Dune 2021 2160p", uri="u1", quality="2160p", seeders=3)
+    q720 = TorrentResult(title="Dune 2021 720p", uri="u2", quality="720p", seeders=900)
+    q1080 = TorrentResult(title="Dune 2021 1080p", uri="u3", quality="1080p", seeders=10)
+    out = _sort_movie_streams([q720, q1080, q4k], "Dune", year=2021)
+    assert [r.uri for r in out] == ["u1", "u3", "u2"]
+
+
+def test_sort_episode_streams_tie_break_quality_before_seeders():
+    """Épisode : même score de titre et même exactitude -> qualité d'abord, seeders ensuite."""
+    from pitare.daemon.client import TorrentResult, _sort_episode_streams
+
+    q4k = TorrentResult(title="Naruto S02E03 2160p", uri="u1", quality="4K", seeders=1)
+    q720 = TorrentResult(title="Naruto S02E03 720p", uri="u2", quality="720p", seeders=500)
+    out = _sort_episode_streams([q720, q4k], 2, 3, "Naruto")
+    assert [r.uri for r in out] == ["u1", "u2"]
+
+
+def test_rank_torrents_tie_break_quality_before_seeders():
+    """Recherche brute : même pertinence à la requête -> qualité d'abord."""
+    from pitare.daemon.client import TorrentResult, rank_torrents
+
+    q720 = TorrentResult(title="My Movie 2024 720p", uri="u1", quality="720p", seeders=800)
+    q1080 = TorrentResult(title="My Movie 2024 1080p", uri="u2", quality="1080p", seeders=5)
+    out = rank_torrents("My Movie 2024", [q720, q1080])
+    assert [r.uri for r in out] == ["u2", "u1"]
 
 
 def test_rank_torrents_orders_by_relevance_then_seeders():

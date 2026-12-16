@@ -19,6 +19,14 @@ from ..i18n import tr
 from .flow_layout import FlowLayout
 
 
+def qt_amp(text) -> str:
+    """Échappe « & » -> « && » pour un texte destiné à un widget à mnémonique
+    (QPushButton, QAction...) : Qt interprète « &x » comme raccourci Alt+x et
+    masque le & à l'affichage (les genres TMDB fr contiennent « & », ex.
+    « Action & Adventure » -> affiché « Action _Adventure »)."""
+    return str(text).replace("&", "&&")
+
+
 def filter_pair(label_text: str, widget: QWidget, tooltip: str = "") -> QWidget:
     """Paire label+contrôle INDIVISIBLE pour FlowLayout : wrappe comme un seul bloc.
 
@@ -77,7 +85,7 @@ class FilterChips(QWidget):
                 widget.deleteLater()
         self._chips = [(key, label, fn) for key, label, fn in chips]
         for key, label, fn in self._chips:
-            btn = QPushButton(f"{label} ×", self)
+            btn = QPushButton(qt_amp(f"{label} ×"), self)
             btn.setObjectName("chipSoft")
             btn.setProperty("chipKey", key)
             btn.setToolTip(tr("filters.chip.remove"))

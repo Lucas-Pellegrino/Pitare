@@ -193,6 +193,27 @@ def _title_tokens(text: str) -> list:
     return out
 
 
+_QUALITY_TIER_RANK = {"4k": 3, "1080p": 2, "720p": 1, "other": 0}
+
+
+def _quality_tier(quality: str) -> str:
+    """Normalise une chaîne qualité en '4k' | '1080p' | '720p' | 'other'
+    (même règles que ui.rows.quality_tier, dupliqué ici pour garder le client
+    daemon indépendant de la couche UI)."""
+    q = (quality or "").lower()
+    if "2160" in q or "4k" in q:
+        return "4k"
+    if "1080" in q:
+        return "1080p"
+    if "720" in q:
+        return "720p"
+    return "other"
+
+
+def _quality_rank(r) -> int:
+    return _QUALITY_TIER_RANK.get(_quality_tier(getattr(r, "quality", "") or ""), 0)
+
+
 def _title_score(title: str, torrent_name: str) -> float:
     """Fraction des tokens du titre presents COMME TOKENS dans le nom du torrent,
     accents-insensibles (repli ascii des deux cotes : 'Opération' matche 'Operation').
@@ -384,7 +405,8 @@ def _sort_episode_streams(results: list, season: int, episode: int, title: str =
         key=lambda r: (
             -_tscore(r),                   # 1. correspondance au titre (ou alt) d'abord :
             0 if _is_exact(r) else 1,      #    un SxxEyy exact d'une AUTRE série ne passe plus devant
-            -(r.seeders or 0),
+            -_quality_rank(r),             # 2. à pertinence égale : qualité (4K > 1080p > 720p)
+            -(r.seeders or 0),             # 3. puis seeders
         ),
     )
 
@@ -421,7 +443,7 @@ def _sort_movie_streams(results: list, title: str, alt_titles: list | None = Non
             s += 0.25
         return s
 
-    return sorted(results, key=lambda r: (-_score(r), -(r.seeders or 0)))
+    return sorted(results, key=lambda r: (-_score(r), -_quality_rank(r), -(r.seeders or 0)))
 
 
 def rank_torrents(query: str, results: list) -> list:
@@ -442,7 +464,7 @@ def rank_torrents(query: str, results: list) -> list:
                 s += 0.25
         return s
 
-    return sorted(results, key=lambda r: (-_score(r), -(r.seeders or 0)))
+    return sorted(results, key=lambda r: (-_score(r), -_quality_rank(r), -(r.seeders or 0)))
 
 
 def _norm_title(title: str) -> str:

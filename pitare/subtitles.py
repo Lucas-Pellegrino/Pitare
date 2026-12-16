@@ -9,16 +9,42 @@ log = logging.getLogger(__name__)
 
 
 def subtitle_search_name(extra: dict) -> str | None:
-    """Nom de recherche propre pour les sous-titres d'un épisode, construit depuis
-    le contexte de la fiche : 'Serie S02E02'. None si le contexte est incomplet
-    (film, ou torrent brut sans fiche) -> on retombe sur le titre du stream."""
+    """Nom de recherche propre pour les sous-titres, construit depuis le contexte
+    de la fiche :
+    - episode : 'Serie S02E02' (la numérotation absolue du titre de torrent est
+      souvent fausse, ex. « - 27 » lu S01E27) ;
+    - film : 'Titre 2021' (titre + année de la fiche) — le titre brut du torrent
+      peut designer une toute autre oeuvre et rameuter des sous-titres hors sujet.
+    None si aucun titre de fiche -> on retombe sur le titre du stream."""
     extra = extra or {}
-    series = str(extra.get("series_title") or "")
+    title = str(extra.get("series_title") or extra.get("show_title") or extra.get("title") or "")
     season = extra.get("season")
     episode = extra.get("episode")
-    if series and season is not None and episode is not None:
-        return f"{series} S{int(season):02d}E{int(episode):02d}"
+    if title and season is not None and episode is not None:
+        return f"{title} S{int(season):02d}E{int(episode):02d}"
+    if title:
+        year = extra.get("year")
+        if year is None:
+            rd = str(extra.get("release_date") or extra.get("first_air_date") or "")
+            year = rd[:4] if len(rd) >= 4 and rd[:4].isdigit() else None
+        try:
+            year = int(year) if year is not None else None
+        except (TypeError, ValueError):
+            year = None
+        return f"{title} {year}" if year else title
     return None
+
+
+def resolve_languages(chosen: str | None, primary: str, fallback: str) -> list[str]:
+    """Langues de sous-titres effectives pour un lancement.
+
+    chosen=None  -> pas de dialogue : [primary, fallback] (settings), dédupliqués ;
+    chosen="fr"  -> choix du dialogue, fallback en second : ["fr", fallback] ;
+    chosen=""    -> « Sans sous-titres » choisi explicitement : [] (RIEN télécharger,
+      même si un setting de langue est configuré)."""
+    if chosen == "":
+        return []
+    return [c for c in dict.fromkeys([chosen or primary, fallback]) if c]
 
 
 def pick_subtitle(found: list, languages: list[str]):
@@ -43,7 +69,7 @@ def pick_subtitle(found: list, languages: list[str]):
         pool = [s for s in found if _lang(s) is not None and _lang(s).alpha2 == lang.alpha2]
         if pool:
             return max(pool, key=_score)
-    return max(found, key=_score)
+    return None  # aucune langue demandee : Hors sujet, on ne prend PAS une autre langue
 
 
 def download_subtitle(
@@ -148,6 +174,10 @@ def download_subtitle(
         log.info("sub: AUCUN sous-titre trouve pour video_name=%r search_name=%r", video_name, search_name)
         return None
     subtitle = pick_subtitle(found, languages)
+    if subtitle is None:
+        log.info("sub: aucune langue demandee (%s) parmi les %d sous-titre(s) trouve(s) -> aucun .srt",
+                 languages, len(found))
+        return None
     log.info("sub: choisi lang=%s score=%s provider=%s (priorite=%s)",
              getattr(subtitle.language, "alpha2", None), getattr(subtitle, "score", None),
              getattr(subtitle, "provider_name", None), languages)

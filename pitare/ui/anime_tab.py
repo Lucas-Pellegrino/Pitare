@@ -543,7 +543,7 @@ class AnimeTab(QWidget):
         """Coche les genres du picker (créés à la volée si absents, comme avant),
         pose le mode in/excl, puis recharge."""
         self.genre_picker.set_mode("not" if exclude else "in")
-        current = {v for _l, v in self.genre_picker._chips}
+        current = {v for _b, v, _l in self.genre_picker._chips}
         items = self.genre_picker.genres()
         for n in names:
             if n not in current:

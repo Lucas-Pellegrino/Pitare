@@ -75,3 +75,17 @@ def test_checked_items_labels(app):
     p.set_genres([("Action", 28), ("Comédie", 35)])
     p.set_checked([35])
     assert p.checked_items() == [("Comédie", 35)]
+
+
+def test_ampersand_genre_label_escaped_for_mnemonic(app):
+    """Un genre TMDB contenant « & » (ex. « Action & Adventure ») ne doit pas perdre
+    son & : QPushButton interprète & comme préfixe de mnémonique, le texte du chip
+    est échappé (&&). Les labels exposés par genres()/checked_items() restent bruts
+    (ils servent de valeurs de filtre côté API)."""
+    p = _picker()
+    p.set_genres([("Action & Adventure", 10759), ("Science-Fiction & Fantastique", 10765)])
+    chips = p.findChildren(QPushButton, "chipSoft")
+    assert [c.text() for c in chips] == ["Action && Adventure", "Science-Fiction && Fantastique"]
+    assert p.genres() == [("Action & Adventure", 10759), ("Science-Fiction & Fantastique", 10765)]
+    p.set_checked([10765])
+    assert p.checked_items() == [("Science-Fiction & Fantastique", 10765)]

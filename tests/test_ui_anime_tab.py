@@ -1088,7 +1088,7 @@ def test_genres_tmdb_ids_in_userrole(app, browse_calls, tmp_path, monkeypatch):
     assert items.get("Action") == 28 and items.get("Animation") == 16
     w.list_filter.setCurrentIndex(0)  # retour AniList
     _wait_worker(w)
-    vals = [v for _l, v in w.genre_picker._chips]
+    vals = [v for _b, v, _l in w.genre_picker._chips]
     assert len(vals) > 0 and all(isinstance(v, str) for v in vals)  # AniList : values = noms
     w.stop()
     w.loader.stop()

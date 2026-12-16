@@ -10,7 +10,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from ..i18n import tr
-from .filter_chips import filter_pair
+from .filter_chips import filter_pair, qt_amp
 from .flow_layout import FlowLayout
 
 
@@ -60,37 +60,41 @@ class GenrePicker(QWidget):
         self._chips_layout = FlowLayout(self._chips_box)
         self._chips_layout.setContentsMargins(0, 0, 0, 0)
         self._chips_layout.setSpacing(6)
-        self._chips: list[tuple[QPushButton, object]] = []
+        self._chips: list[tuple[QPushButton, object, str]] = []
         lay.addWidget(self._chips_box)
 
     def set_genres(self, items: list[tuple[str, object]]) -> None:
-        """Repeuple les chips (label, value) sans émettre changed."""
-        for b, _v in self._chips:
+        """Repeuple les chips (label, value) sans émettre changed.
+
+        Le label brut est conservé tel quel (valeur de filtre côté API) ; seul le
+        texte du bouton est échappé (& -> &&) pour que Qt n'interprète pas le &
+        comme un mnémonique (les genres TMDB fr contiennent « & »)."""
+        for b, _v, _l in self._chips:
             b.setParent(None)
             b.deleteLater()
         self._chips = []
         for label, value in items:
-            chip = QPushButton(str(label), self._chips_box)
+            chip = QPushButton(qt_amp(label), self._chips_box)
             chip.setObjectName("chipSoft")
             chip.setCheckable(True)
             chip.setProperty("genreValue", value)
             chip.toggled.connect(self._on_chip_toggled)
             self._chips_layout.addWidget(chip)
-            self._chips.append((chip, value))
+            self._chips.append((chip, value, str(label)))
 
     def genres(self) -> list:
-        """Tous les genres actuellement affichés : [(label, value), ...]."""
-        return [(b.text(), v) for b, v in self._chips]
+        """Tous les genres actuellement affichés : [(label brut, value), ...]."""
+        return [(lbl, v) for _b, v, lbl in self._chips]
 
     def checked(self) -> list:
-        return [v for b, v in self._chips if b.isChecked()]
+        return [v for b, v, _l in self._chips if b.isChecked()]
 
     def checked_items(self) -> list:
-        return [(b.text(), v) for b, v in self._chips if b.isChecked()]
+        return [(lbl, v) for b, v, lbl in self._chips if b.isChecked()]
 
     def set_checked(self, values: list) -> None:
         values = list(values)
-        for b, v in self._chips:
+        for b, v, _l in self._chips:
             b.blockSignals(True)
             b.setChecked(v in values)
             b.blockSignals(False)

@@ -97,6 +97,18 @@ def test_clear_calls_every_reset_fn_once_and_hides(app):
     w.deleteLater()
 
 
+def test_ampersand_in_chip_label_escaped_for_mnemonic(app):
+    """Un label contenant « & » (ex. un genre TMDB « Science-Fiction & Fantastique »)
+    ne doit pas perdre son & : QPushButton interprète & comme mnémonique, le texte
+    du bouton est échappé (&&) pour afficher le & littéral."""
+    w = FilterChips()
+    w.set_chips([("genre", "Genre : Science-Fiction & Fantastique", lambda: None)])
+    btns = _chip_buttons(w)
+    assert len(btns) == 1
+    assert btns[0].text() == "Genre : Science-Fiction && Fantastique ×"
+    w.deleteLater()
+
+
 def test_set_chips_replaces_old_chips(app):
     """Un nouvel appel à set_chips remplace les anciens boutons (pas d'accumulation)."""
     w = FilterChips()

@@ -34,7 +34,7 @@ from ..i18n import set_language, tr
 from ..library import Library, normalize_media_type, work_key_of
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
-from ..subtitles import download_subtitle, subtitle_search_name
+from ..subtitles import download_subtitle, resolve_languages, subtitle_search_name
 from . import icons as ui_icons
 from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget
@@ -900,7 +900,9 @@ class MainWindow(QMainWindow):
 
         def _sub_job():
             try:
-                langs = [l for l in dict.fromkeys([sub_lang or self.settings.subtitle_language, self.settings.subtitle_fallback_language]) if l]
+                # sub_lang == "" : « Sans sous-titres » choisi explicitement -> rien télécharger
+                langs = resolve_languages(sub_lang, self.settings.subtitle_language,
+                                          self.settings.subtitle_fallback_language)
                 if not langs:
                     return
                 # search_name propre construit depuis la fiche (ex: "Serie S02E02") :
