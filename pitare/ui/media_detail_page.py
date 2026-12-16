@@ -394,10 +394,15 @@ class MediaDetailPage(QWidget):
 
     # --- navigation publique -------------------------------------------------
 
-    def show_media(self, result: TorrentResult) -> None:
-        """Point d'entree : fiche du média, puis saisons (série) ou streams (film)."""
+    def show_media(self, result: TorrentResult, preserve_history: bool = False) -> None:
+        """Point d'entree : fiche du média, puis saisons (série) ou streams (film).
+        preserve_history=True (filmographie d'un acteur) : le média est empilé par-dessus
+        la page personne au lieu de réinitialiser la pile de navigation."""
         self._stop_worker()
-        self._stack = [("media", result)]
+        if preserve_history and self._stack:
+            self._stack.append(("media", result))
+        else:
+            self._stack = [("media", result)]
         self._intent = None
         self.current_episode = None
         self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
@@ -408,26 +413,11 @@ class MediaDetailPage(QWidget):
         # _list_state=="loading" -> _render() retournait tôt -> header fantôme)
         self._list_state = "ready"
         self._set_view("media")
+        self._set_media_hero(result)
         self._update_library_buttons(result)
         self._update_watched_button()
         self._update_daemon_library_button()
-        tmdb_id = int(result.extra.get("tmdb_id") or 0)
-        poster = result.extra.get("poster") or result.extra.get("image") if isinstance(result.extra, dict) else None
-        backdrop = result.extra.get("backdrop") if isinstance(result.extra, dict) else None
-        if tmdb_id:
-            self._poster_key = f"poster:{tmdb_id}"
-            self._banner_key = f"banner:{tmdb_id}"
-        else:
-            # pas de tmdb_id (anime AniList) : clé au titre, sinon toutes les fiches sans id
-            # partageraient la même vignette via le cache disque (poster:0)
-            self._poster_key = f"poster:0:{result.title}"
-            self._banner_key = f"banner:0:{result.title}"
-        # reset placeholder AVANT les requêtes : un hit cache disque émet en synchrone
-        # et ne doit pas être écrasé par ce reset (sinon la 2e visite n'affiche que le placeholder)
-        self.hero.set_backdrop(None)
-        self.hero.set_poster(placeholder_for(result.title, self.poster_label.size(), theme=self._theme))
-        self.loader.request(self._poster_key, poster, result.title)
-        self.loader.request(self._banner_key, backdrop, result.title, initials=False)  # N1 : backdrop sans initiales
+        tmdb_id = int(result.extra.get("tmdb_id") or 0) if isinstance(result.extra, dict) else 0
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
                 # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
@@ -450,6 +440,30 @@ class MediaDetailPage(QWidget):
                 # fiche film (runtime, tagline, cast, videos...) : enrichit le header en parallèle
                 self._start_detail_fetch(lambda: self.client.movie(tmdb_id))
 
+    def _set_media_hero(self, result: TorrentResult) -> None:
+        """Titre, métadonnées, poster/backdrop du média (aussi restauré au retour d'une page acteur)."""
+        extra = dict(result.extra) if isinstance(result.extra, dict) else {}
+        extra.setdefault("media_type", result.media_type)
+        self.title_label.setText(result.title)
+        self._populate_header(extra)
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        poster = extra.get("poster") or extra.get("image")
+        backdrop = extra.get("backdrop")
+        if tmdb_id:
+            self._poster_key = f"poster:{tmdb_id}"
+            self._banner_key = f"banner:{tmdb_id}"
+        else:
+            # pas de tmdb_id (anime AniList) : clé au titre, sinon toutes les fiches sans id
+            # partageraient la même vignette via le cache disque (poster:0)
+            self._poster_key = f"poster:0:{result.title}"
+            self._banner_key = f"banner:0:{result.title}"
+        # reset placeholder AVANT les requêtes : un hit cache disque émet en synchrone
+        # et ne doit pas être écrasé par ce reset (sinon la 2e visite n'affiche que le placeholder)
+        self.hero.set_backdrop(None)
+        self.hero.set_poster(placeholder_for(result.title, self.poster_label.size(), theme=self._theme))
+        self.loader.request(self._poster_key, poster, result.title)
+        self.loader.request(self._banner_key, backdrop, result.title, initials=False)  # N1 : backdrop sans initiales
+
     def show_person(self, tmdb_id: int) -> None:
         """Page personne : fiche (nom, bio, naissance) + filmographie en cartes.
         Le résultat est empilé comme vue "person" ; back() revient à la fiche média."""
@@ -468,19 +482,24 @@ class MediaDetailPage(QWidget):
             return
         r = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(r, TorrentResult):
-            self.show_media(r)
+            # la fiche ouverte depuis la filmographie conserve le chemin qui y mène
+            self.show_media(r, preserve_history=True)
+
+    def _current_media_index(self) -> int:
+        """Index du dernier média empilé (le média courant), ou -1."""
+        for index in range(len(self._stack) - 1, -1, -1):
+            name, payload = self._stack[index]
+            if name == "media" and isinstance(payload, TorrentResult):
+                return index
+        return -1
 
     def _anime_fallback_media(self):
         """TorrentResult anime courant sans tmdb_id, ou None."""
-        tmdb_id = self._tmdb_id()
-        if tmdb_id:
+        media = self._media_result()
+        if not isinstance(media, TorrentResult) or self._tmdb_id():
             return None
-        for name, payload in self._stack:
-            if name == "media" and isinstance(payload, TorrentResult):
-                extra = payload.extra if isinstance(payload.extra, dict) else {}
-                if extra.get("anime"):
-                    return payload
-        return None
+        extra = media.extra if isinstance(media.extra, dict) else {}
+        return media if extra.get("anime") else None
 
     def _show_anime_seasons(self, count: int) -> None:
         """Anime sans fiche TMDB : une saison synthetique de `count` episodes."""
@@ -529,12 +548,11 @@ class MediaDetailPage(QWidget):
         from ..episode_queries import absolute_episode_number, alt_titles_for
 
         seasons = None
-        root = None
+        root = self._media_result()
         show_detail = None
-        for name, payload in self._stack:
-            if name == "media" and isinstance(payload, TorrentResult):
-                root = payload
-            elif name == "seasons" and isinstance(payload, dict):
+        media_index = self._current_media_index()
+        for name, payload in self._stack[max(0, media_index):]:
+            if name == "seasons" and isinstance(payload, dict):
                 show_detail = payload
                 seasons = payload.get("seasons") or []
         primary = (root.title or "") if root is not None else ""
@@ -561,7 +579,8 @@ class MediaDetailPage(QWidget):
         """(last_season, episode_count de la saison demandee) depuis la fiche TMDB.
         Sert au filtre de pertinence (ex: 'Final Season' != saison demandee)."""
         seasons = None
-        for name, payload in self._stack:
+        media_index = self._current_media_index()
+        for name, payload in self._stack[max(0, media_index):]:
             if name == "seasons" and isinstance(payload, dict):
                 seasons = payload.get("seasons") or []
         last = None
@@ -601,13 +620,14 @@ class MediaDetailPage(QWidget):
         Animation (TMDB id 16) — les deux utilisent la numérotation absolue."""
         if self._anime_fallback_media() is not None:
             return True
-        for name, payload in self._stack:
-            if name == "media" and isinstance(payload, TorrentResult):
-                for g in (payload.extra or {}).get("genres") or []:
-                    if isinstance(g, dict) and int(g.get("id") or 0) == 16:
-                        return True
-                    if isinstance(g, str) and g.strip().lower() == "animation":
-                        return True
+        media = self._media_result()
+        if not isinstance(media, TorrentResult):
+            return False
+        for g in (media.extra or {}).get("genres") or []:
+            if isinstance(g, dict) and int(g.get("id") or 0) == 16:
+                return True
+            if isinstance(g, str) and g.strip().lower() == "animation":
+                return True
         return False
 
     def set_theme(self, theme: str) -> None:
@@ -624,11 +644,9 @@ class MediaDetailPage(QWidget):
         self.track_btn.setIcon(ui_icons.icon("bookmark", 16, color))
 
     def current_title(self) -> str:
-        """Titre de la fiche média courante (racine de la pile de navigation)."""
-        for name, payload in self._stack:
-            if name == "media" and isinstance(payload, TorrentResult):
-                return payload.title
-        return ""
+        """Titre du média courant (dernier média empilé, pas forcément la racine)."""
+        media = self._media_result()
+        return media.title if isinstance(media, TorrentResult) else ""
 
     def next_episode(self) -> tuple[int, int] | None:
         """(saison, episode) suivant dans la saison en cours, ou None (dernier épisode)."""
@@ -653,13 +671,24 @@ class MediaDetailPage(QWidget):
         Un fetch en vol (_intent) est annulé sans dépiler : la vue affichée n'a pas
         encore été empilée, c'est le dernier niveau terminé qui est restauré.
         """
+        media_index = self._current_media_index()
         if self._intent is not None:
             # navigation en cours de chargement : on l'annule et on restaure la
             # dernière vue terminée (jamais back_requested depuis une fiche chargée)
             self._stop_worker()
             self._intent = None
             self._set_list_state("ready")
-            if len(self._stack) > 1:
+            if len(self._stack) == media_index + 1 and media_index >= 0:
+                # le média courant vient d'être ouvert, son 1er niveau charge :
+                # retour au média précédent s'il existe, sinon aux résultats
+                if media_index > 0:
+                    del self._stack[media_index:]
+                    self._restore_current_hero()
+                    self._set_view(self._stack[-1][0])
+                else:
+                    self.back_requested.emit()
+            elif self._stack:
+                self._restore_current_hero()
                 self._set_view(self._stack[-1][0])
             else:
                 self.back_requested.emit()
@@ -668,19 +697,43 @@ class MediaDetailPage(QWidget):
             # retour de la page personne -> vue précédente (streams/saisons/media), pas les résultats
             self._stop_worker()
             self._stack.pop()
-            self._intent = None
             self._set_list_state("ready")
+            self._restore_current_hero()
             self._set_view(self._stack[-1][0] if self._stack else "empty")
             return
-        if len(self._stack) <= 1 or (len(self._stack) == 2 and self._stack[0][0] == "media"):
+        if media_index < 0:
             self._stop_worker()  # ne laisse pas tourner une recherche de streams en arrière-plan
             self.back_requested.emit()
             return
+        if len(self._stack) <= media_index + 2:
+            # on est sur le 1er niveau du média courant : retour au média précédent
+            # (filmographie) ou aux résultats si c'est la racine
+            self._stop_worker()
+            if media_index > 0:
+                del self._stack[media_index:]
+                self._set_list_state("ready")
+                self._restore_current_hero()
+                self._set_view(self._stack[-1][0])
+            else:
+                self.back_requested.emit()
+            return
         self._stop_worker()
         self._stack.pop()
-        self._intent = None
         self._set_list_state("ready")
+        self._restore_current_hero()
         self._set_view(self._stack[-1][0])
+
+    def _restore_current_hero(self) -> None:
+        """Re-rend le hero (titre/meta/poster) du média courant après un retour,
+        notamment depuis une page personne qui a remplacé le header."""
+        if self._stack and self._stack[-1][0] == "person":
+            return
+        media = self._media_result()
+        if isinstance(media, TorrentResult):
+            self._set_media_hero(media)
+            self._update_library_buttons(media)
+            self._update_watched_button()
+            self._update_daemon_library_button()
 
     # --- fetch en thread -----------------------------------------------------
 
@@ -739,7 +792,7 @@ class MediaDetailPage(QWidget):
         self._detail_worker = None
         if not isinstance(detail, dict):
             return
-        media = next((p for n, p in self._stack if n == "media"), None)
+        media = self._media_result()
         if not isinstance(media, TorrentResult):
             return
         if media is not self._detail_media:
@@ -920,16 +973,15 @@ class MediaDetailPage(QWidget):
         self.hero.set_lib_badge(" · ".join(parts))  # badge caché si vide (N2)
 
     def _tmdb_id(self) -> int:
-        for name, payload in self._stack:
-            if name == "media" and isinstance(payload, TorrentResult):
-                return int(payload.extra.get("tmdb_id") or 0)
+        media = self._media_result()
+        if isinstance(media, TorrentResult) and isinstance(media.extra, dict):
+            return int(media.extra.get("tmdb_id") or 0)
         return 0
 
     def _media_result(self):
-        for name, payload in self._stack:
-            if name == "media" and isinstance(payload, TorrentResult):
-                return payload
-        return None
+        """Dernier média de la pile (le média courant), pas forcément la racine."""
+        index = self._current_media_index()
+        return self._stack[index][1] if index >= 0 else None
 
     def _update_watched_button(self) -> None:
         """Bouton « vu » du hero : reflète extra.watched (état daemon), actif si tmdb_id."""
@@ -1173,7 +1225,7 @@ class MediaDetailPage(QWidget):
             from .rows import RowWidget
 
             show = payload if isinstance(payload, dict) else {}
-            media = next((p for n, p in self._stack if n == "media"), None)
+            media = self._media_result()
             if isinstance(media, TorrentResult):
                 extra = dict(media.extra) if isinstance(media.extra, dict) else {}
                 for k in ("genres", "cast", "episode_runtime", "number_of_seasons",
@@ -1204,7 +1256,7 @@ class MediaDetailPage(QWidget):
             season = payload if isinstance(payload, dict) else {}
             season_number = int(season.get("season_number") or 0)
             lib = self.library
-            media = next((p for n, p in self._stack if n == "media"), None)
+            media = self._media_result()
             from ..library import work_key_of
             # pas de condition sur media.uri : une fiche TMDB a uri="" mais un tmdb_id
             # valide -> badges « vu » locaux aussi applicables (constat #16)
@@ -1492,7 +1544,7 @@ class MediaDetailPage(QWidget):
         menu = QMenu(self)
         menu.addAction(tr("ctx.play_now"), lambda: self.open_episode(season_number, ep_number))
         lib = self.library
-        media = next((p for n, p in self._stack if n == "media"), None)
+        media = self._media_result()
         from ..library import work_key_of
         wkey = ""
         if lib is not None and isinstance(media, TorrentResult):

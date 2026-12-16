@@ -164,11 +164,13 @@ def test_person_page_renders_header_and_credits(app, tmp_path, monkeypatch):
     assert page.overview_label.text() == "Acteur americain."
     assert page.person_grid.count() == 2  # 1 film + 1 serie
     assert page.person_grid.isVisibleTo(page) or page._view == "person"
-    # clic sur une carte -> fiche du média correspondant
+    # clic sur une carte -> fiche du média correspondant (historique conservé)
     page.person_grid.setCurrentRow(0)
-    page.person_grid.itemClicked.emit(page.person_grid.item(0))
+    page.person_grid.clicked.emit(page.person_grid.item(0))
     _wait_workers(page)
-    assert page._stack[0][0] == "media" and page._stack[0][1].title == "Fight Club"
+    assert [n for n, _p in page._stack] == ["media", "streams", "person", "media", "streams"]
+    assert page._stack[-2][1].title == "Fight Club"
+    assert page.current_title() == "Fight Club"
     page.close()
     page.deleteLater()
 
@@ -184,6 +186,38 @@ def test_back_from_person_returns_to_media(app, tmp_path, monkeypatch):
     page.back()
     # la vue sous "person" est "streams" (fiche film) : back() y revient, pas aux résultats
     assert page._stack[-1][0] == "streams" and page._view == "streams"
+    page.close()
+    page.deleteLater()
+
+
+def test_media_person_media_back_restores_person_then_original_movie(app, tmp_path, monkeypatch):
+    """Film A -> acteur -> Film C : Précédent revient à l'acteur puis au film A,
+    avec le hero (titre/synopsis) du bon média à chaque niveau."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=PersonClient())
+    original = TorrentResult(
+        title="Film A", uri="magnet:a", media_type="movie",
+        extra={"tmdb_id": 1, "overview": "Synopsis du film A"},
+    )
+    page.show_media(original)
+    _wait_workers(page)
+    page.show_person(819)
+    _wait_workers(page)
+    assert page.title_label.text() == "Edward Norton"
+    page.person_grid.setCurrentRow(0)
+    page._on_person_card_clicked()
+    _wait_workers(page)
+    assert [name for name, _payload in page._stack] == [
+        "media", "streams", "person", "media", "streams",
+    ]
+    assert page.current_title() == "Fight Club"
+    page.back()
+    assert page.view == "person"
+    assert page.title_label.text() == "Edward Norton"
+    page.back()
+    assert page.view == "streams"
+    assert page.title_label.text() == "Film A"
+    assert page.overview_label.text() == "Synopsis du film A"
     page.close()
     page.deleteLater()
 
