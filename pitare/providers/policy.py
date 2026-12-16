@@ -125,6 +125,66 @@ def apply_provider_policy(client: ElementumClient) -> list[str]:
     return disabled
 
 
+# Check manuel de tous les providers (bouton du badge daemon) : une recherche
+# test interroge tous les providers en parallele (patch 0009), on ne garde
+# actifs que ceux qui ne sont pas en erreur.
+CHECK_QUERY = "ubuntu"
+
+
+def check_all_providers(client: ElementumClient, query: str = CHECK_QUERY) -> dict:
+    """Vérifie tous les providers (meme désactivés, réactivés le temps du check)
+    via une recherche test. Garde actifs ceux qui répondent (ok/empty), désactive
+    ceux en erreur (timeout/error) ou jamais rapportés. Retourne un récap."""
+    recap = {"checked": 0, "ok": 0, "empty": 0, "failed": 0,
+             "disabled": [], "reenabled": []}
+    try:
+        providers = client.list_providers()
+    except DaemonError as exc:
+        log.warning("check providers: daemon injoignable (%s)", exc)
+        return recap
+    was_enabled = {p.get("id"): bool(p.get("enabled")) for p in providers}
+    # réactivation temporaire des désactivés pour qu'ils soient interrogés
+    for pid, on in was_enabled.items():
+        if pid and not on:
+            try:
+                client.set_provider_enabled(pid, True)
+            except DaemonError as exc:
+                log.warning("check providers: impossible de réactiver %s: %s", pid, exc)
+    statuses: dict[str, str] = {}
+
+    def _collect(evt: dict) -> None:
+        if isinstance(evt, dict) and evt.get("type") == "provider_result" and evt.get("id"):
+            statuses[evt["id"]] = evt.get("status") or "error"
+
+    try:
+        client.search_torrents(query, providers_cb=_collect)
+    except DaemonError as exc:
+        log.warning("check providers: recherche test a échoué (%s)", exc)
+    for pid, on in was_enabled.items():
+        if not pid:
+            continue
+        recap["checked"] += 1
+        status = statuses.get(pid, "timeout")  # jamais rapporté = en erreur
+        if status in ("ok", "empty"):
+            recap[status] += 1
+            try:
+                client.set_provider_enabled(pid, True)
+                if not on:
+                    recap["reenabled"].append(pid)
+                record_provider_failure(pid, "ok")
+            except DaemonError as exc:
+                log.warning("check providers: impossible de garder %s actif: %s", pid, exc)
+        else:
+            recap["failed"] += 1
+            recap["disabled"].append(pid)
+            try:
+                client.set_provider_enabled(pid, False)
+                record_provider_failure(pid, status)
+            except DaemonError as exc:
+                log.warning("check providers: impossible de désactiver %s: %s", pid, exc)
+    return recap
+
+
 # Pages d'accueil des sources connues (menu contextuel « ouvrir la page »).
 PROVIDER_DOMAINS = {
     "limetorrents": "https://www.limetorrents.lol",
