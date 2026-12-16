@@ -372,6 +372,7 @@ CardGrid#cardGrid QLabel#cardGridCard {{
     padding: 0px;
 }}
 CardGrid#cardGrid QLabel#cardGridCard:hover {{ border: 2px solid {t['accent']}; background: {t['surface_2']}; }}
+CardGrid#cardGrid QLabel#cardGridCard:focus {{ border: 2px solid {t['accent']}; background: {t['accent_soft']}; }}
 
 /* --- header de section repliable --- */
 QWidget#sectionHeader {{ border-radius: {r['sm']}px; }}

@@ -215,6 +215,17 @@ def test_active_section_request_leaves_detail(app, window):
     assert window.stack.currentIndex() == 0
 
 
+def test_alt_left_uses_detail_internal_back(app, window, monkeypatch):
+    """Alt+Left appelle le back interne de la fiche (même sémantique que Echap)."""
+    called = []
+    monkeypatch.setattr(window.detail_page, "back", lambda: called.append(True))
+    window.stack.setCurrentIndex(6)
+    QApplication.setActiveWindow(window)
+    QTest.keyClick(window, Qt.Key.Key_Left, Qt.AltModifier)
+    QTest.qWait(30)
+    assert called == [True]
+
+
 def test_enqueue_updates_queue_button_and_entries(app, window):
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))

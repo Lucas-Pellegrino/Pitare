@@ -139,8 +139,10 @@ class Card(QLabel):
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self._grid._activate(self._proxy, activated=True)
-        else:
-            super().keyPressEvent(event)
+            return
+        if self._grid.move_focus(self._proxy, event.key()):
+            return
+        super().keyPressEvent(event)
 
     def _on_ctx(self, pos):
         self._grid._card_context_menu(self, pos)
@@ -179,6 +181,7 @@ class CardGrid(QScrollArea):
         self._card_icon_fn = None
         self._hover_item = None
         self._grid_mode = False
+        self._columns = 1  # nb de colonnes visuelles (mis à jour dans _reflow, sert aux flèches haut/bas)
         self._card_size = CARD_SIZE
         # attributs façade (policies/flow) lus par les tests
         self._flow = QListView.Flow.LeftToRight
@@ -234,6 +237,26 @@ class CardGrid(QScrollArea):
         self._current = row
         if 0 <= row < len(self._cards):
             self._cards[row].setFocus()
+
+    def move_focus(self, item, key: int) -> bool:
+        """Flèches : gauche/droite ±1, haut/bas ±nb colonnes. Retourne True si géré."""
+        if item not in self._items or not self._cards:
+            return False
+        columns = max(1, self._columns)
+        deltas = {
+            Qt.Key.Key_Left: -1,
+            Qt.Key.Key_Right: 1,
+            Qt.Key.Key_Up: -columns,
+            Qt.Key.Key_Down: columns,
+        }
+        delta = deltas.get(key)
+        if delta is None:
+            return False
+        current = self._items.index(item)
+        target = max(0, min(len(self._items) - 1, current + delta))
+        self.setCurrentRow(target)
+        self.ensureWidgetVisible(self._cards[target], 20, 20)
+        return True
 
     def itemAt(self, pos):
         """pos en coordonnées viewport -> item, ou None."""
@@ -395,6 +418,7 @@ class CardGrid(QScrollArea):
         else:
             cols = len(self._items)
             size = CARD_SIZE
+        self._columns = cols
         self._set_card_size(size)
         # placement explicite : (row, col) — aucune règle de wrap impliquée
         for i, card in enumerate(self._cards):

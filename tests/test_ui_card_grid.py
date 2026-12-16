@@ -203,3 +203,25 @@ def test_clicked_and_current_item(app):
     assert grid.currentItem() is grid.item(1)
     grid.setCurrentRow(2)
     assert grid.currentItem() is grid.item(2)
+
+
+def test_arrow_keys_move_card_focus_by_visual_row(app):
+    """Flèches dans une grille de cards : gauche/droite ±1, haut/bas ±nb colonnes."""
+    host, grid = _make_grid(12, grid_mode=True)
+    host.resize(1000, 900)
+    host.show()
+    QTest.qWait(100)
+    first_row_y = grid._cards[0].geometry().y()
+    columns = sum(card.geometry().y() == first_row_y for card in grid._cards)
+    assert columns >= 2
+    grid.setCurrentRow(0)
+    QTest.keyClick(grid._cards[0], Qt.Key.Key_Right)
+    assert grid.currentItem() is grid.item(1)
+    QTest.keyClick(grid._cards[1], Qt.Key.Key_Down)
+    assert grid.currentItem() is grid.item(1 + columns)
+    QTest.keyClick(grid._cards[1 + columns], Qt.Key.Key_Left)
+    assert grid.currentItem() is grid.item(columns)
+    QTest.keyClick(grid._cards[columns], Qt.Key.Key_Up)
+    assert grid.currentItem() is grid.item(0)
+    assert grid._cards[0].hasFocus()
+    host.close()

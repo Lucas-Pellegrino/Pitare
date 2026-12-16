@@ -107,6 +107,17 @@ def test_focus_states_visible_in_qss():
     assert "QSlider:focus::handle" in qss
 
 
+def test_card_grid_keyboard_focus_is_visible():
+    """Une card atteinte au clavier (Tab/flèches) a un indicateur de focus visible."""
+    from pitare.ui.theme import stylesheet
+
+    qss = stylesheet("dark")
+    selector = "CardGrid#cardGrid QLabel#cardGridCard:focus"
+    assert selector in qss
+    block = qss.split(selector, 1)[1].split("}", 1)[0]
+    assert "border: 2px solid" in block
+
+
 def test_qss_has_transitions_on_interactive_selectors():
     """Micro-interactions : les contrôles interactifs ont une transition ~150ms (ressenti réactif)."""
     qss = stylesheet("dark")

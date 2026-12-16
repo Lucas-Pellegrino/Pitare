@@ -324,6 +324,7 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.set_current(3))  # anime
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.set_current(4))  # téléchargements
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_escape)
+        QShortcut(QKeySequence("Alt+Left"), self, activated=self._on_alt_left)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
 
         # pas de toast « reprendre » au lancement : la section Reprendre de l'accueil suffit
@@ -390,6 +391,13 @@ class MainWindow(QMainWindow):
             r.moveTopLeft(b.mapTo(self, QPoint(0, 0)))
             btn_rects.append(r)
         return hit_test(x, y, self.width(), self.height(), tr_rect, btn_rects)
+
+    def _on_alt_left(self) -> None:
+        """Alt+Left : même sémantique que Echap — back interne de la fiche détail."""
+        if QApplication.activeModalWidget() is not None:
+            return
+        if self.stack.currentIndex() == 6:
+            self.detail_page.back()
 
     def _on_escape(self) -> None:
         """Echap : annule le chargement en cours, ou revient en arriere depuis la
