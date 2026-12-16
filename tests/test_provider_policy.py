@@ -67,3 +67,54 @@ def test_apply_policy_static_disables_only_junk_not_network(tmp_path, monkeypatc
     c = FakeClient()
     disabled = policy.apply_provider_policy(c)
     assert disabled == ["leproduction"]  # 1337x reste actif (VPN ou non : le compteur décide)
+
+
+def test_check_all_providers_keeps_non_error_only(tmp_path, monkeypatch):
+    """Check complet : réactive les désactivés, une seule recherche test,
+    garde actifs ok/empty, désactive timeout/error/absent, récap + compteurs."""
+    monkeypatch.setattr(policy, "_failures_path", lambda: tmp_path / "f.json")
+
+    class FakeClient:
+        def __init__(self):
+            self.calls = []          # (pid, enabled) dans l'ordre
+            self.queries = []
+
+        def list_providers(self):
+            return [
+                {"id": "nyaa", "enabled": True},
+                {"id": "seedpool", "enabled": True},
+                {"id": "1337x", "enabled": False},   # désactivé -> réactivé pour le check
+                {"id": "yggtorrent", "enabled": False},
+            ]
+
+        def set_provider_enabled(self, pid, on):
+            self.calls.append((pid, bool(on)))
+
+        def search_torrents(self, query, providers_cb=None, **kw):
+            self.queries.append(query)
+            for evt in [
+                {"type": "provider_result", "id": "nyaa", "status": "ok", "count": 5},
+                {"type": "provider_result", "id": "seedpool", "status": "empty", "count": 0},
+                {"type": "provider_result", "id": "1337x", "status": "timeout", "count": 0},
+                # yggtorrent jamais rapporté -> traité comme timeout
+                {"type": "providers_summary", "answered": 1, "empty": 1, "failed": ["1337x"]},
+            ]:
+                providers_cb(evt)
+            return []
+
+    client = FakeClient()
+    recap = policy.check_all_providers(client)
+    assert client.queries == [policy.CHECK_QUERY]          # UNE seule recherche
+    # réactivation temporaire des désactivés
+    assert ("1337x", True) in client.calls and ("yggtorrent", True) in client.calls
+    # règle : ok/empty -> actif ; timeout/absent -> désactivé
+    assert ("nyaa", True) in client.calls
+    assert ("seedpool", True) in client.calls
+    assert ("1337x", False) in client.calls
+    assert ("yggtorrent", False) in client.calls
+    assert recap == {"checked": 4, "ok": 1, "empty": 1, "failed": 2,
+                     "disabled": ["1337x", "yggtorrent"], "reenabled": []}
+    # compteurs d'échecs : ok remet à zéro, timeout incrémente
+    failures = policy.load_provider_failures()
+    assert failures.get("1337x") == 1 and failures.get("yggtorrent") == 1
+    assert "nyaa" not in failures and "seedpool" not in failures
