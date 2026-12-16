@@ -866,6 +866,39 @@ def _streams_fixture():
     ]
 
 
+def test_show_media_resets_all_stream_filters(app, tmp_path, monkeypatch):
+    """Ouvrir une nouvelle fiche remet à zéro tous les filtres de streams
+    (avant : un filtre 4K restait actif et vidait la table de la fiche suivante)."""
+    from PySide6.QtCore import Qt as _Qt
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._view = "streams"
+    page.streams = _streams_fixture()
+    page._render_streams_table()
+    page._set_quality_filter("1080p")
+    page.seeds_chip.setChecked(True)
+    page.filter_input.setText("ranma")
+    page.exclude_input.setText("autre")
+    page.size_combo.setCurrentIndex(page.size_combo.findText(">2 Go") or 2)
+    model = page.providers_combo.model()
+    for index in range(model.rowCount()):
+        model.item(index).setCheckState(_Qt.CheckState.Unchecked)
+    page.show_media(TorrentResult(
+        title="Film B", uri="", media_type="movie", extra={"tmdb_id": 2},
+    ))
+    _wait_workers(page)
+    assert page._quality_filter == ""
+    assert page._quality_chips[""].isChecked()
+    assert not page.seeds_chip.isChecked()
+    assert page.filter_input.text() == ""
+    assert page.exclude_input.text() == ""
+    assert page.size_combo.currentData() == ""
+    assert page._checked_providers() is None
+    page.close()
+    page.deleteLater()
+
+
 def test_filter_bar_combines_text_size_providers(app, tmp_path, monkeypatch):
     """Lot B : la barre de filtres combine texte, taille et sources via filter_streams."""
     from PySide6.QtCore import Qt as _Qt

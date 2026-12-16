@@ -406,6 +406,7 @@ class MediaDetailPage(QWidget):
         self._intent = None
         self.current_episode = None
         self.streams = []  # reset au changement de fiche (les partiels NDJSON re-peuplent)
+        self._reset_stream_filters()  # les filtres ne fuient pas d'une fiche à l'autre
         self._excluded_sources = set()  # sources exclues via le menu contextuel (lot B)
         self.streams_table.setRowCount(0)  # plus de lignes fantômes de la fiche précédente
         # reset synchrone : la fiche courante s'affiche TOUT DE SUITE avec son propre
@@ -1331,6 +1332,32 @@ class MediaDetailPage(QWidget):
                 url = r.extra.get("poster") or r.extra.get("image") or r.extra.get("backdrop")
                 if url:
                     self.loader.request(r.title, url, r.title)
+
+    def _reset_stream_filters(self) -> None:
+        """Remet à zéro tous les filtres de streams (appelé à chaque nouvelle fiche,
+        jamais entre les vues internes d'un même média)."""
+        widgets = (
+            self.seeds_chip, self.filter_input, self.exclude_input,
+            self.size_combo, self.providers_combo,
+        )
+        for widget in widgets:
+            widget.blockSignals(True)
+        for button in self._quality_chips.values():
+            button.blockSignals(True)
+        self._quality_filter = ""
+        for key, button in self._quality_chips.items():
+            button.setChecked(key == "")
+        self.seeds_chip.setChecked(False)
+        self.filter_input.clear()
+        self.exclude_input.clear()
+        self.size_combo.setCurrentIndex(0)
+        self._provider_sources_key = None
+        self._providers_model.clear()
+        for button in self._quality_chips.values():
+            button.blockSignals(False)
+        for widget in widgets:
+            widget.blockSignals(False)
+        self._update_providers_combo_text()
 
     def _set_quality_filter(self, q: str) -> None:
         """Filtre qualité exclusif : un seul chip :checked à la fois
