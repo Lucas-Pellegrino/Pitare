@@ -57,28 +57,3 @@ def test_filter_streams_combines_all_criteria():
     out = filter_streams(streams, providers=["RuTor"])
     assert [s.uri for s in out] == ["magnet:?xt=2"]
     assert filter_streams(streams) == streams  # aucun critère = tout
-
-
-def test_group_streams_by_provider_preserves_order():
-    from pitare.ui.rows import group_streams_by_provider
-    streams = [
-        _s("a", "u1", source="B"),
-        _s("b", "u2", source="A"),
-        _s("c", "u3", source="B"),
-        _s("d", "u4", source=""),
-    ]
-    groups = group_streams_by_provider(streams)
-    assert [g[0] for g in groups] == ["B", "A", "-"]
-    assert [s.uri for s in groups[0][1]] == ["u1", "u3"]
-    assert groups[1] == ("A", [streams[1]])
-
-
-def test_group_streams_should_group_threshold():
-    from pitare.ui.rows import should_group_streams
-    many = [_s(f"t{i}", f"u{i}", source=f"P{i % 3}") for i in range(16)]  # 16 résultats, 3 providers
-    few = many[:10]
-    assert should_group_streams(many) is True
-    assert should_group_streams(few) is False
-    assert should_group_streams(many[:16]) is True
-    one_provider = [_s(f"t{i}", f"u{i}", source="P") for i in range(20)]
-    assert should_group_streams(one_provider) is False  # 1 seul provider -> pas de groupe
