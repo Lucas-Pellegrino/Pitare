@@ -166,6 +166,24 @@ def test_ui_anime_tab_open_media_signal(app, browse_calls, tmp_path):
     assert len(received) == 1 and received[0].extra["anilist_id"] == 2
     w.stop()
     w.loader.stop()
+
+
+def test_ui_anime_tab_open_media_is_debounced(app, browse_calls, tmp_path):
+    """Un double-clic sur une carte anime n'ouvre qu'une seule fiche."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    _wait_worker(w)
+    w._on_loaded(_entries(3))
+    opened = []
+    w.open_media.connect(opened.append)
+    w.grid.setCurrentRow(0)
+    w._on_open()
+    w._on_open()
+    assert len(opened) == 1
+    w.stop()
+    w.loader.stop()
+    w.deleteLater()
     w.deleteLater()
 
 

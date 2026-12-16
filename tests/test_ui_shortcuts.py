@@ -160,6 +160,21 @@ def test_escape_goes_back_from_detail_page(app, window):
     assert not window.player.stopped
 
 
+def test_detail_return_row_survives_reentry_from_detail(app, window, monkeypatch):
+    """Ouvrir une fiche depuis une fiche (Ctrl+K, filmographie) ne doit pas
+    ecraser la vue d'origine : 'Precedent' doit toujours quitter la fiche."""
+    first = TorrentResult(title="Film A", uri="", media_type="movie", extra={"tmdb_id": 1})
+    second = TorrentResult(title="Film B", uri="", media_type="movie", extra={"tmdb_id": 2})
+    monkeypatch.setattr(window.detail_page, "show_media", lambda result, **k: None)
+    window.stack.setCurrentIndex(0)
+    window._show_detail(first)
+    assert window._detail_return_row == 0
+    window._show_detail(second)
+    assert window._detail_return_row == 0
+    window._on_detail_back()
+    assert window.stack.currentIndex() == 0
+
+
 def test_enqueue_updates_queue_button_and_entries(app, window):
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))

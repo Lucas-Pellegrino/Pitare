@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
@@ -154,6 +155,7 @@ class AnimeTab(QWidget):
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
+        self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
         self.entries: list = []
         self.page = 0
         self._anilist_page = 1   # derniere page AniList chargee (per_page = PAGE_SIZE)
@@ -965,7 +967,17 @@ class AnimeTab(QWidget):
         sort, search, filters = self._request_args()
         self._start(lambda: (False,) + self._fetch_anilist_page(search, page, PAGE_SIZE, sort, filters))
 
+    def _claim_open(self, key: str, delay: float = 0.5) -> bool:
+        """Debounce : un double-clic émet 2-3 signaux (clicked x2 + activated) -> 1 ouverture."""
+        now = time.monotonic()
+        if now - self._last_open.get(key, 0.0) < delay:
+            return False
+        self._last_open[key] = now
+        return True
+
     def _on_open(self) -> None:
+        if not self._claim_open("grid"):
+            return
         item = self.grid.currentItem()
         if item is None:
             return

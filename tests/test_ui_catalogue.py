@@ -842,3 +842,13 @@ def test_catalogue_grid_dynamic_cards_and_compact_pager(app, catalogue):
     assert w.page_label.text() == tr("pager.page_short").format(cur=1, total=1)
     assert w.isAncestorOf(w.prev_btn) and w.isAncestorOf(w.page_label)
     assert w.prev_btn.isVisibleTo(w) and w.page_label.isVisibleTo(w) and w.next_btn.isVisibleTo(w)
+
+
+def test_card_open_is_debounced(app, catalogue):
+    """Un double-clic emet clicked x2 + itemActivated : une seule fiche doit s'ouvrir."""
+    opened = []
+    catalogue.open_media.connect(opened.append)
+    catalogue.grid.setCurrentRow(0)
+    catalogue._on_open()
+    catalogue._on_open()
+    assert len(opened) == 1

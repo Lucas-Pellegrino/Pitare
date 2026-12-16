@@ -3,6 +3,8 @@ page detail plein ecran MediaDetailPage pour la navigation fiche -> saisons -> e
 
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import QSize, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QComboBox,
@@ -127,6 +129,7 @@ class CatalogueWidget(QWidget):
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.loader.loaded.connect(self._on_thumbnail)
         self._thumb_items: dict[str, object] = {}  # cle vignette -> item de la grille (O(1))
+        self._last_open: dict[str, float] = {}  # debounce des ouvertures (double-clic = 2 signaux)
         self.all_results: list[TorrentResult] = []
         self.page = 0
         self.server_page = 0  # dernière page serveur chargée (param page)
@@ -851,7 +854,17 @@ class CatalogueWidget(QWidget):
             self._pending_advance = True  # après l'append, on affiche la page suivante (constat #17)
             self._load_server_page()
 
+    def _claim_open(self, key: str, delay: float = 0.5) -> bool:
+        """Debounce : un double-clic émet 2-3 signaux (clicked x2 + activated) -> 1 ouverture."""
+        now = time.monotonic()
+        if now - self._last_open.get(key, 0.0) < delay:
+            return False
+        self._last_open[key] = now
+        return True
+
     def _on_open(self) -> None:
+        if not self._claim_open("grid"):
+            return
         item = self.grid.currentItem()
         if item is None:
             return

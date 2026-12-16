@@ -493,7 +493,10 @@ class MainWindow(QMainWindow):
         self.busy_overlay.setVisible(False)
 
     def _show_detail(self, result) -> None:
-        self._detail_return_row = self.stack.currentIndex()
+        # Ne pas écraser la vue d'origine si on ouvre une fiche depuis une fiche
+        # (Ctrl+K, filmographie d'un acteur) : "Précédent" doit toujours fonctionner.
+        if self.stack.currentIndex() != 6:
+            self._detail_return_row = self.stack.currentIndex()
         self.detail_page.show_media(result)
         self._switch_stack(6)
 
