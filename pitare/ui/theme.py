@@ -563,9 +563,23 @@ def _scaled(qss: str, density: str, tv: bool) -> str:
     return qss
 
 
+def _apply_text_scale(qss: str, text_scale: int) -> str:
+    """Scale uniforme de TOUTES les tailles de police du QSS (échelle TYPE de tokens.py
+    + tailles en dur : hero 24px, logo 17px, badges 11px...) : font-size: Npx ->
+    round(N * text_scale / 100). À 100, identité stricte (round(N*1.0) == N)."""
+    f = max(1, int(text_scale)) / 100.0
+    return re.sub(
+        r"font-size:\s*(\d+)px",
+        lambda m: f"font-size: {max(1, round(int(m.group(1)) * f))}px",
+        qss,
+    )
+
+
 def stylesheet(theme: str, accent: str | None = None, density: str = "comfortable", tv: bool = False,
-               reduce_motion: bool = False, mica: bool = False) -> str:
-    qss = _scaled(_qss(tokens(theme, accent, mica=mica)), density, tv)
+               reduce_motion: bool = False, mica: bool = False, text_scale: int = 100) -> str:
+    # text_scale s'applique APRES _scaled : le cran fixe du mode TV est lui aussi
+    # mis à l'échelle (cohérent visuellement avec le reste des textes).
+    qss = _apply_text_scale(_scaled(_qss(tokens(theme, accent, mica=mica)), density, tv), text_scale)
     if reduce_motion:  # accessibilité : plus aucune transition animée (prefers-reduced-motion)
         qss = re.sub(r"transition: \d+ms", "transition: none", qss)
     return qss

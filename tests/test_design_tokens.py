@@ -297,3 +297,33 @@ def test_sidebar_nav_items_have_no_border_left():
     qss = stylesheet("dark")
     assert "QWidget#sidebar" in qss
     assert "QListWidget#sidebarList" in qss
+
+
+def _font_sizes(qss: str) -> list[int]:
+    return [int(m) for m in re.findall(r"font-size:\s*(\d+)px", qss)]
+
+
+def test_text_scale_100_is_identity():
+    """text_scale=100 (défaut) ne change aucune taille : QSS strictement identique."""
+    assert stylesheet("dark", text_scale=100) == stylesheet("dark")
+    assert stylesheet("dark", text_scale=100, tv=True) == stylesheet("dark", tv=True)
+
+
+def test_text_scale_scales_every_font_size():
+    """Toutes les déclarations font-size: Npx sont mises à l'échelle (round(N*scale/100)),
+    y compris les tailles en dur (hero 24px, logo 17px, badges 11px...)."""
+    base = _font_sizes(stylesheet("dark"))
+    assert base, "le QSS doit contenir des font-size en px"
+    scaled = _font_sizes(stylesheet("dark", text_scale=150))
+    assert len(scaled) == len(base)
+    for b, s in zip(base, scaled):
+        assert s == round(b * 1.5), (b, s)
+    assert min(scaled) > min(base)  # tout grossit
+
+
+def test_text_scale_80_shrinks_every_font_size():
+    base = _font_sizes(stylesheet("dark"))
+    scaled = _font_sizes(stylesheet("dark", text_scale=80))
+    for b, s in zip(base, scaled):
+        assert s == max(1, round(b * 0.8)), (b, s)
+    assert max(scaled) < max(base)
