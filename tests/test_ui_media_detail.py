@@ -756,8 +756,8 @@ def test_open_episode_anime_flag_for_animation_genre(app, tmp_path, monkeypatch)
     page.deleteLater()
 
 
-def test_quality_cell_is_chip_with_property(app, tmp_path, monkeypatch):
-    """Lot A : la cellule Qualité est un QLabel#chip avec property quality=<tier>."""
+def test_quality_cell_plain_text_per_row(app, tmp_path, monkeypatch):
+    """2026-12-16 : la cellule Qualité affiche le texte de l'item, sans pastille."""
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     page = MediaDetailPage(client=StubClient())
     page._view = "streams"
@@ -767,13 +767,8 @@ def test_quality_cell_is_chip_with_property(app, tmp_path, monkeypatch):
         TorrentResult(title="c", uri="magnet:?xt=3", quality="HDTV", size=1024**3, seeders=5, source="X"),
     ]
     page._render_streams_table()
-    w0 = page.streams_table.cellWidget(0, 2)
-    w1 = page.streams_table.cellWidget(1, 2)
-    w2 = page.streams_table.cellWidget(2, 2)
-    assert w0 is not None and w0.objectName() == "chip"
-    assert w0.property("quality") == "4k"
-    assert w1.property("quality") == "1080p"
-    assert w2.property("quality") == "other"
+    assert [page.streams_table.item(r, 2).text() for r in range(3)] == ["2160p 4K", "1080p", "HDTV"]
+    assert all(page.streams_table.cellWidget(r, 2) is None for r in range(3))
     page.close()
     page.deleteLater()
 
@@ -891,20 +886,17 @@ def test_stream_row_no_actions_column_context_menu_covers_play(app, tmp_path, mo
     page.deleteLater()
 
 
-def test_quality_cell_single_badge_no_overlay_text(app, tmp_path, monkeypatch):
-    """2026-12-16 : l'item de la colonne qualité ne peint aucun texte — seul le chip
-    cellWidget affiche le badge (sinon superposition item+chip = caractères parasites)."""
-    from PySide6.QtCore import Qt as _Qt
+def test_quality_cell_plain_text_no_chip(app, tmp_path, monkeypatch):
+    """2026-12-16 : la colonne qualité affiche le texte dans l'item, sans pastille
+    cellWidget (les superpositions item+chip produisaient des caractères illisibles)."""
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     page = MediaDetailPage(client=StubClient())
     page._view = "streams"
     page.streams = _streams_fixture()
     page._render_streams_table()
     it = page.streams_table.item(0, 2)
-    assert it is not None and it.text() == ""
-    assert it.data(_Qt.ItemDataRole.UserRole) == "1080p"  # tri conservé via UserRole
-    chip = page.streams_table.cellWidget(0, 2)
-    assert chip is not None and chip.text() == "1080p" and chip.objectName() == "chip"
+    assert it is not None and it.text() == "1080p"
+    assert page.streams_table.cellWidget(0, 2) is None
     page.close()
     page.deleteLater()
 

@@ -40,17 +40,16 @@ _TIER_RANK = {"4k": 3, "1080p": 2, "720p": 1, "other": 0}
 
 
 class QualityTableItem(QTableWidgetItem):
-    """Item de la colonne qualité : aucun texte peint (le chip cellWidget affiche seul le
-    badge — un texte d'item sous le chip produirait des caractères parasites superposés).
-    Tri sur UserRole = chaîne qualité, par rang de tier 4k > 1080p > 720p > autre."""
+    """Item de la colonne qualité : le texte est affiché tel quel dans la cellule (pas de
+    pastille cellWidget). Tri par rang de tier 4k > 1080p > 720p > autre, puis alphabétique."""
 
     def __lt__(self, other) -> bool:
-        a = str(self.data(Qt.ItemDataRole.UserRole) or "")
-        b = str(other.data(Qt.ItemDataRole.UserRole) or "")
+        a = self.text().lower()
+        b = other.text().lower() if hasattr(other, "text") else str(other)
         ra, rb = _TIER_RANK.get(quality_tier(a), 0), _TIER_RANK.get(quality_tier(b), 0)
         if ra != rb:
             return ra < rb
-        return a.lower() < b.lower()
+        return a < b
 
 
 class RowWidget(QWidget):

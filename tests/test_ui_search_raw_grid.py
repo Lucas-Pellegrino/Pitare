@@ -48,8 +48,9 @@ def test_raw_grid_chips_dots_recommended_no_actions_column(app, tmp_path, monkey
     tab.results = _results()
     tab._render()
     assert tab.table.columnCount() == 5  # 5 colonnes métier, plus d'actions
-    w = tab.table.cellWidget(0, 1)
-    assert w is not None and w.objectName() == "chip" and w.property("quality") == "1080p"
+    # 2026-12-16 : qualité en texte simple dans l'item, sans pastille cellWidget
+    assert tab.table.item(0, 1).text() == "1080p"
+    assert tab.table.cellWidget(0, 1) is None
     from PySide6.QtGui import QColor
     from pitare.ui.tokens import tokens as _tokens
     d = tab.table.item(0, 3)
@@ -62,9 +63,6 @@ def test_raw_grid_chips_dots_recommended_no_actions_column(app, tmp_path, monkey
     menu = tab._build_raw_context_menu(tab.results[0])
     datas = [a.data() for a in menu.actions() if a.data() is not None]
     assert "play" in datas and "queue" in datas
-    # 2026-12-16 : l'item qualité ne peint aucun texte, seul le chip affiche le badge
-    it = tab.table.item(0, 1)
-    assert it.text() == "" and it.data(Qt.ItemDataRole.UserRole) == "1080p"
     tab.close()
     tab.deleteLater()
 

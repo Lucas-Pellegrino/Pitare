@@ -59,15 +59,10 @@ def test_filter_streams_combines_all_criteria():
     assert filter_streams(streams) == streams  # aucun critère = tout
 
 
-def test_quality_table_item_paints_nothing_and_sorts_by_tier():
-    """2026-12-16 : l'item qualité ne peint aucun texte (le chip cellWidget affiche seul le
-    badge) et trie sur UserRole par rang de tier 4k > 1080p > 720p > autre."""
-    from PySide6.QtCore import Qt
+def test_quality_table_item_displays_text_and_sorts_by_tier():
+    """2026-12-16 : la colonne qualité affiche le texte normalement et trie par rang de
+    tier 4k > 1080p > 720p > autre (pas de pastille cellWidget)."""
     from pitare.ui.rows import QualityTableItem
-    items = []
-    for q in ("1080p", "4k", "720p", "HDTV"):
-        it = QualityTableItem("")
-        it.setData(Qt.ItemDataRole.UserRole, q)
-        items.append(it)
-    assert all(it.text() == "" for it in items)
-    assert [it.data(Qt.ItemDataRole.UserRole) for it in sorted(items, reverse=True)] == ["4k", "1080p", "720p", "HDTV"]
+    items = [QualityTableItem(q) for q in ("1080p", "4k", "720p", "HDTV")]
+    assert [it.text() for it in items] == ["1080p", "4k", "720p", "HDTV"]
+    assert [it.text() for it in sorted(items, reverse=True)] == ["4k", "1080p", "720p", "HDTV"]

@@ -1405,16 +1405,9 @@ class MediaDetailPage(QWidget):
                 from PySide6.QtGui import QColor
                 ep_item.setForeground(QColor(accent))
             self.streams_table.setItem(row, 1, ep_item)
-            from .rows import quality_tier
-            q_item = QualityTableItem("")  # texte vide : seul le chip cellWidget affiche le badge
-            q_item.setData(Qt.ItemDataRole.UserRole, stream.quality or "")
-            self.streams_table.setItem(row, 2, q_item)  # tri par colonne via UserRole (tier)
-            q_label = QLabel(stream.quality or "-")
-            q_label.setObjectName("chip")
-            q_label.setFixedWidth(94)  # la vue ne redimensionne pas toujours le cellWidget : pilule pleine largeur
-            q_label.setProperty("quality", quality_tier(stream.quality))
-            q_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.streams_table.setCellWidget(row, 2, q_label)
+            q_item = QualityTableItem(stream.quality or "-")
+            q_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignVCenter)
+            self.streams_table.setItem(row, 2, q_item)
             size_item = NumericTableItem(format_size(stream.size) if stream.size else "-")
             size_item.setData(Qt.ItemDataRole.UserRole, stream.size or 0)
             size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
