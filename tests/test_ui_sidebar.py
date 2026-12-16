@@ -71,3 +71,18 @@ def test_collapse_button_is_full_width_footer(app):
     assert sb.collapse_btn.parent() is sb
     assert sb.collapse_btn.width() >= 180                # plein large (224 - 2x12 marges)
     sb.close()
+
+
+def test_set_current_same_row_emits_section_changed(app):
+    """set_current sur la ligne déjà active réémet section_changed (sinon la fiche
+    détail ne se ferme pas quand on redemande la section courante)."""
+    sb = _sidebar()
+    rows = []
+    sb.section_changed.connect(rows.append)
+    sb.set_current(0)
+    assert rows == [0]
+    sb.list.setCurrentRow(1)
+    rows.clear()
+    sb.list.itemPressed.emit(sb.list.item(1))
+    assert rows == [1]
+    sb.close()

@@ -189,6 +189,32 @@ def test_open_history_work_detail_uses_show_branch(app, window, monkeypatch):
     assert opened[0].extra["tmdb_id"] == 42
 
 
+def test_ctrl_section_shortcuts_leave_detail(app, window):
+    """Ctrl+L/D/H vont à leur section même quand une fiche détail est affichée
+    (avant : AttributeError sur setCurrentRow, la fiche restait à l'écran)."""
+    for key, expected_row in (
+        (Qt.Key.Key_L, 0),
+        (Qt.Key.Key_D, 3),
+        (Qt.Key.Key_H, 4),
+    ):
+        window.stack.setCurrentIndex(6)
+        QApplication.setActiveWindow(window)
+        QTest.keyClick(window, key, Qt.ControlModifier)
+        QTest.qWait(30)
+        assert window.stack.currentIndex() == expected_row
+
+
+def test_active_section_request_leaves_detail(app, window):
+    """Revenir à la section déjà active (clic sidebar ou raccourci) quitte la fiche."""
+    window.sidebar.set_current(0)
+    window.stack.setCurrentIndex(6)
+    window.sidebar.list.itemPressed.emit(window.sidebar.list.item(0))
+    assert window.stack.currentIndex() == 0
+    window.stack.setCurrentIndex(6)
+    window.sidebar.set_current(0)
+    assert window.stack.currentIndex() == 0
+
+
 def test_enqueue_updates_queue_button_and_entries(app, window):
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))

@@ -320,9 +320,9 @@ class MainWindow(QMainWindow):
 
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self._open_palette)
         QShortcut(QKeySequence("Ctrl+F"), self, activated=self._open_palette)  # Ctrl+F ouvre aussi la palette
-        QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.setCurrentRow(0))
-        QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.setCurrentRow(3))  # anime
-        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.setCurrentRow(4))  # téléchargements
+        QShortcut(QKeySequence("Ctrl+L"), self, activated=lambda: self.sidebar.set_current(0))
+        QShortcut(QKeySequence("Ctrl+D"), self, activated=lambda: self.sidebar.set_current(3))  # anime
+        QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.set_current(4))  # téléchargements
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_escape)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
 

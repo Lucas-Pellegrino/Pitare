@@ -90,6 +90,7 @@ class NavSidebar(QWidget):
             self._nav_items.append((item, icon_name))
         self.list.currentRowChanged.connect(self.section_changed)
         self.list.currentRowChanged.connect(lambda _row: self._refresh_icons())
+        self.list.itemPressed.connect(self._on_item_pressed)
         layout.addWidget(self.list, 1)
         self.list.verticalScrollBar().valueChanged.connect(lambda _v: self._layout_badges())
 
@@ -210,8 +211,18 @@ class NavSidebar(QWidget):
         self._refresh_icons()
         self.collapse_btn.setIcon(icons.icon("chevron-right" if self._collapsed else "chevron-left", 18, tokens(theme)["muted"]))
 
+    def _on_item_pressed(self, item: QListWidgetItem) -> None:
+        # clic sur la section déjà active : currentRowChanged n'émet rien, on réémet
+        # pour que la fiche détail se ferme (itemPressed précède le changement de ligne)
+        row = self.list.row(item)
+        if row == self.list.currentRow():
+            self.section_changed.emit(row)
+
     def set_current(self, row: int) -> None:
-        self.list.setCurrentRow(row)
+        if self.list.currentRow() == row:
+            self.section_changed.emit(row)
+        else:
+            self.list.setCurrentRow(row)
 
     def retranslate(self, tr) -> None:
         self.tr = tr
