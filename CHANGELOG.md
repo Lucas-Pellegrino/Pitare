@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## Non publié
+
+### Ajouté
+- **Taille du texte réglable** : slider « Taille du texte » dans Paramètres > Apparence (80–200 %, pas de 10, défaut 100 %), appliqué immédiatement au relâchement et persisté (`Settings.text_scale`). Toutes les tailles de police du QSS sont mises à l'échelle uniformément, y compris en mode TV.
+
 ## 0.5.3 — 2026-12-16
 
 ### Correctifs
