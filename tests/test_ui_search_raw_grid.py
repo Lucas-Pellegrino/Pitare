@@ -5,7 +5,7 @@ import os
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QAbstractButton
+from PySide6.QtWidgets import QApplication
 
 from pitare.daemon.client import ElementumClient, TorrentResult
 from pitare.ui.search_tab import SearchTab
@@ -41,12 +41,13 @@ def _results():
     ]
 
 
-def test_raw_grid_chips_dots_recommended_actions(app, tmp_path, monkeypatch):
-    """Lots A+B : chip qualité, pastille seeders, ligne recommandée, colonne actions."""
+def test_raw_grid_chips_dots_recommended_no_actions_column(app, tmp_path, monkeypatch):
+    """Lots A+B : chip qualité, pastille seeders, ligne recommandée — plus de colonne actions
+    (2026-12-16) : les actions passent par le clic droit."""
     tab = _tab(tmp_path, monkeypatch)
     tab.results = _results()
     tab._render()
-    assert tab.table.columnCount() == 6  # 5 colonnes + actions
+    assert tab.table.columnCount() == 5  # 5 colonnes métier, plus d'actions
     w = tab.table.cellWidget(0, 1)
     assert w is not None and w.objectName() == "chip" and w.property("quality") == "1080p"
     from PySide6.QtGui import QColor
@@ -57,11 +58,10 @@ def test_raw_grid_chips_dots_recommended_actions(app, tmp_path, monkeypatch):
     assert f"{ratio:.1f}" in d.toolTip()
     assert tab.table.item(0, 0).data(Qt.ItemDataRole.UserRole + 1) == "true"  # recommandée (page 0, tri pertinence)
     assert tab.table.item(1, 0).data(Qt.ItemDataRole.UserRole + 1) != "true"
-    acts = tab.table.cellWidget(0, 5)
-    assert acts is not None and acts.objectName() == "rowActions"
-    assert len(acts.findChildren(QAbstractButton)) == 2
-    tab._set_row_actions_opacity(0, 1.0)
-    assert abs(acts.graphicsEffect().opacity() - 1.0) < 1e-6
+    # clic droit couvre play/queue
+    menu = tab._build_raw_context_menu(tab.results[0])
+    datas = [a.data() for a in menu.actions() if a.data() is not None]
+    assert "play" in datas and "queue" in datas
     tab.close()
     tab.deleteLater()
 
@@ -100,7 +100,7 @@ def test_raw_columns_hideable_and_persisted(app, tmp_path, monkeypatch):
     assert not tab.table.isColumnHidden(2)  # Taille visible par défaut
     menu = tab._build_raw_header_menu()
     acts = {a.data(): a for a in menu.actions() if a.data() is not None}
-    assert set(acts) == {0, 1, 2, 3, 4, 5}
+    assert set(acts) == {0, 1, 2, 3, 4}  # plus de colonne actions (5) depuis 2026-12-16
     acts[2].setChecked(False)  # décoche "Taille"
     tab._apply_raw_header_menu(menu)
     assert tab.table.isColumnHidden(2)
