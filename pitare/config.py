@@ -10,6 +10,10 @@ from pathlib import Path
 
 APP_NAME = "pitare"
 
+# Plage du slider « Taille du texte » (Paramètres > Apparence), en %.
+TEXT_SCALE_MIN = 80
+TEXT_SCALE_MAX = 200
+
 
 @dataclass
 class Settings:
@@ -30,6 +34,7 @@ class Settings:
     accent_color: str = "#4F46E5"  # indigo Nocturne (blanc dessus 6.3:1, AA)
     density: str = "comfortable"
     tv_mode: bool = False
+    text_scale: int = 100  # taille des textes en % (slider TEXT_SCALE_MIN..TEXT_SCALE_MAX)
     reduce_motion: bool = False  # accessibilité : désactive toutes les transitions/animations
     language: str = "fr"
     opensubtitles_username: str = ""
@@ -153,6 +158,9 @@ def load_settings(path: Path | None = None) -> Settings:
     # anciennes valeurs ("light") présentes dans les fichiers de config existants.
     if values.get("theme") != "dark":
         values["theme"] = "dark"
+    # Taille du texte : clamp dans la plage du slider (valeur manuelle éditée à la main).
+    if "text_scale" in values:
+        values["text_scale"] = max(TEXT_SCALE_MIN, min(TEXT_SCALE_MAX, values["text_scale"]))
     try:
         return Settings(**values)
     except TypeError:

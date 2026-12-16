@@ -143,3 +143,29 @@ def test_default_grid_columns_seeders_in_actions_out():
     assert "actions" not in s.streams_columns
     assert "seeders" in s.search_columns
     assert "actions" not in s.search_columns
+
+
+def test_text_scale_default_is_100():
+    assert Settings().text_scale == 100
+
+
+def test_text_scale_roundtrip(tmp_path):
+    s = Settings()
+    s.text_scale = 150
+    save_settings(s, tmp_path / "settings.json")
+    assert load_settings(tmp_path / "settings.json").text_scale == 150
+
+
+def test_text_scale_clamped_to_slider_range(tmp_path):
+    """Le slider fait 80-200 % : toute valeur chargée hors plage est clampée."""
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"text_scale": 500}), encoding="utf-8")
+    assert load_settings(p).text_scale == 200
+    p.write_text(json.dumps({"text_scale": 10}), encoding="utf-8")
+    assert load_settings(p).text_scale == 80
+
+
+def test_text_scale_bad_type_falls_back_to_default(tmp_path):
+    p = tmp_path / "settings.json"
+    p.write_text(json.dumps({"text_scale": "abc"}), encoding="utf-8")
+    assert load_settings(p).text_scale == 100
