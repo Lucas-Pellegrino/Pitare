@@ -196,6 +196,47 @@ class LibraryView(QWidget):
 
     # --- contenu ---------------------------------------------------------------
 
+    @staticmethod
+    def _history_entry(entry: dict, work: dict, work_key: str) -> dict:
+        """Carte Historique = entrée de lecture fusionnée avec l'œuvre canonique :
+        conserve kind/tmdb_id/anilist_id/poster/overview pour rouvrir la bonne fiche."""
+        def as_int(value) -> int:
+            try:
+                return int(value or 0)
+            except (TypeError, ValueError):
+                return 0
+
+        parts = work_key.split(":")
+        tmdb_id = as_int(entry.get("tmdb_id") or work.get("tmdb_id"))
+        anilist_id = as_int(entry.get("anilist_id") or work.get("anilist_id"))
+        if len(parts) == 3 and parts[0] == "tmdb":
+            tmdb_id = tmdb_id or as_int(parts[2])
+        elif len(parts) == 2 and parts[0] == "anilist":
+            anilist_id = anilist_id or as_int(parts[1])
+        kind = entry.get("kind") or work.get("kind")
+        if not kind or kind == "history":
+            if anilist_id and not tmdb_id:
+                kind = "anime"
+            elif len(parts) == 3 and parts[0] == "tmdb":
+                kind = parts[1]
+            else:
+                kind = "movie"
+        return {
+            **work,
+            "work_key": work_key,
+            "title": entry.get("title") or work.get("title") or work.get("last_title") or "",
+            "uri": entry.get("uri", ""),
+            "progress": entry.get("progress", 0),
+            "last_played": entry.get("last_played") or entry.get("updated") or 0,
+            "kind": kind,
+            "poster": entry.get("poster") or work.get("poster") or "",
+            "overview": entry.get("overview") or work.get("overview") or "",
+            "tmdb_id": tmdb_id,
+            "anilist_id": anilist_id,
+            "last_season": entry.get("season", work.get("last_season")),
+            "last_episode": entry.get("episode", work.get("last_episode")),
+        }
+
     def _entries(self) -> dict[str, list[dict]]:
         works = self.library.works()
         ongoing = [w for w in works if w.get("last_uri") and 0.02 <= float(w.get("last_progress") or 0) < 0.98]
@@ -209,9 +250,8 @@ class LibraryView(QWidget):
             wk = e.get("work_key") or f"local:{e.get('uri', '')}"
             cur = by_work.get(wk)
             if cur is None or (e.get("last_played") or 0) > (cur.get("last_played") or 0):
-                by_work[wk] = {"work_key": wk, "title": e.get("title", ""), "uri": e.get("uri", ""),
-                               "progress": e.get("progress", 0), "last_played": e.get("last_played", 0),
-                               "kind": "history", "poster": e.get("poster")}
+                work = self.library.data["works"].get(wk, {})
+                by_work[wk] = self._history_entry(e, work, wk)
         history = sorted(by_work.values(), key=lambda e: e.get("last_played") or 0, reverse=True)
         return {"ongoing": ongoing, "favorites": favorites, "tracking": tracking,
                 "watched": watched, "torrents": torrents, "history": history}

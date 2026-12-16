@@ -94,6 +94,28 @@ def test_history_grouped_by_work(app, tmp_path):
     view.close()
 
 
+def test_history_entry_keeps_show_identity_and_episode_metadata(app, tmp_path):
+    """Une carte Historique de série conserve l'identité de l'œuvre (kind/tmdb_id/poster)
+    et l'épisode, pour rouvrir la bonne branche (saisons) depuis la fiche."""
+    lib = _lib(tmp_path)
+    lib.record_play(
+        "magnet:episode", "GoT S01E02", 0.4,
+        extra={
+            "work_key": "tmdb:tv:42", "kind": "tv", "tmdb_id": 42,
+            "anilist_id": 0, "poster": "poster.jpg", "overview": "Résumé",
+            "season": 1, "episode": 2,
+        },
+    )
+    view = LibraryView(lib)
+    entry = view._entries()["history"][0]
+    assert entry["kind"] == "tv"
+    assert entry["tmdb_id"] == 42
+    assert entry["poster"] == "poster.jpg"
+    assert entry["last_season"] == 1
+    assert entry["last_episode"] == 2
+    view.close()
+
+
 def test_torrents_section_holds_local_works(app, tmp_path):
     lib = _lib(tmp_path)
     lib.record_play("magnet:r", "Torrent brut", 0.5)  # work_key local:...

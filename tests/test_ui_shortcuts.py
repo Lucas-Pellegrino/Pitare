@@ -175,6 +175,20 @@ def test_detail_return_row_survives_reentry_from_detail(app, window, monkeypatch
     assert window.stack.currentIndex() == 0
 
 
+def test_open_history_work_detail_uses_show_branch(app, window, monkeypatch):
+    """Ouvrir depuis Historique une œuvre de série doit produire media_type='tv'
+    (branche saisons), pas 'history' (branche film)."""
+    opened = []
+    monkeypatch.setattr(window, "_show_detail", opened.append)
+    window._open_work_detail({
+        "work_key": "tmdb:tv:42", "title": "GoT", "kind": "tv",
+        "tmdb_id": 42, "anilist_id": 0, "poster": "poster.jpg",
+    })
+    assert len(opened) == 1
+    assert opened[0].media_type == "tv"
+    assert opened[0].extra["tmdb_id"] == 42
+
+
 def test_enqueue_updates_queue_button_and_entries(app, window):
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
