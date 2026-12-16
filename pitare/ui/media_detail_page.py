@@ -1656,10 +1656,17 @@ class MediaDetailPage(QWidget):
         return menu
 
     def _on_streams_retry(self) -> None:
-        """Réessaye la recherche de streams sur la fiche courante."""
-        media = getattr(self, "_detail_media", None)
+        """Réessaie l'épisode ou le film réellement affiché, jamais le dernier
+        fetch de détail (_detail_media peut être un média précédent)."""
+        if self.current_episode is not None:
+            season, episode = self.current_episode
+            if self._stack and self._stack[-1][0] == "streams":
+                self._stack.pop()  # évite de dupliquer le niveau streams dans la pile
+            self.open_episode(season, episode)
+            return
+        media = self._media_result()
         if isinstance(media, TorrentResult):
-            self.show_media(media)
+            self.show_media(media, preserve_history=self._current_media_index() > 0)
 
     @staticmethod
     def _rank_of(stream, filtered) -> int:

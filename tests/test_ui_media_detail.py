@@ -1020,12 +1020,54 @@ def test_streams_empty_state_with_retry(app, tmp_path, monkeypatch):
     assert page.streams_table.rowCount() == 0
     assert page.streams_empty.isVisibleTo(page) or page.streams_empty.isVisible()
     assert page.streams_retry_btn.isVisibleTo(page) or page.streams_retry_btn.isVisible()
-    # retry réémet la recherche sur la fiche courante
-    page._detail_media = TorrentResult(title="Film A", uri="magnet:a", media_type="movie", extra={"tmdb_id": 1})
+    # retry réémet la recherche sur la fiche courante (dernier média de la pile)
+    current = TorrentResult(title="Film A", uri="magnet:a", media_type="movie", extra={"tmdb_id": 1})
+    page._stack = [("media", current)]
     called = []
-    page.show_media = lambda m: called.append(m)
+    page.show_media = lambda media, preserve_history=False: called.append((media, preserve_history))
     page.streams_retry_btn.click()
-    assert called and called[0].title == "Film A"
+    assert called == [(current, False)]
+    page.close()
+    page.deleteLater()
+
+
+def test_streams_retry_uses_current_episode_not_stale_detail_media(app, tmp_path, monkeypatch):
+    """Réessayer sur une série relance l'épisode courant (jamais le dernier fetch
+    de détail d'un film précédent resté en mémoire)."""
+    class RetryClient(StubClient):
+        def __init__(self):
+            super().__init__()
+            self.multi_calls = []
+
+        def show(self, tmdb_id, lang=None):
+            return {"seasons": [{"season_number": 1, "episode_count": 3}]}
+
+        def season(self, tmdb_id, number):
+            return {"season_number": number, "episodes": [
+                {"episode_number": 1, "name": "Pilot", "overview": "", "air_date": ""},
+            ]}
+
+        def streams_progressive_multi(self, title, season, episode, **kwargs):
+            self.multi_calls.append((title, season, episode))
+            return []
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    client = RetryClient()
+    page = MediaDetailPage(client=client)
+    page.show_media(_show_result())
+    _wait_workers(page)
+    page.open_season(1)
+    _wait_workers(page)
+    page.open_episode(1, 1)
+    _wait_workers(page)
+    page._detail_media = TorrentResult(
+        title="Ancien film", uri="", media_type="movie", extra={"tmdb_id": 999},
+    )
+    page._on_streams_retry()
+    _wait_workers(page)
+    assert client.multi_calls == [("Game of Thrones", 1, 1), ("Game of Thrones", 1, 1)]
+    assert page.current_title() == "Game of Thrones"
+    assert page.current_episode == (1, 1)
     page.close()
     page.deleteLater()
 
