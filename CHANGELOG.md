@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.5.3 — 2026-12-16
+
+### Correctifs
+- **Genres cassés dans les filtres** : les noms TMDB contenant « & » (ex. « Action & Adventure », « Science-Fiction & Fantastique ») s'affichaient « Action _Adventure » — Qt prenait le & pour un mnémonique dans les chips (GenrePicker) et les chips de filtres actifs. Le texte des boutons est échappé (`qt_amp`, & -> &&) ; les valeurs de filtre restent brutes.
+- **Sous-titres automatiques** : `pick_subtitle` ne retombe plus sur une langue non demandée (retourne None) ; le choix « Sans sous-titres » du dialogue n'est plus ignoré (`resolve_languages`) ; pour un film, la recherche part du « Titre + année » de la fiche au lieu du titre brut du torrent (moins de sous-titres hors œuvre).
+- **Tri des torrents** : à pertinence égale, la qualité (4K > 1080p > 720p) passe avant le nombre de seeders (`_sort_movie_streams`, `_sort_episode_streams`, `rank_torrents`).
+
 ## 0.5.2 — 2026-12-15
 
 ### Correctifs (Raspberry Pi — commit a34847a)
