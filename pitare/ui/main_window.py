@@ -725,14 +725,51 @@ class MainWindow(QMainWindow):
             self.client.base_url,
         ]
 
+    def _daemon_menu_items(self) -> list[tuple[str, bool, object]]:
+        """(texte, enabled, callback) du menu du badge daemon — testable sans QMenu.exec."""
+        items = [(t, False, None) for t in self._daemon_health_menu_texts()]
+        items.append((tr("daemon.health.refresh"), True, self._refresh_daemon_label))
+        items.append((tr("daemon.health.check_providers"), True, self._check_providers))
+        return items
+
     def _show_daemon_health(self) -> None:
         menu = QMenu(self)
-        for text in self._daemon_health_menu_texts():
-            menu.addAction(text).setEnabled(False)
+        for text, enabled, _cb in self._daemon_menu_items()[:len(self._daemon_health_menu_texts())]:
+            menu.addAction(text).setEnabled(enabled)
         menu.addSeparator()
-        refresh = menu.addAction(tr("daemon.health.refresh"))
-        refresh.triggered.connect(self._refresh_daemon_label)
+        for text, enabled, cb in self._daemon_menu_items()[len(self._daemon_health_menu_texts()):]:
+            act = menu.addAction(text)
+            act.setEnabled(enabled)
+            if cb is not None:
+                act.triggered.connect(cb)
         menu.exec(self.daemon_label.mapToGlobal(self.daemon_label.rect().bottomLeft()))
+
+    def _check_providers(self) -> None:
+        """Vérifie tous les providers en arrière-plan (menu du badge daemon)."""
+        if getattr(self, "_check_worker", None) is not None and self._check_worker.isRunning():
+            return
+        from .workers import PollWorker, bind_worker
+        from ..providers.policy import check_all_providers
+        self.notify(tr("daemon.check.running"), "info")
+        w = PollWorker(lambda: check_all_providers(self.client))
+        bind_worker(self, '_check_worker', w)
+        w.done.connect(self._on_check_done)
+        w.failed.connect(lambda _m: self.notify(tr("daemon.check.fail"), "error"))
+        w.start()
+
+    def _on_check_done(self, recap: dict) -> None:
+        if not recap or not recap.get("checked"):
+            self.notify(tr("daemon.check.fail"), "error")
+        else:
+            self.notify(
+                tr("daemon.check.done").format(
+                    checked=recap["checked"],
+                    ok=recap["ok"] + recap["empty"],
+                    failed=recap["failed"],
+                ),
+                "success" if not recap["failed"] else "warning",
+            )
+        self._refresh_daemon_label()
 
     def _play_entry(self, entry: dict) -> None:
         """Reprise depuis l'historique/la palette : reconstruit un TorrentResult
