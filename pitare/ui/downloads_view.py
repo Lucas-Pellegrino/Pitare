@@ -113,6 +113,12 @@ class DownloadsView(QWidget):
         self.status_label.setText(tr("downloads.offline"))
 
     def _on_status_done(self, status: dict) -> None:
+        # la sélection courante est mémorisée par info_hash (stable), pas par ligne
+        selected_hash = None
+        current_row = self.table.currentRow()
+        current_item = self.table.item(current_row, 0) if current_row >= 0 else None
+        if current_item is not None:
+            selected_hash = current_item.data(Qt.ItemDataRole.UserRole) or current_item.text()
         torrents = status.get("torrents", [])
         if isinstance(torrents, dict):
             torrents = list(torrents.values())
@@ -161,11 +167,20 @@ class DownloadsView(QWidget):
                 if col in (2, 3):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row, col, item)
+        if selected_hash is not None:
+            # restaure la sélection sur la ligne du même torrent (la liste peut être réordonnée)
+            for row in range(self.table.rowCount()):
+                name_item = self.table.item(row, 0)
+                info_hash = name_item.data(Qt.ItemDataRole.UserRole) or name_item.text()
+                if info_hash == selected_hash:
+                    self.table.setCurrentCell(row, 0)
+                    break
         self.table.verticalHeader().setDefaultSectionSize(30)
         self.table.setVisible(bool(torrents))
         self.empty_wrap.setVisible(not torrents)
         self.status_label.setText(tr_plural("downloads.count", len(torrents)))
         self._fit_progress_column()
+        self._update_actions()
 
     def _fit_progress_column(self) -> None:
         """N3 : colonne Progression assez large pour son en-tête ET la cellule (barre 8px + %)."""

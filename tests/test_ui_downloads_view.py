@@ -59,6 +59,32 @@ def test_actions_disabled_without_selection(app):
     assert view.empty_label.isVisibleTo(view)
 
 
+def test_poll_preserves_selected_torrent_by_info_hash(app):
+    """Un poll ne doit pas perdre la sélection courante (identifiée par info_hash,
+    pas par numéro de ligne qui change quand la liste est réordonnée)."""
+    client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": []})]))
+    view = DownloadsView(client)
+    first = {
+        "name": "A", "info_hash": "a" * 40, "progress": 0.4,
+        "download_rate": 1024, "upload_rate": 0, "size_bytes": 1000,
+        "state": "downloading",
+    }
+    second = {
+        "name": "B", "info_hash": "b" * 40, "progress": 0.2,
+        "download_rate": 1024, "upload_rate": 0, "size_bytes": 1000,
+        "state": "downloading",
+    }
+    view._on_status_done({"torrents": [first, second]})
+    view.table.setCurrentCell(1, 0)
+    assert view.delete_btn.isEnabled()
+    # le second poll réordonne la liste : la sélection doit suivre l'info_hash
+    view._on_status_done({"torrents": [dict(second, progress=0.3), dict(first, progress=0.5)]})
+    assert view.table.currentRow() == 0
+    assert view.table.item(view.table.currentRow(), 0).data(256) == "b" * 40
+    assert view.delete_btn.isEnabled()
+    view.deleteLater()
+
+
 def test_actions_enabled_with_selection_and_eta_formatted(app):
     client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": [{
         "name": "Big.Buck.Bunny.1080p", "info_hash": "a" * 40, "progress": 0.5,
