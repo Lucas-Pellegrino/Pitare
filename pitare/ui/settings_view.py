@@ -27,12 +27,21 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from ..config import Settings, app_cache_size, clear_app_cache, default_config_dir, save_settings
+from ..config import (
+    TEXT_SCALE_MAX,
+    TEXT_SCALE_MIN,
+    Settings,
+    app_cache_size,
+    clear_app_cache,
+    default_config_dir,
+    save_settings,
+)
 from ..i18n import tr, tr_plural
 from . import icons as ui_icons
 from .tokens import tokens
@@ -294,6 +303,28 @@ class SettingsView(QWidget):
         self.density.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow(tr("settings.density"), self.density)
 
+        # Slider taille du texte (80-200 %) : appliqué immédiatement au relâchement
+        self.text_scale = QSlider(Qt.Orientation.Horizontal)
+        self.text_scale.setRange(TEXT_SCALE_MIN, TEXT_SCALE_MAX)
+        self.text_scale.setSingleStep(10)
+        self.text_scale.setPageStep(20)
+        self.text_scale.setValue(settings.text_scale)
+        self.text_scale_value = QLabel(f"{settings.text_scale} %")
+        self.text_scale_value.setObjectName("subtitle")
+        text_scale_row = QWidget()
+        tsh = QHBoxLayout(text_scale_row)
+        tsh.setContentsMargins(0, 0, 0, 0)
+        tsh.setSpacing(8)
+        tsh.addWidget(self.text_scale, 1)
+        tsh.addWidget(self.text_scale_value)
+        form.addRow(tr("settings.text_size"), text_scale_row)
+        self.text_scale.valueChanged.connect(lambda v: self.text_scale_value.setText(f"{v} %"))
+        self.text_scale.sliderReleased.connect(self._on_text_scale_released)
+        text_scale_hint = QLabel(tr("settings.text_size.hint"))
+        text_scale_hint.setObjectName("subtitle")
+        text_scale_hint.setWordWrap(True)
+        form.addRow("", text_scale_hint)
+
         self.tv_mode = QCheckBox(tr("settings.tv_mode"))
         self.tv_mode.setChecked(settings.tv_mode)
         form.addRow(self.tv_mode)
@@ -360,6 +391,13 @@ class SettingsView(QWidget):
     @staticmethod
     def _valid_accent(text: str) -> bool:
         return re.fullmatch(r"#[0-9a-fA-F]{6}", text.strip()) is not None
+
+    def _on_text_scale_released(self) -> None:
+        """Taille du texte : appliquée immédiatement au relâchement du slider
+        (sans attendre le bouton Appliquer) et persistée dans settings.json."""
+        self.settings.text_scale = self.text_scale.value()
+        save_settings(self.settings, default_config_dir() / "settings.json")
+        self.settings_applied.emit()
 
     def _on_accent_changed(self, text: str) -> None:
         ok = self._valid_accent(text)
@@ -719,6 +757,7 @@ class SettingsView(QWidget):
         self.settings.theme = "dark"  # thème clair supprimé : dark seul (config normalise aussi au load)
         self.settings.accent_color = self.accent.text().strip() or "#4F46E5"
         self.settings.density = self.density.currentData() or "comfortable"
+        self.settings.text_scale = self.text_scale.value()
         self.settings.tv_mode = self.tv_mode.isChecked()
         self.settings.reduce_motion = self.reduce_motion.isChecked()
         self.settings.win11_frameless = self.win11_frameless.isChecked()

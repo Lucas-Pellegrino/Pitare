@@ -372,3 +372,56 @@ def test_settings_search_filters_rows(app, tmp_path, monkeypatch):
     view._apply_settings_filter("")
     assert all(form.isRowVisible(i) for i in range(n))
     view.deleteLater()
+
+
+def test_text_scale_slider_exists_with_range(app):
+    """Slider taille du texte : plage 80-200, pas 10, valeur initiale depuis settings."""
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    settings = Settings()
+    settings.text_scale = 180
+    view = SettingsView(settings, FakeClient())
+    assert view.text_scale.minimum() == 80
+    assert view.text_scale.maximum() == 200
+    assert view.text_scale.singleStep() == 10
+    assert view.text_scale.value() == 180
+    assert view.text_scale_value.text() == "180 %"
+    view.close()
+
+
+def test_text_scale_slider_release_applies_and_persists(app, tmp_path, monkeypatch):
+    """Au relâchement : settings.text_scale maj, settings_applied émis, settings.json écrit."""
+    import pitare.ui.settings_view as sv
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr(sv, "default_config_dir", lambda: tmp_path)
+    settings = Settings()
+    view = SettingsView(settings, FakeClient())
+    fired = []
+    view.settings_applied.connect(lambda: fired.append(True))
+    view.text_scale.setValue(150)
+    assert view.text_scale_value.text() == "150 %"  # label live pendant le drag
+    view.text_scale.sliderReleased.emit()
+    assert settings.text_scale == 150
+    assert fired == [True]
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert data["text_scale"] == 150
+    view.close()
+
+
+def test_on_apply_persists_text_scale(app, tmp_path, monkeypatch):
+    import pitare.ui.settings_view as sv
+    from pitare.config import Settings
+    from pitare.ui.settings_view import SettingsView
+
+    monkeypatch.setattr(sv, "default_config_dir", lambda: tmp_path)
+    settings = Settings()
+    view = SettingsView(settings, FakeClient())
+    view.text_scale.setValue(120)
+    view._on_apply()
+    assert settings.text_scale == 120
+    data = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert data["text_scale"] == 120
+    view.close()
