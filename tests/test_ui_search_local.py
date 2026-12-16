@@ -74,6 +74,30 @@ def test_local_results_prepended_and_play_direct(app, tmp_path, monkeypatch):
     tab.deleteLater()
 
 
+def test_identified_local_card_opens_media(app, tmp_path, monkeypatch):
+    """Un résultat local rattaché à une œuvre (tmdb_id) ouvre la fiche,
+    comme une carte du catalogue — pas de lecture directe."""
+    from pitare.daemon.client import TorrentResult
+
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    result = TorrentResult(
+        title="Série locale", uri="magnet:show", media_type="tv",
+        extra={"local": True, "tmdb_id": 42, "work_key": "tmdb:tv:42"},
+    )
+    tab._local_results = [result]
+    tab._render()
+    opened, played = [], []
+    tab.open_media.connect(opened.append)
+    tab.play_requested.connect(played.append)
+    tab.local_grid.setCurrentRow(0)
+    tab._on_open_local()
+    assert opened == [result]
+    assert played == []
+    tab.close()
+    tab.deleteLater()
+
+
 def test_no_local_results_keeps_tmdb_only(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
     tab = SearchTab(FakeClient())

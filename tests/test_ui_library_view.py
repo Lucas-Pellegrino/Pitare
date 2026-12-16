@@ -168,8 +168,9 @@ def test_summary_counts(app, tmp_path):
 
 
 def test_ongoing_card_click_emits_play(app, tmp_path):
+    """Un torrent brut local (sans identité d'œuvre) se lance directement au clic."""
     lib = _lib(tmp_path)
-    lib.record_play("magnet:a", "Film A", 0.5, extra={"work_key": "tmdb:movie:1", "kind": "movie"})
+    lib.record_play("magnet:a", "Torrent brut", 0.5)  # work_key local:magnet:a
     view = LibraryView(lib)
     view.show()
     received = []
@@ -178,6 +179,26 @@ def test_ongoing_card_click_emits_play(app, tmp_path):
     grid.setCurrentRow(0)
     view._on_card_clicked(grid)
     assert len(received) == 1 and received[0].uri == "magnet:a"
+    view.close()
+
+
+def test_identified_history_card_opens_detail(app, tmp_path):
+    """Une carte Historique rattachée à une œuvre (tmdb_id) ouvre la fiche,
+    pas la lecture directe."""
+    lib = _lib(tmp_path)
+    lib.record_play(
+        "magnet:show", "GoT S01E01", 0.4,
+        extra={"work_key": "tmdb:tv:42", "kind": "tv", "tmdb_id": 42},
+    )
+    view = LibraryView(lib)
+    opened, played = [], []
+    view.open_media.connect(opened.append)
+    view.play_requested.connect(played.append)
+    grid = view.sections["history"]
+    grid.setCurrentRow(0)
+    view._on_card_clicked(grid)
+    assert len(opened) == 1 and opened[0]["tmdb_id"] == 42
+    assert played == []
     view.close()
 
 
@@ -198,7 +219,7 @@ def test_favorite_card_without_uri_opens_detail(app, tmp_path):
 def test_double_click_single_emission(app, tmp_path):
     """Double-clic sur une carte = 1 seule émission (debounce)."""
     lib = _lib(tmp_path)
-    lib.record_play("magnet:a", "Film A", 0.5, extra={"work_key": "tmdb:movie:1"})
+    lib.record_play("magnet:a", "Torrent brut", 0.5)  # work_key local: -> lecture directe
     view = LibraryView(lib)
     received = []
     view.play_requested.connect(received.append)

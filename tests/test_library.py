@@ -285,3 +285,22 @@ def test_record_play_sets_last_played(tmp_path):
     lib = Library(tmp_path / "library.json")
     lib.record_play("magnet:?x", "X", 0.3)
     assert lib.data["history"]["magnet:?x"]["last_played"] > 0
+
+
+def test_has_media_identity_for_results_and_works():
+    """Prédicat : une œuvre TMDB/AniList ouvre sa fiche, un torrent brut local joue."""
+    from pitare.daemon.client import TorrentResult
+    from pitare.library import has_media_identity
+
+    identified = TorrentResult(
+        title="Série", uri="magnet:identified", media_type="tv",
+        extra={"local": True, "tmdb_id": 42, "work_key": "tmdb:tv:42"},
+    )
+    raw = TorrentResult(
+        title="Brut", uri="magnet:raw", media_type="torrent",
+        extra={"local": True, "work_key": "local:magnet:raw"},
+    )
+    assert has_media_identity(identified)
+    assert has_media_identity({"work_key": "anilist:21", "anilist_id": 21})
+    assert not has_media_identity(raw)
+    assert not has_media_identity({"work_key": "local:magnet:x"})

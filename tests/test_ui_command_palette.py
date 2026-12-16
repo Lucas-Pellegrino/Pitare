@@ -406,3 +406,26 @@ def test_palette_dialog_has_delete_on_close(app, window, monkeypatch):
     assert opened
     assert opened[0].testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     opened[0].close()
+
+
+def test_palette_identified_local_result_is_media(app, window, monkeypatch):
+    """Un résultat local de la palette rattaché à une œuvre = item média (fiche),
+    pas un torrent brut (lecture directe)."""
+    from pitare.daemon.client import TorrentResult
+
+    result = TorrentResult(
+        title="Série locale", uri="magnet:show", media_type="tv",
+        extra={"local": True, "tmdb_id": 42, "work_key": "tmdb:tv:42"},
+    )
+    monkeypatch.setattr(window, "_local_results_for", lambda query: [result])
+    pal = CommandPalette(window)
+    added_media, added_torrent = [], []
+    monkeypatch.setattr(pal, "_add_media", lambda media, sub_extra="": added_media.append(media))
+    monkeypatch.setattr(pal, "_add_torrent", lambda r: added_torrent.append(r))
+    monkeypatch.setattr(pal, "_spawn", lambda *args: None)
+    monkeypatch.setattr(pal, "_spawn_raw", lambda *args: None)
+    pal.edit.setText("série")
+    pal._run_search()
+    assert added_media == [result]
+    assert added_torrent == []
+    pal.close()

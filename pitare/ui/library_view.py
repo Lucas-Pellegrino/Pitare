@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from ..config import default_config_dir
 from ..daemon.client import TorrentResult
 from ..i18n import tr, tr_plural
-from ..library import Library
+from ..library import Library, has_media_identity
 from . import icons as ui_icons
 from .card_grid import CardGrid, CardItem
 from .empty_state import ICON_COLOR
@@ -427,14 +427,17 @@ class LibraryView(QWidget):
         )
 
     def _on_card_clicked(self, grid: QListWidget) -> None:
-        """Clic carte : reprise si l'œuvre a une lecture, sinon fiche média."""
+        """Clic carte : une œuvre identifiée ouvre sa fiche ; seul un torrent brut
+        local (pas d'identité TMDB/AniList) reprend directement la lecture."""
         key = id(grid)
         if not self._claim_open(f"grid{key}"):
             return
         w = self._current_work(grid)
         if not w:
             return
-        if w.get("last_uri") or w.get("uri"):
+        if has_media_identity(w):
+            self.open_media.emit(w)
+        elif w.get("last_uri") or w.get("uri"):
             self.play_requested.emit(self._work_torrent(w))
         else:
             self.open_media.emit(w)

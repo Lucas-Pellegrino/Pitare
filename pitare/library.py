@@ -49,6 +49,23 @@ def _episode_tag(season: int, episode: int) -> str:
     return "S%02dE%02d" % (season, episode)
 
 
+def has_media_identity(value) -> bool:
+    """Vrai pour une œuvre identifiée TMDB/AniList (ouvre sa fiche), faux pour un
+    torrent strictement local (lecture directe au clic)."""
+    if isinstance(value, dict):
+        extra = value
+    else:
+        extra = value.extra if isinstance(getattr(value, "extra", None), dict) else {}
+    try:
+        tmdb_id = int(extra.get("tmdb_id") or 0)
+        anilist_id = int(extra.get("anilist_id") or 0)
+    except (TypeError, ValueError):
+        tmdb_id = 0
+        anilist_id = 0
+    work_key = str(extra.get("work_key") or "")
+    return bool(tmdb_id or anilist_id or (work_key and not work_key.startswith("local:")))
+
+
 def work_key_of(result) -> str:
     """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>.
 

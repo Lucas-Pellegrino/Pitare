@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from ..daemon.client import TorrentResult, rank_torrents
 from ..i18n import tr
+from ..library import has_media_identity
 from ..media import format_size
 from . import icons as ui_icons
 from .empty_state import ICON_COLOR
@@ -366,10 +367,10 @@ class CommandPalette(QDialog):
         self._add_header(tr("palette.section.results"))
         # résultats locaux immédiats
         for r in self.main._local_results_for(query):
-            if r.uri:
-                self._add_torrent(r)
-            else:
-                self._add_media(r, tr("search.local.chip"))
+            if has_media_identity(r):
+                self._add_media(r, tr("search.local.chip"))  # œuvre identifiée : fiche
+            elif r.uri:
+                self._add_torrent(r)  # torrent brut local : lecture directe
         # workers daemon (tmdb / anime / torrents bruts)
         self._spawn("tmdb", _SearchWorker(lambda: self.main.client.search(query)))
         self._spawn("anime", _SearchWorker(lambda: self.main.search_tab._fetch_anime(query)))

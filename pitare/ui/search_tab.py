@@ -40,6 +40,7 @@ from ..anime import TmdbResolver, anime_to_result, search_anime
 from ..config import default_config_dir, load_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams, rank_torrents
 from ..i18n import tr
+from ..library import has_media_identity
 from ..media import format_size
 from .card_grid import CardGrid, CardItem
 from .filter_chips import FilterChips, filter_pair
@@ -1512,8 +1513,10 @@ class SearchTab(QWidget):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
-            if result.uri:
-                self.play_requested.emit(result)  # entree bibliothèque : lecture directe
+            if has_media_identity(result):
+                self.open_media.emit(result)  # œuvre identifiée (TMDB/AniList) : ouvrir la fiche
+            elif result.uri:
+                self.play_requested.emit(result)  # torrent brut local : lecture directe
             else:
                 self.open_media.emit(result)  # œuvre sans lecture en cours : ouvrir la fiche
 
