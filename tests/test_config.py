@@ -134,3 +134,12 @@ def test_clear_app_cache_empties_caches_and_preserves_rest(tmp_path):
         assert (tmp_path / keep).exists(), keep
     # idempotent : 2e appel libère 0
     assert clear_app_cache(tmp_path) == 0
+
+
+def test_default_grid_columns_seeders_in_actions_out():
+    """Grilles torrents (2026-12-16) : seeders visible par défaut, colonne actions supprimée."""
+    s = Settings()
+    assert "seeders" in s.streams_columns
+    assert "actions" not in s.streams_columns
+    assert "seeders" in s.search_columns
+    assert "actions" not in s.search_columns
