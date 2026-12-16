@@ -1295,7 +1295,8 @@ class MainWindow(QMainWindow):
         self.anime_tab.set_origins(list(getattr(self.settings, "anime_tmdb_origins", ["FR"])))
         QApplication.instance().setStyleSheet(
             stylesheet(self.settings.theme, self.settings.accent_color, self.settings.density, self.settings.tv_mode,
-                       reduce_motion=self.settings.reduce_motion, mica=self._mica)
+                       reduce_motion=self.settings.reduce_motion, mica=self._mica,
+                       text_scale=self.settings.text_scale)
         )
         from .motion import set_reduce_motion
 

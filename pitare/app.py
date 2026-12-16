@@ -126,7 +126,8 @@ def build_app(settings: Settings, splash=None) -> tuple[QApplication, MainWindow
     from .ui.theme import stylesheet
 
     qt_app.setStyleSheet(stylesheet(settings.theme, settings.accent_color, settings.density, settings.tv_mode,
-                                    reduce_motion=settings.reduce_motion, mica=mica_enabled(settings)))
+                                    reduce_motion=settings.reduce_motion, mica=mica_enabled(settings),
+                                    text_scale=settings.text_scale))
     from .ui.motion import set_reduce_motion
 
     set_reduce_motion(settings.reduce_motion)
