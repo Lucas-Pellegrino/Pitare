@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -32,18 +33,20 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from ..anime import TmdbResolver, anime_to_result, search_anime
-from ..config import default_config_dir
+from ..config import default_config_dir, load_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams, rank_torrents
 from ..i18n import tr
 from ..media import format_size
 from .card_grid import CardGrid, CardItem
 from .filter_chips import FilterChips, filter_pair
 from .flow_layout import FlowLayout
+from .rows import RecommendedRowDelegate, _RECOMMENDED_ROLE, quality_tier, seeders_health, seeders_per_go
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compose_card, placeholder_pixmap, year_of
 
@@ -54,6 +57,9 @@ ANIME_PAGE_SIZE = 8  # nb de résultats AniList demandés par recherche unifiée
 SEARCH_LIMIT = 20  # nb de résultats TMDB par type (movie/show) et par page dans la recherche unifiée
 # colonnes triables : index -> (champ, desc par defaut)
 RAW_SORT_KEYS = {0: ("title", False), 1: ("quality", False), 2: ("size", True), 3: ("seeders", True), 4: ("source", False)}
+# colonnes masquables de la grille torrents recherche (lot C) : index -> clé persistée
+_RAW_COL_KEYS = {0: "title", 1: "quality", 2: "size", 3: "seeders", 4: "source", 5: "actions"}
+_RAW_COL_LABELS = {0: "raw.col.title", 1: "raw.col.quality", 2: "raw.col.size", 3: "raw.col.seeds", 4: "raw.col.source", 5: "streams.col.actions"}
 
 
 class _SearchWorker(QThread):
@@ -127,6 +133,7 @@ class SearchTab(QWidget):
         self.page = 0
         self._sort_col = -1
         self._sort_desc = False
+        self._excluded_sources = set()  # sources exclues via menu contextuel (lot B)
         self.resolver = TmdbResolver(client, default_config_dir() / "anime" / "tmdb_cache.json")
         self._theme = "dark"  # propagated via set_theme (F12: card/placeholder contrast)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
@@ -309,6 +316,13 @@ class SearchTab(QWidget):
         self._raw_filter_timer.setInterval(300)
         self._raw_filter_timer.timeout.connect(self._render)
         self.excl_edit.textChanged.connect(lambda _=None: self._raw_filter_timer.start())
+        self.incl_edit = QLineEdit()
+        self.incl_edit.setPlaceholderText(tr("raw.filter.include.placeholder"))
+        self.incl_edit.setClearButtonEnabled(True)
+        self.incl_edit.setMinimumWidth(120)
+        self.incl_edit.setMaximumWidth(200)
+        self.incl_edit.textChanged.connect(lambda _=None: self._raw_filter_timer.start())
+        raw_filters2.addWidget(filter_pair(tr("raw.filter.include") + " :", self.incl_edit))
         raw_filters2.addWidget(filter_pair(tr("raw.filter.exclude") + " :", self.excl_edit))
         raw_filters2.addStretch(1)
         raw_v.addLayout(raw_filters2)
@@ -316,9 +330,9 @@ class SearchTab(QWidget):
         self.raw_chips = FilterChips()
         raw_v.addWidget(self.raw_chips)
 
-        self.table = QTableWidget(0, len(RAW_HEADER_KEYS))
+        self.table = QTableWidget(0, len(RAW_HEADER_KEYS) + 1)  # + colonne actions (lot B)
         self.table.setObjectName("rawTable")
-        self.table.setHorizontalHeaderLabels([tr(k) for k in RAW_HEADER_KEYS])
+        self.table.setHorizontalHeaderLabels([tr(k) for k in RAW_HEADER_KEYS] + [tr("streams.col.actions")])
         # F7 : chaque header aligne comme ses cellules (texte a gauche, chiffres a droite)
         for _col in range(len(RAW_HEADER_KEYS)):
             _hitem = self.table.horizontalHeaderItem(_col)
@@ -337,8 +351,13 @@ class SearchTab(QWidget):
         header = self.table.horizontalHeader()
         header.sectionClicked.connect(self._on_sort_header)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for c in (1, 2, 3, 4):
+        for c in (1, 2, 3, 4, 5):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setItemDelegate(RecommendedRowDelegate(self.table))
+        self.table.viewport().installEventFilter(self)  # hover -> actions visibles
+        header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        header.customContextMenuRequested.connect(self._on_raw_header_menu)
+        self._apply_raw_columns(load_settings().search_columns)
         # NB: cellActivated couvre double-clic ET Entrée ; ne PAS connecter aussi
         # doubleClicked (un double-clic émettrait les deux signaux -> lecture x2)
         self.table.cellActivated.connect(self._on_open_raw)
@@ -1060,6 +1079,8 @@ class SearchTab(QWidget):
     # --- tri + pagination (section Torrents) ---------------------------------
 
     def _on_sort_header(self, col: int) -> None:
+        if col not in RAW_SORT_KEYS:
+            return  # colonne actions (5) non triable
         if self._sort_col == col:
             self._sort_desc = not self._sort_desc
         else:
@@ -1090,6 +1111,11 @@ class SearchTab(QWidget):
         words = self.excl_edit.text().lower().split()
         if words:
             items = [r for r in items if not any(w in (r.title or "").lower() for w in words)]
+        in_words = self.incl_edit.text().lower().split()
+        if in_words:
+            items = [r for r in items if all(w in (r.title or "").lower() for w in in_words)]
+        if self._excluded_sources:
+            items = [r for r in items if r.source not in self._excluded_sources]
         if self._sort_col in RAW_SORT_KEYS:
             key = RAW_SORT_KEYS[self._sort_col][0]
             items.sort(key=lambda r: (getattr(r, key) or "").lower() if isinstance(getattr(r, key), str) else (getattr(r, key) or 0), reverse=self._sort_desc)
@@ -1252,15 +1278,54 @@ class SearchTab(QWidget):
             title = QTableWidgetItem(r.title)
             title.setData(Qt.ItemDataRole.UserRole, r)
             self.table.setItem(row, 0, title)
-            self.table.setItem(row, 1, QTableWidgetItem(r.quality or "-"))
+            self.table.setItem(row, 1, QTableWidgetItem(r.quality or "-"))  # item conservé pour le tri
+            q_label = QLabel(r.quality or "-")
+            q_label.setObjectName("chip")
+            q_label.setProperty("quality", quality_tier(r.quality))
+            q_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.table.setCellWidget(row, 1, q_label)
             size_item = QTableWidgetItem(format_size(r.size) if r.size else "-")
             size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 2, size_item)
             seeds = QTableWidgetItem(str(r.seeders))
             seeds.setData(Qt.ItemDataRole.UserRole, r.seeders)
             seeds.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self.table.setItem(row, 3, seeds)
+            self.table.setItem(row, 3, seeds)  # item conservé pour le tri
+            dot = QLabel(str(r.seeders))
+            dot.setObjectName("seedDot")
+            dot.setProperty("state", seeders_health(r.seeders or 0))
+            dot.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            ratio = seeders_per_go(r.size, r.seeders or 0)
+            if ratio is not None:
+                dot.setToolTip(tr("streams.seeders_health_tooltip").format(ratio=ratio))
+            self.table.setCellWidget(row, 3, dot)
             self.table.setItem(row, 4, QTableWidgetItem(r.source or "-"))
+            # actions inline (lot B)
+            from . import icons as _icons
+            from .tokens import tokens as _tk
+            actions = QWidget()
+            actions.setObjectName("rowActions")
+            al = QHBoxLayout(actions)
+            al.setContentsMargins(4, 0, 4, 0)
+            al.setSpacing(2)
+            play_btn = QToolButton()
+            play_btn.setObjectName("rowAction")
+            play_btn.setToolTip(tr("ctx.play_now"))
+            play_btn.setIcon(_icons.icon("play", 14, _tk(self._theme)["muted"]))
+            play_btn.setAutoRaise(True)
+            play_btn.clicked.connect(lambda _c, rr=r: self.play_requested.emit(rr))
+            queue_btn = QToolButton()
+            queue_btn.setObjectName("rowAction")
+            queue_btn.setToolTip(tr("ctx.add_to_queue"))
+            queue_btn.setIcon(_icons.icon("list", 14, _tk(self._theme)["muted"]))
+            queue_btn.setAutoRaise(True)
+            queue_btn.clicked.connect(lambda _c, rr=r: self.enqueue_requested.emit(rr))
+            al.addWidget(play_btn)
+            al.addWidget(queue_btn)
+            self.table.setCellWidget(row, 5, actions)
+            self._set_row_actions_opacity(row, 0.35)
+            if self.page == 0 and self._sort_col == -1 and row == 0:
+                title.setData(_RECOMMENDED_ROLE, "true")  # 1ʳᵉ résultat = pertinence daemon
         self.page_label.setText(tr("pager.page").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1)
@@ -1367,6 +1432,90 @@ class SearchTab(QWidget):
         if isinstance(result, TorrentResult):
             self.enqueue_requested.emit(result)
 
+    def _set_row_actions_opacity(self, row: int, opacity: float) -> None:
+        """Opacite du widget d'actions inline d'une ligne (0.35 repos, 1.0 hover)."""
+        w = self.table.cellWidget(row, 5)
+        if w is None:
+            return
+        eff = w.graphicsEffect()
+        if not isinstance(eff, QGraphicsOpacityEffect):
+            eff = QGraphicsOpacityEffect(w)
+            w.setGraphicsEffect(eff)
+        eff.setOpacity(opacity)
+
+    def eventFilter(self, obj, event) -> bool:
+        try:
+            is_viewport = obj is self.table.viewport()
+        except RuntimeError:
+            return super().eventFilter(obj, event)  # table C++ deja supprimee (teardown)
+        if is_viewport and event.type() in (
+            QEvent.Type.HoverEnter, QEvent.Type.HoverLeave, QEvent.Type.HoverMove,
+        ):
+            row = self.table.rowAt(event.position().toPoint().y())
+            for r in range(self.table.rowCount()):
+                self._set_row_actions_opacity(r, 1.0 if r == row else 0.35)
+        return super().eventFilter(obj, event)
+
+    def _apply_raw_columns(self, columns) -> None:
+        """Applique la visibilite persistee des colonnes de la grille torrents (lot C)."""
+        visible = set(columns or [])
+        for col, key in _RAW_COL_KEYS.items():
+            self.table.setColumnHidden(col, key not in visible)
+
+    def _build_raw_header_menu(self) -> QMenu:
+        """Menu clic droit sur l'en-tete : colonnes masquables."""
+        menu = QMenu(self)
+        title = menu.addAction(tr("streams.columns"))
+        title.setEnabled(False)
+        for col in _RAW_COL_KEYS:
+            act = menu.addAction(tr(_RAW_COL_LABELS[col]))
+            act.setCheckable(True)
+            act.setChecked(not self.table.isColumnHidden(col))
+            act.setData(col)
+        return menu
+
+    def _apply_raw_header_menu(self, menu) -> None:
+        """Applique les cases cochees du menu en-tete et persiste search_columns."""
+        visible = []
+        for act in menu.actions():
+            col = act.data()
+            if not isinstance(col, int) or isinstance(col, bool):
+                continue
+            self.table.setColumnHidden(col, not act.isChecked())
+            if act.isChecked():
+                visible.append(_RAW_COL_KEYS[col])
+        from ..config import save_settings
+        settings = load_settings()
+        settings.search_columns = visible
+        save_settings(settings)
+
+    def _on_raw_header_menu(self, pos) -> None:
+        menu = self._build_raw_header_menu()
+        chosen = menu.exec(self.table.horizontalHeader().mapToGlobal(pos))
+        if chosen is not None and isinstance(chosen.data(), int):
+            self._apply_raw_header_menu(menu)
+
+    def _build_raw_context_menu(self, result: TorrentResult) -> QMenu:
+        """Menu contextuel d'une ligne torrent (testable sans exec)."""
+        from ..providers.policy import provider_home_url
+        menu = QMenu(self)
+        act_play = menu.addAction(tr("ctx.play_now"))
+        act_queue = menu.addAction(tr("ctx.add_to_queue"))
+        menu.addSeparator()
+        act_magnet = menu.addAction(tr("ctx.copy_magnet"))
+        act_title = menu.addAction(tr("ctx.copy_title"))
+        act_page = menu.addAction(tr("ctx.open_provider_page"))
+        act_page.setEnabled(provider_home_url(result.source) is not None)
+        menu.addSeparator()
+        act_exclude = menu.addAction(tr("ctx.exclude_provider"))
+        act_play.setData("play")
+        act_queue.setData("queue")
+        act_magnet.setData("magnet")
+        act_title.setData("title")
+        act_page.setData("page")
+        act_exclude.setData("exclude")
+        return menu
+
     def _on_raw_context_menu(self, pos) -> None:
         item = self.table.itemAt(pos)
         if item is None:
@@ -1374,14 +1523,33 @@ class SearchTab(QWidget):
         result = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(result, TorrentResult):
             return
-        menu = QMenu(self)
-        act_play = menu.addAction(tr("ctx.play_now"))
-        act_queue = menu.addAction(tr("ctx.add_to_queue"))
+        menu = self._build_raw_context_menu(result)
         chosen = menu.exec(self.table.viewport().mapToGlobal(pos))
-        if chosen is act_play:
+        if chosen is None:
+            return
+        action = chosen.data()
+        if action == "play":
             self.play_requested.emit(result)
-        elif chosen is act_queue:
+        elif action == "queue":
             self.enqueue_requested.emit(result)
+        elif action == "magnet":
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(result.uri)
+        elif action == "title":
+            from PySide6.QtGui import QGuiApplication
+            QGuiApplication.clipboard().setText(result.title)
+        elif action == "page":
+            from ..providers.policy import provider_home_url
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            home = provider_home_url(result.source)
+            if home:
+                QDesktopServices.openUrl(QUrl(home))
+        elif action == "exclude":
+            from ..providers.policy import exclude_provider
+            if exclude_provider(result.source):
+                self._excluded_sources.add(result.source)
+                self._render()
 
     def _on_open_local(self) -> None:
         if not self._claim_open("local"):

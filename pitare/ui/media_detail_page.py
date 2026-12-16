@@ -46,33 +46,19 @@ from ..media import format_size
 from PySide6.QtGui import QStandardItem, QStandardItemModel
 
 from .card_grid import CardGrid, CardItem
-from .rows import NumericTableItem
+from .rows import NumericTableItem, RecommendedRowDelegate, _RECOMMENDED_ROLE
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_for, placeholder_pixmap
 
 SHOW_TYPES = ("show", "serie", "tv")
 LIST_VIEWS = ("media", "seasons", "episodes", "streams", "person")
 
-# Marqueur "ligne recommandée" stocké dans les items (QTableWidgetItem n'est pas un QObject :
-# pas de setProperty, on passe par un rôle de données + un delegate pour la bordure).
-_RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 1
+# Marqueur "ligne recommandée" + delegate mutualisés dans rows.py (grille streams).
 _SKELETON_ROLE = Qt.ItemDataRole.UserRole + 2
 _GROUP_ROLE = Qt.ItemDataRole.UserRole + 3
 
 # colonnes de la grille de streams masquables (lot C) : index -> clé persistée
 _STREAMS_COL_KEYS = {0: "title", 1: "episode", 2: "quality", 3: "size", 4: "seeders", 5: "source", 7: "actions"}
 _STREAMS_COL_LABELS = {0: "raw.col.title", 1: "raw.col.episode", 2: "raw.col.quality", 3: "raw.col.size", 4: "raw.col.seeds", 5: "raw.col.source", 7: "streams.col.actions"}
-
-
-class _RecommendedRowDelegate(QStyledItemDelegate):
-    """Peint une bordure gauche accent (3px) sur la ligne marquée recommandée."""
-
-    def paint(self, painter, option, index) -> None:
-        if index.data(_RECOMMENDED_ROLE) == "true":
-            from .tokens import tokens as _tokens
-            accent = _tokens(getattr(self.parent(), "_theme", "dark"))["accent"]
-            from PySide6.QtGui import QColor
-            painter.fillRect(option.rect.left(), option.rect.top(), 3, option.rect.height(), QColor(accent))
-        super().paint(painter, option, index)
 
 
 class _FetchWorker(QThread):
@@ -270,7 +256,7 @@ class MediaDetailPage(QWidget):
         for c in (1, 2, 3, 4, 5, 7):
             self.streams_table.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         self.streams_table.cellActivated.connect(self._on_stream_activated)
-        self.streams_table.setItemDelegate(_RecommendedRowDelegate(self.streams_table))
+        self.streams_table.setItemDelegate(RecommendedRowDelegate(self.streams_table))
         self.streams_table.viewport().installEventFilter(self)  # hover -> actions visibles
         self._streams_sort_col = 6  # tri par défaut = pertinence (rang)
         self.streams_table.horizontalHeader().sortIndicatorChanged.connect(self._on_streams_sort_changed)
@@ -1644,7 +1630,11 @@ class MediaDetailPage(QWidget):
         eff.setOpacity(opacity)
 
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.streams_table.viewport() and event.type() in (
+        try:
+            is_viewport = obj is self.streams_table.viewport()
+        except RuntimeError:
+            return super().eventFilter(obj, event)  # table C++ déjà supprimée (teardown)
+        if is_viewport and event.type() in (
             QEvent.Type.HoverEnter, QEvent.Type.HoverLeave, QEvent.Type.HoverMove,
         ):
             row = self.streams_table.rowAt(event.position().toPoint().y())

@@ -46,6 +46,8 @@ class Settings:
     anime_tmdb_origins: list = field(default_factory=lambda: ["FR"])
     # colonnes visibles de la grille de streams (lot C) ; la colonne rang (6) n'y est jamais
     streams_columns: list = field(default_factory=lambda: ["title", "episode", "quality", "size", "seeders", "source", "actions"])
+    # colonnes visibles de la grille torrents de l'onglet recherche (lot C)
+    search_columns: list = field(default_factory=lambda: ["title", "quality", "size", "seeders", "source", "actions"])
 
 
 def default_config_dir() -> Path:

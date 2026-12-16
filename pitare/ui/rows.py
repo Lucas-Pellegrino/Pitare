@@ -6,7 +6,20 @@ from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QTableWidgetItem, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QStyledItemDelegate, QTableWidgetItem, QVBoxLayout, QWidget
+
+_RECOMMENDED_ROLE = Qt.ItemDataRole.UserRole + 1
+
+class RecommendedRowDelegate(QStyledItemDelegate):
+    """Bordure gauche accent (3px) sur la ligne marquée recommandée."""
+
+    def paint(self, painter, option, index) -> None:
+        if index.data(_RECOMMENDED_ROLE) == "true":
+            from PySide6.QtGui import QColor
+            from .tokens import tokens as _tokens
+            theme = getattr(self.parent(), "_theme", "dark")
+            painter.fillRect(option.rect.left(), option.rect.top(), 3, option.rect.height(), QColor(_tokens(theme)["accent"]))
+        super().paint(painter, option, index)
 
 ROW_HEIGHT = 56
 
