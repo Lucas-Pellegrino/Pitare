@@ -650,7 +650,20 @@ class MediaDetailPage(QWidget):
 
         La racine 'media' n'est pas un niveau de navigation (elle n'affiche que le
         header) : retour direct aux resultats depuis sa fille (streams film, saisons serie).
+        Un fetch en vol (_intent) est annulé sans dépiler : la vue affichée n'a pas
+        encore été empilée, c'est le dernier niveau terminé qui est restauré.
         """
+        if self._intent is not None:
+            # navigation en cours de chargement : on l'annule et on restaure la
+            # dernière vue terminée (jamais back_requested depuis une fiche chargée)
+            self._stop_worker()
+            self._intent = None
+            self._set_list_state("ready")
+            if len(self._stack) > 1:
+                self._set_view(self._stack[-1][0])
+            else:
+                self.back_requested.emit()
+            return
         if self._stack and self._stack[-1][0] == "person":
             # retour de la page personne -> vue précédente (streams/saisons/media), pas les résultats
             self._stop_worker()

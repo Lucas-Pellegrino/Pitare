@@ -568,6 +568,29 @@ def test_back_from_root_cancels_running_worker(app, tmp_path, monkeypatch):
     page.deleteLater()
 
 
+def test_back_during_episode_fetch_restores_seasons(app, tmp_path, monkeypatch):
+    """'Précédent' pendant le chargement des épisodes annule le fetch en vol et
+    restaure les saisons (dernier niveau terminé), sans émettre back_requested."""
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    page._stack = [
+        ("media", _show_result()),
+        ("seasons", {"seasons": [{"season_number": 1, "episode_count": 3}]}),
+    ]
+    page._intent = ("episodes", lambda: {"season_number": 1, "episodes": []})
+    page._set_view("episodes")
+    page._set_list_state("loading")
+    exited = []
+    page.back_requested.connect(lambda: exited.append(True))
+    page.back()
+    assert exited == []
+    assert page.view == "seasons"
+    assert page._intent is None
+    assert page._list_state == "ready"
+    page.close()
+    page.deleteLater()
+
+
 def test_late_thumbnail_of_previous_media_is_ignored(app, tmp_path, monkeypatch):
     """Une vignette qui arrive APRÈS le changement de fiche (clé d'une autre fiche)
     ne doit pas écraser le poster/backdrop de la fiche courante."""
