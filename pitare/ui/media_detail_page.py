@@ -829,6 +829,10 @@ class MediaDetailPage(QWidget):
         if self._intent is None:
             return
         view_name, _ = self._intent
+        if view_name == "streams":
+            # le niveau 'streams' embarque l'épisode ouvert : back() le restaure
+            # (sinon 'Réessayer' repartait sur la branche film, constat revue kimi)
+            payload = {"results": list(payload or []), "episode": self.current_episode}
         self._stack.append((view_name, payload))
         self._intent = None
         self._set_list_state("ready")
@@ -1283,7 +1287,12 @@ class MediaDetailPage(QWidget):
                     icon=placeholder_pixmap(f"E{ep_number:02d}", QSize(44, 44), theme=self._theme),
                 ))
         elif name == "streams":
-            self.streams = list(payload or [])
+            if isinstance(payload, dict):
+                # niveau poussé par _on_fetch_done : results + episode courant
+                self.streams = list(payload.get("results") or [])
+                self.current_episode = payload.get("episode")
+            else:
+                self.streams = list(payload or [])
             self._render_streams_table()
         elif name == "person":
             data = payload if isinstance(payload, dict) else {}

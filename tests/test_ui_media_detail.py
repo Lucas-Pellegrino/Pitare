@@ -625,6 +625,42 @@ def test_back_during_episode_fetch_restores_seasons(app, tmp_path, monkeypatch):
     page.deleteLater()
 
 
+def test_back_to_streams_restores_current_episode(app, tmp_path, monkeypatch):
+    """Régression navigation imbriquée : série A S01E01 -> acteur -> média B -> retour.
+    L'épisode courant doit être restauré depuis la pile (niveau 'streams'), sinon
+    'Réessayer' partait sur la branche film au lieu de rouvrir S01E01."""
+
+    class EpisodeClient(StubClient):
+        def streams_progressive_multi(self, title, season, episode, **kw):
+            return [TorrentResult(title=f"Stream S{season:02d}E{episode:02d}", uri="magnet:s",
+                                 media_type="tv")]
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=EpisodeClient())
+    page.show_media(_show_result())
+    _wait_workers(page)          # saisons empilées
+    page.open_episode(1, 1)
+    _wait_workers(page)          # niveau 'streams' empilé
+    assert page.view == "streams"
+    assert page.current_episode == (1, 1)
+    assert page._stack[-1][0] == "streams"
+    # navigation imbriquée : page personne, puis média B par-dessus (filmographie)
+    page._stack.append(("person", {"person": {"name": "Acteur X"}, "credits": {}}))
+    page._set_view("person")
+    page.show_media(_movie_result(), preserve_history=True)  # remet current_episode à None
+    assert page.current_episode is None
+    page.back()  # retour de la fiche B -> page personne
+    assert page.view == "person"
+    page.back()  # retour de la page personne -> vue streams de la série A
+    assert page.view == "streams"
+    assert page.current_episode == (1, 1), "épisode courant non restauré depuis la pile"
+    # 'Réessayer' rouvre bien S01E01 (branche open_episode, pas show_media)
+    page._on_streams_retry()
+    assert page.current_episode == (1, 1)
+    page.close()
+    page.deleteLater()
+
+
 def test_late_thumbnail_of_previous_media_is_ignored(app, tmp_path, monkeypatch):
     """Une vignette qui arrive APRÈS le changement de fiche (clé d'une autre fiche)
     ne doit pas écraser le poster/backdrop de la fiche courante."""
