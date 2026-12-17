@@ -755,6 +755,28 @@ def _list_index(key):
     return [i for i, (k, _s, _p) in enumerate(at.LISTS) if k == key][0]
 
 
+def test_default_list_is_tmdb_recent(app, browse_calls, tmp_path):
+    """Onglet animes : la liste par defaut est la source TMDB 'sorties recentes'."""
+    import pitare.ui.anime_tab as at
+
+    assert at.LISTS[0][0] == "anime.list.tmdb_recent"
+    assert at.LISTS[0][1] == "tmdb"
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
+    assert w.list_filter.currentIndex() == 0
+    w.stop(); w.loader.stop(); w.deleteLater()
+
+
+def test_skeletons_shown_while_loading(app, browse_calls, tmp_path):
+    """Onglet animes : skeletons visibles tant que la liste n'est pas arrivee."""
+    import pitare.ui.anime_tab as at
+
+    w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)  # reload() dans __init__
+    assert w.skeletons.isVisibleTo(w)  # chargement en cours, grille vide
+    _wait_worker(w)
+    assert not w.skeletons.isVisibleTo(w)  # resultats recus -> skeletons caches
+    w.stop(); w.loader.stop(); w.deleteLater()
+
+
 def test_tmdb_list_calls_discover_with_anime_params(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
@@ -793,7 +815,7 @@ def test_tmdb_source_disables_anilist_filters_and_back(app, browse_calls, tmp_pa
     # filtres supportés par discover restent actifs en TMDB (spec 2026-12-13-anime-tmdb-filters)
     assert w.genre_picker.isEnabled() and w.sort_filter.isEnabled()
     assert w.year_filter.isEnabled() and w.rating_filter.isEnabled() and w.country_filter.isEnabled()
-    w.list_filter.setCurrentIndex(0)  # retour AniList
+    w.list_filter.setCurrentIndex(_list_index("anime.list.popular"))  # retour AniList
     _wait_worker(w)
     assert w.search_edit.isEnabled() and w.format_filter.isEnabled()
     w.stop()
@@ -829,10 +851,10 @@ def test_tmdb_entries_disabled_when_daemon_too_old(app, browse_calls, tmp_path, 
         flags = model.item(idx).flags()
         assert not (flags & Qt.ItemFlag.ItemIsEnabled), f"{key} devrait être grisée"
         assert model.item(idx).toolTip() != ""
-    # forcer la sélection d'une entrée TMDB -> retombe sur l'index 0 (AniList)
+    # forcer la sélection d'une entrée TMDB -> retombe sur la 1re entrée activée (AniList)
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
     _wait_worker(w)
-    assert w.list_filter.currentIndex() == 0
+    assert w.list_filter.currentIndex() == _list_index("anime.list.popular")
     assert not client.discover_calls, "pas d'appel discover si daemon trop ancien"
     w.stop()
     w.loader.stop()
@@ -908,7 +930,7 @@ def test_tmdb_source_enables_tmdb_filters_only(app, browse_calls, tmp_path):
     for wd in (w.search_edit, w.format_filter, w.status_filter, w.source_filter,
                w.tag_filter, w.duration_filter, w.episodes_filter, w.adult_check):
         assert not wd.isEnabled(), f"{wd} devrait être grisé en TMDB"
-    w.list_filter.setCurrentIndex(0)  # retour AniList
+    w.list_filter.setCurrentIndex(_list_index("anime.list.popular"))  # retour AniList
     _wait_worker(w)
     assert w.search_edit.isEnabled() and w.format_filter.isEnabled() and w.genre_picker.isEnabled()
     w.stop()
@@ -1081,7 +1103,7 @@ def test_sort_combo_repopulated_per_source(app, browse_calls, tmp_path):
     assert w.sort_filter.findData("popularity.desc") >= 0  # TMDB
     assert w.sort_filter.findData("last_air_date.desc") >= 0  # patch 0005
     assert w.sort_filter.findData("POPULARITY_DESC") == -1
-    w.list_filter.setCurrentIndex(0)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.popular"))
     _wait_worker(w)
     assert w.sort_filter.findData("POPULARITY_DESC") >= 0
     w.stop()
@@ -1104,7 +1126,7 @@ def test_genres_tmdb_ids_in_userrole(app, browse_calls, tmp_path, monkeypatch):
     _wait_worker(w)
     items = dict(w.genre_picker.genres())
     assert items.get("Action") == 28 and items.get("Animation") == 16
-    w.list_filter.setCurrentIndex(0)  # retour AniList
+    w.list_filter.setCurrentIndex(_list_index("anime.list.popular"))  # retour AniList
     _wait_worker(w)
     vals = [v for _b, v, _l in w.genre_picker._chips]
     assert len(vals) > 0 and all(isinstance(v, str) for v in vals)  # AniList : values = noms

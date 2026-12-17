@@ -54,13 +54,13 @@ PAGE_SIZE = 24
 # (clé i18n, source, preset) : source "anilist" (browse AniList) ou "tmdb" (/api/{kind}/discover,
 # patch daemon 0004). Une entrée = UNE source : AniList et TMDB ne sont jamais mélangés.
 LISTS = [
+    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "sort": "last_air_date.desc"}}),  # defaut : sorties recentes TMDB
     ("anime.list.popular", "anilist", {"sort": "POPULARITY_DESC"}),
     ("anime.list.trending", "anilist", {"sort": "TRENDING_DESC"}),
     # 'Saison en cours' = saison AniList courante + statut RELEASING (vraiment a l'antenne)
     ("anime.list.season", "anilist", {"sort": "TRENDING_DESC", "current_season": True, "status": "RELEASING"}),
     ("anime.list.top", "anilist", {"sort": "SCORE_DESC"}),
     # TMDB : with_genres=16 (Animation) + with_keywords=210024 ("anime") -> 100% ja (mesuré 2026-12-13)
-    ("anime.list.tmdb_recent", "tmdb", {"kind": "shows", "params": {"air_days": 30, "sort": "last_air_date.desc"}}),
     ("anime.list.tmdb_popular", "tmdb", {"kind": "shows", "params": {"sort": "popularity.desc"}}),
     ("anime.list.tmdb_top", "tmdb", {"kind": "shows", "params": {"sort": "vote_average.desc"}}),
     ("anime.list.tmdb_movies", "tmdb", {"kind": "movies", "params": {"sort": "popularity.desc"}}),
@@ -357,6 +357,17 @@ class AnimeTab(QWidget):
         self.grid.clicked.connect(self._on_open)
         self.grid.itemActivated.connect(self._on_open)  # Entrée clavier
         layout.addWidget(self.grid, 1)
+        # skeletons shimmer pendant le chargement (meme pattern que search_tab)
+        from .skeleton import skeleton_row
+        self.skeletons = QWidget()
+        sklay = QVBoxLayout(self.skeletons)
+        sklay.setContentsMargins(0, 0, 0, 0)
+        sklay.setSpacing(16)
+        sklay.addWidget(skeleton_row(10))
+        sklay.addWidget(skeleton_row(10))
+        sklay.addStretch(1)
+        self.skeletons.setVisible(False)
+        layout.addWidget(self.skeletons)
 
         # pagination compacte dans la barre du haut, à droite (2026-12-13) :
         # chevrons seuls (tooltips conservés) + label "1 / 3" ; la ligne du bas disparaît
@@ -454,9 +465,19 @@ class AnimeTab(QWidget):
         self._apply_tmdb_availability()
         self._update_source_ui()
 
+    def _first_enabled_list_index(self) -> int:
+        """Index de la 1re entrée activée de la combo liste (fallback daemon ancien :
+        l'index 0 peut être une entrée TMDB grisée)."""
+        model = self.list_filter.model()
+        for i in range(self.list_filter.count()):
+            item = model.item(i)
+            if item is not None and item.flags() & Qt.ItemFlag.ItemIsEnabled:
+                return i
+        return 0
+
     def _apply_tmdb_availability(self) -> None:
         """Grise (ou réactive) les entrées TMDB de la combo selon le support daemon. Si l'entrée
-        active est TMDB et non supportée, on retombe sur l'index 0 (AniList)."""
+        active est TMDB et non supportée, on retombe sur la 1re entrée activée (AniList)."""
         model = self.list_filter.model()
         for i, (_key, source, _preset) in enumerate(LISTS):
             if source != "tmdb":
@@ -474,7 +495,7 @@ class AnimeTab(QWidget):
             item.setFlags(flags)
         if LISTS[self.list_filter.currentIndex()][1] == "tmdb" and not self._tmdb_discover:
             self.list_filter.blockSignals(True)
-            self.list_filter.setCurrentIndex(0)
+            self.list_filter.setCurrentIndex(self._first_enabled_list_index())
             self.list_filter.blockSignals(False)
             self.reload()
 
@@ -764,9 +785,9 @@ class AnimeTab(QWidget):
         TMDB). Changement de source -> filtres AniList grisés/actifs, puis reload."""
         _key, source, kwargs = LISTS[idx]
         if source == "tmdb" and not self._tmdb_discover:
-            # entrée TMDB forcée alors que le daemon est trop ancien : retour AniList (index 0)
+            # entrée TMDB forcée alors que le daemon est trop ancien : retour 1re entrée activée (AniList)
             self.list_filter.blockSignals(True)
-            self.list_filter.setCurrentIndex(0)
+            self.list_filter.setCurrentIndex(self._first_enabled_list_index())
             self.list_filter.blockSignals(False)
             return
         self._repopulate_sort(source)  # d'abord : la combo doit contenir les bons sorts
@@ -831,6 +852,7 @@ class AnimeTab(QWidget):
         self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
         self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
+        self.skeletons.setVisible(True)  # skeletons tant que pas charge
         self._update_chips()  # les chips reflètent les filtres dès le changement (avant le retour serveur)
         _key, source, _preset = self._current_list()
         if source == "tmdb" and self._tmdb_discover:
@@ -906,6 +928,7 @@ class AnimeTab(QWidget):
                                   theme=self._theme, hover=hover, meta=card_meta(r)))
 
     def _render_page(self) -> None:
+        self.skeletons.setVisible(False)  # resultats recus/erreur -> plus de skeletons
         items = self.entries
         pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
         self.page = min(self.page, pages - 1)
