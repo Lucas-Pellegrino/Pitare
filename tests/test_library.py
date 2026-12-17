@@ -297,7 +297,7 @@ def test_record_play_sets_last_played(tmp_path):
 
 
 def test_has_media_identity_for_results_and_works():
-    """Prédicat : une œuvre TMDB/AniList ouvre sa fiche, un torrent brut local joue."""
+    """Prédicat : une œuvre TMDB (ou clé legacy anilist) ouvre sa fiche, un torrent brut local joue."""
     from pitare.daemon.client import TorrentResult
     from pitare.library import has_media_identity
 

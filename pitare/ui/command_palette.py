@@ -1,7 +1,7 @@
 """Command palette (Ctrl+K) : recherche live + actions rapides, style Raycast/Linear.
 
 Overlay modal centré : champ en haut, résultats live en dessous (debounce 300 ms).
-La recherche réutilise les workers de SearchTab (tmdb / anime / torrents bruts) +
+La recherche réutilise les workers de SearchTab (tmdb / torrents bruts) +
 les entrées locales de la bibliothèque.
 
 Fond : sur win32 la fenêtre est translucide (WA_TranslucentBackground pour laisser
@@ -304,8 +304,6 @@ class CommandPalette(QDialog):
             parts.append(tr("kind.movie"))
         elif mt == "show":
             parts.append(tr("kind.show"))
-        elif mt == "anime":
-            parts.append(tr("kind.anime"))
         year = extra.get("year")
         if year:
             parts.append(str(year))
@@ -371,11 +369,10 @@ class CommandPalette(QDialog):
                 self._add_media(r, tr("search.local.chip"))  # œuvre identifiée : fiche
             elif r.uri:
                 self._add_torrent(r)  # torrent brut local : lecture directe
-        # workers daemon (tmdb / anime / torrents bruts)
+        # workers daemon (tmdb / torrents bruts) — plus de source anime AniList (2026-12-17)
         self._spawn("tmdb", _SearchWorker(lambda: self.main.client.search(query)))
-        self._spawn("anime", _SearchWorker(lambda: self.main.search_tab._fetch_anime(query)))
         self._spawn_raw(query)
-        self._pending = {"tmdb", "anime", "raw"}
+        self._pending = {"tmdb", "raw"}
         # entrée « voir tous les résultats » en dernier
         self._add_item("all", query, tr("palette.all_results"), query, icon_name="search")
 

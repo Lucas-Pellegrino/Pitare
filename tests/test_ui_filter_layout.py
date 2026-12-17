@@ -208,34 +208,33 @@ def test_catalogue_advanced_panel_pairs_indivisible(app, catalogue):
 
 
 class FakeAnimeClient:
-    """Contrat client complet de l'onglet anime : sans caps discover (daemon
-    factice -> {}), l'onglet retombe sur la source AniList (genre_collection
-    monkeypatchée) — les genres TMDB restent donc hors du chemin testé."""
+    """Client daemon factice « récent » (caps discover patch 0004+0005+0006)."""
 
     def search(self, q, t):
         return []
 
     def discover_params(self):
-        return {}
+        return {"movies": ["with_genres"],
+                "shows": ["with_genres", "with_keywords", "air_date.gte", "anime_pool"],
+                "sort_by": {"movies": ["popularity.desc"],
+                            "shows": ["popularity.desc", "last_air_date.desc"]}}
 
     def genres(self, kind):
-        return []
+        return [{"id": 28, "name": "Action"}, {"id": 18, "name": "Drama"},
+                {"id": 35, "name": "Comédie"}]
 
     def discover_page(self, kind, params, page=1, limit=100):
-        from pitare.daemon.client import MediaPage
+        from pitare.daemon.client import MediaPage, TorrentResult
 
-        return MediaPage(items=[], page=page, limit=limit, total_pages=0, total_results=0)
+        items = [TorrentResult(title=f"Anime {i}", uri="", media_type="show",
+                               extra={"tmdb_id": i, "year": 2024}) for i in range(1, 6)]
+        return MediaPage(items=items, page=page, limit=limit, total_pages=1, total_results=5)
 
 
 @pytest.fixture
 def anime_tab(app, tmp_path, monkeypatch):
     import pitare.ui.anime_tab as at
-    from pitare.anime import AnimeEntry
 
-    entries = [AnimeEntry(anilist_id=i, title=f"Anime {i}", year=2024, cover="") for i in range(1, 6)]
-    monkeypatch.setattr(at, "browse_anime", lambda *a, **k: list(entries))
-    monkeypatch.setattr(at, "browse_anime_page", lambda *a, **k: (list(entries), False, len(entries)))
-    monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama", "Comédie"])
     monkeypatch.setattr("pitare.ui.anime_tab.default_config_dir", lambda: tmp_path)
     w = at.AnimeTab(FakeAnimeClient(), cache_dir=tmp_path)
     _wait_workers(w)
@@ -248,18 +247,17 @@ def anime_tab(app, tmp_path, monkeypatch):
 
 
 def test_anime_drawer_pairs_stay_on_one_line_at_narrow_width(app, anime_tab):
-    """Dans le volet anime ouvert, les paires format/statut/année/note/tri sont des
+    """Dans le volet anime ouvert, les paires année/note/tri sont des
     blocs indivisibles (label et combo sur la même ligne)."""
     anime_tab.filters_btn.setChecked(True)  # ouvre le volet des filtres
     anime_tab.resize(700, 600)
     QTest.qWait(50)
-    _assert_pairs_indivisible(anime_tab.drawer, 5, "volet anime")
+    _assert_pairs_indivisible(anime_tab.drawer, 3, "volet anime")
 
 
 def test_anime_advanced_panel_pairs_and_genre_picker_chips(app, anime_tab):
-    """Panneau avancé anime : paires source/pays/langue/tag/durée/épisodes indivisibles,
-    et le sélecteur de genres est un GenrePicker en chips (FlowLayout wrap, segmented
-    Inclure/Exclure) — plus de QListWidget scrollable."""
+    """Panneau avancé anime : paires pays/langue indivisibles, et le sélecteur de
+    genres est un GenrePicker en chips (FlowLayout wrap, segmented Inclure/Exclure)."""
     from PySide6.QtWidgets import QPushButton
 
     anime_tab.filters_btn.setChecked(True)  # volet ouvert : le panneau avancé est dedans
@@ -267,10 +265,10 @@ def test_anime_advanced_panel_pairs_and_genre_picker_chips(app, anime_tab):
     anime_tab.resize(700, 600)
     QTest.qWait(50)
     chips = anime_tab.genre_picker.findChildren(QPushButton, "chipSoft")
-    assert len(chips) == 3  # Action, Drama, Comédie (genre_collection fake)
+    assert len(chips) == 3  # Action, Drama, Comédie (genres TMDB du client factice)
     seg = anime_tab.genre_picker.findChildren(QPushButton, "segBtn")
     assert len(seg) == 2    # Inclure / Exclure
-    _assert_pairs_indivisible(anime_tab.advanced_panel, 6, "panneau avancé anime")
+    _assert_pairs_indivisible(anime_tab.advanced_panel, 2, "panneau avancé anime")
 
 
 # --- recherche (sections média + torrents) ------------------------------------
@@ -288,9 +286,6 @@ class FakeSearchClient:
 
 @pytest.fixture
 def search_tab(app, tmp_path, monkeypatch):
-    import pitare.ui.search_tab as st
-
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
     monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
     from pitare.ui.search_tab import SearchTab
 

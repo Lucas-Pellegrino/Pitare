@@ -30,7 +30,6 @@ def app():
 def _no_anime_network(monkeypatch):
     import pitare.ui.search_tab as st
 
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
 
 
 class FakeSession:

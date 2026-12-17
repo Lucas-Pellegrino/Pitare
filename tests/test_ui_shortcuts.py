@@ -24,12 +24,11 @@ def app():
 
 @pytest.fixture(autouse=True)
 def _no_anime_network(monkeypatch):
-    """MainWindow construit AnimeTab (chargement AniList en thread) : on neutralise
+    """MainWindow construit AnimeTab (chargement discover en thread) : on neutralise
     le chargement pour eviter un QThread orphelin / un appel reseau au teardown."""
     import pitare.ui.anime_tab as at
 
     monkeypatch.setattr(at.AnimeTab, "reload", lambda self: None)
-    monkeypatch.setattr(at, "genre_collection", lambda **k: [])
 
 
 class FakeClient:
@@ -182,7 +181,7 @@ def test_open_history_work_detail_uses_show_branch(app, window, monkeypatch):
     monkeypatch.setattr(window, "_show_detail", opened.append)
     window._open_work_detail({
         "work_key": "tmdb:tv:42", "title": "GoT", "kind": "tv",
-        "tmdb_id": 42, "anilist_id": 0, "poster": "poster.jpg",
+        "tmdb_id": 42, "poster": "poster.jpg",
     })
     assert len(opened) == 1
     assert opened[0].media_type == "tv"
@@ -203,16 +202,18 @@ def test_open_work_detail_parses_work_key_when_metadata_incomplete(app, window, 
     assert r.extra["tmdb_id"] == 42
 
 
-def test_open_work_detail_parses_anilist_work_key(app, window, monkeypatch):
-    """work_key 'anilist:<id>' sans métadonnées : media_type anime + anilist_id parsé."""
+def test_open_work_detail_tolerates_legacy_anilist_work_key(app, window, monkeypatch):
+    """work_key legacy 'anilist:<id>' (migration hors code) : la fiche s'ouvre sans
+    plantage, kind 'tv' (alias anime->tv), aucun anilist_id propagé (2026-12-17)."""
     opened = []
     monkeypatch.setattr(window, "_show_detail", opened.append)
     window._open_work_detail({"work_key": "anilist:99", "last_title": "Anime X"})
     assert len(opened) == 1
     r = opened[0]
     assert r.title == "Anime X"
-    assert r.media_type == "anime"
-    assert r.extra["anilist_id"] == 99
+    assert r.media_type == "tv"
+    assert r.extra["tmdb_id"] == 0
+    assert "anilist_id" not in r.extra
 
 
 def test_ctrl_section_shortcuts_leave_detail(app, window):
@@ -579,7 +580,7 @@ def test_play_entry_keeps_work_metadata(app, window, monkeypatch):
     captured = []
     monkeypatch.setattr(window, "_play", lambda r, **k: captured.append((r, k)))
     entry = {"uri": "magnet:?e", "title": "Ep", "progress": 0.4, "kind": "tv",
-             "tmdb_id": 42, "anilist_id": 0, "poster": "http://p", "season": 1, "episode": 2,
+             "tmdb_id": 42, "poster": "http://p", "season": 1, "episode": 2,
              "work_key": "tmdb:tv:42"}
     window._play_entry(entry)
     assert captured

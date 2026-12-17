@@ -23,7 +23,6 @@ def app():
 @pytest.fixture(autouse=True)
 def _no_anime_network(monkeypatch):
     import pitare.ui.search_tab as st
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
 
 
 def _tab(tmp_path, monkeypatch):

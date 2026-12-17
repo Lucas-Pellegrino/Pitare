@@ -1,5 +1,5 @@
 """Tests offscreen du fallback anime (sans tmdb_id) dans MediaDetailPage :
-saisons/episodes synthetiques depuis AniList, streams par recherche texte."""
+saisons/episodes synthetiques (anime sans fiche TMDB), streams par recherche texte."""
 
 import os
 
@@ -65,7 +65,7 @@ def test_ui_anime_sans_tmdb_affiche_saisons_synthetiques(app):
     page = MediaDetailPage(client)
     media = TorrentResult(
         title="Mon Anime", uri="", media_type="show",
-        extra={"tmdb_id": 0, "anime": True, "anilist_id": 42, "episodes_count": 12},
+        extra={"tmdb_id": 0, "anime": True, "episodes_count": 12},
     )
     page.show_media(media)
     _wait_worker(page)
@@ -90,7 +90,7 @@ def test_ui_anime_sans_tmdb_episodes_puis_streams_texte(app):
     page = MediaDetailPage(client)
     media = TorrentResult(
         title="Mon Anime", uri="", media_type="show",
-        extra={"tmdb_id": 0, "anime": True, "anilist_id": 42, "episodes_count": 12},
+        extra={"tmdb_id": 0, "anime": True, "episodes_count": 12},
     )
     page.show_media(media)
     _wait_worker(page)
@@ -134,7 +134,7 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     page = mdp.MediaDetailPage(SpyClient())
     anime = TorrentResult(title="Naruto", uri="", media_type="show",
-                          extra={"anime": True, "anilist_id": 20, "episodes_count": 12,
+                          extra={"anime": True, "episodes_count": 12,
                                  "title_english": "Naruto EN", "title_native": "ナルト"})
     page.show_media(anime)
     _wait_worker(page)
@@ -149,8 +149,8 @@ def test_open_episode_uses_multi_query_search(app, tmp_path, monkeypatch):
     page.deleteLater()
 
 
-def test_fiche_anime_anilist_pas_overflow_ni_chips_dict(app):
-    """Régression : overflow horizontal sur la fiche anime (fallback AniList, tmdb_id=0).
+def test_fiche_anime_sans_tmdb_pas_overflow_ni_chips_dict(app):
+    """Régression : overflow horizontal sur la fiche anime (sans fiche TMDB, tmdb_id=0).
 
     anime_to_result met extra["genres"] = [{"id": 0, "name": ...}] (dicts) ; _populate_header
     faisait str(dict) -> chips immenses ("{'id': 0, 'name': 'Action'}") -> la rangée
@@ -167,7 +167,7 @@ def test_fiche_anime_anilist_pas_overflow_ni_chips_dict(app):
     QTest.qWait(100)
     media = TorrentResult(
         title="Kimetsu no Yaiba", uri="", media_type="show",
-        extra={"tmdb_id": 0, "anime": True, "anilist_id": 38000, "episodes_count": 26,
+        extra={"tmdb_id": 0, "anime": True, "episodes_count": 26,
                "rating": 8.6, "year": 2019, "overview": "Tanjiro vend du charbon. " * 30,
                "genres": [{"id": 0, "name": g} for g in
                           ["Action", "Aventure", "Fantaisie", "Comédie", "Drame",

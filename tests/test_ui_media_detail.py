@@ -781,7 +781,7 @@ def test_cached_poster_and_banner_not_wiped_by_show_media_reset(app, tmp_path, m
 
 
 def test_thumb_keys_include_title_when_tmdb_id_zero(app, tmp_path, monkeypatch):
-    """Sans tmdb_id (anime AniList), la clé de vignette inclut le titre : sinon toutes les
+    """Sans tmdb_id (anime sans fiche), la clé de vignette inclut le titre : sinon toutes les
     fiches sans id partageraient la même image via le cache disque (poster:0)."""
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
     page = MediaDetailPage(client=StubClient())

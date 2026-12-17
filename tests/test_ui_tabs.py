@@ -30,14 +30,12 @@ def app():
 
 @pytest.fixture(autouse=True)
 def _no_anime_network(monkeypatch):
-    """MainWindow construit AnimeTab et SearchTab (recherche AniList en thread) :
+    """MainWindow construit AnimeTab et SearchTab (recherches en thread) :
     on neutralise pour eviter un QThread orphelin / un appel reseau au teardown."""
     import pitare.ui.anime_tab as at
     import pitare.ui.search_tab as st
 
     monkeypatch.setattr(at.AnimeTab, "reload", lambda self: None)
-    monkeypatch.setattr(at, "genre_collection", lambda **k: [])
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
 
 
 class FakeSession:
@@ -846,13 +844,9 @@ def test_play_overlay_shows_live_stats(app):
 def test_search_unified_sections_per_source(app, monkeypatch, tmp_path):
     """Recherche unifiée : chaque section n'apparait que si sa source a des résultats."""
     import pitare.ui.search_tab as st
-    from pitare.anime import AnimeEntry
     from pitare.ui.search_tab import SearchTab
 
-    monkeypatch.setattr(st, "default_config_dir", lambda: tmp_path)  # cache TMDB du resolver
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [
-        AnimeEntry(anilist_id=1, title="Naruto", cover="http://x/c.jpg"),
-    ])
+    monkeypatch.setattr(st, "default_config_dir", lambda: tmp_path)
     routes = [
         ("/api/search", {"items": [
             {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
@@ -869,18 +863,15 @@ def test_search_unified_sections_per_source(app, monkeypatch, tmp_path):
     assert wait_search(tab)
     assert tab.sec_local.isVisibleTo(tab) and tab.local_grid.count() == 1
     assert tab.sec_media.isVisibleTo(tab) and tab.grid.count() == 1
-    assert tab.sec_anime.isVisibleTo(tab) and tab.anime_grid.count() == 1
     assert tab.sec_raw.isVisibleTo(tab) and tab.table.rowCount() == 1
     assert tab.count_label.text()  # résumé multi-sources
-    # carte média/anime -> open_media ; torrent/local -> lecture directe
+    # carte média -> open_media ; torrent/local -> lecture directe
     opened, played = [], []
     tab.open_media.connect(opened.append)
     tab.play_requested.connect(played.append)
     tab.grid.setCurrentRow(0)
     tab._on_open_media()
-    tab.anime_grid.setCurrentRow(0)
-    tab._on_open_anime()
-    assert [r.title for r in opened] == ["The Matrix", "Naruto"]
+    assert [r.title for r in opened] == ["The Matrix"]
     tab.table.setCurrentCell(0, 0)
     tab._on_open_raw()
     tab.local_grid.setCurrentRow(0)
@@ -905,7 +896,7 @@ def test_search_unified_hides_empty_sections(app):
     assert wait_search(tab)
     assert tab.sec_raw.isVisibleTo(tab)
     assert not tab.sec_media.isVisibleTo(tab)
-    assert not tab.sec_anime.isVisibleTo(tab)
+
     assert not tab.sec_local.isVisibleTo(tab)
 
 
@@ -950,7 +941,6 @@ def test_direct_search_clears_stale_local_section(app, tmp_path, monkeypatch):
     from pitare.ui.search_tab import SearchTab
 
     monkeypatch.setattr(st, "default_config_dir", lambda: tmp_path)
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
     routes = [
         ("/api/search", {"items": []}),
         ("/api/search/torrents", []),
@@ -1034,7 +1024,7 @@ def test_all_card_grids_have_dragdrop_disabled(app, tmp_path, monkeypatch):
     client = ElementumClient(session=FakeSession([("/api/search", {"items": []})]))
     no_drag = QListWidget.DragDropMode.NoDragDrop
     tab = SearchTab(client)
-    for g in (tab.local_grid, tab.grid, tab.anime_grid):
+    for g in (tab.local_grid, tab.grid):
         assert g.dragDropMode() == no_drag
     cat = CatalogueWidget(client, "movies")
     assert cat.grid.dragDropMode() == no_drag

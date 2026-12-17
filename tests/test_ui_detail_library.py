@@ -135,7 +135,7 @@ def test_header_show_kind_translated(app):
 
 
 def test_fav_button_active_for_local_torrent(app, tmp_path):
-    """Torrent brut sans tmdb_id/anilist_id : favori/suivi actifs (work_key local:<uri>)."""
+    """Torrent brut sans tmdb_id : favori/suivi actifs (work_key local:<uri>)."""
     lib = Library(tmp_path / "lib.json")
     page = MediaDetailPage(client=StubClient())
     page.library = lib

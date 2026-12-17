@@ -30,8 +30,6 @@ def _no_anime_network(monkeypatch):
     import pitare.ui.search_tab as st
 
     monkeypatch.setattr(at.AnimeTab, "reload", lambda self: None)
-    monkeypatch.setattr(at, "genre_collection", lambda **k: [])
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
 
 
 class FakeClient:
@@ -307,7 +305,6 @@ def test_palette_empty_state(app, window, monkeypatch):
 
     monkeypatch.setattr(window.client, "search", lambda q: [])
     monkeypatch.setattr(window.client, "search_torrents", lambda q, progress_cb=None, streams_cb=None: [])
-    monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
     pal = CommandPalette(window)
     pal.show()
     QTest.qWait(30)
@@ -334,7 +331,6 @@ def test_palette_failed_source_discards_pending_and_shows_empty(app, window, mon
 
     monkeypatch.setattr(window.client, "search", boom)
     monkeypatch.setattr(window.client, "search_torrents", boom_torrents)
-    monkeypatch.setattr(window.search_tab, "_fetch_anime", boom)
     pal = CommandPalette(window)
     pal.show()
     pal.edit.setText("zzzz")
@@ -363,7 +359,6 @@ def test_palette_partial_results_deduped(app, window, monkeypatch):
 
     monkeypatch.setattr(window.client, "search_torrents", fake_search_torrents)
     monkeypatch.setattr(window.client, "search", lambda q: [])
-    monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
     pal = CommandPalette(window)
     pal.show()
     pal.edit.setText("matrix")
@@ -382,7 +377,6 @@ def test_palette_stale_generation_results_ignored(app, window, monkeypatch):
 
     monkeypatch.setattr(window.client, "search", lambda q: [])
     monkeypatch.setattr(window.client, "search_torrents", lambda q, progress_cb=None, streams_cb=None: [])
-    monkeypatch.setattr(window.search_tab, "_fetch_anime", lambda q: [])
     pal = CommandPalette(window)
     pal.show()
     pal.edit.setText("matrix")

@@ -24,10 +24,9 @@ def app():
 
 @pytest.fixture(autouse=True)
 def _no_anime_network(monkeypatch):
-    """La recherche unifiée interroge AniList en thread : on neutralise."""
+    """La recherche unifiée part en threads : on neutralise le réseau."""
     import pitare.ui.search_tab as st
 
-    monkeypatch.setattr(st, "search_anime", lambda *a, **k: [])
 
 
 class FakeClient:
@@ -119,10 +118,8 @@ def test_grids_single_click_open_media(app, tmp_path, monkeypatch):
     tab = SearchTab(FakeClient())
     tab.show()
     r_media = TorrentResult(title="Film", uri="", media_type="movie", extra={"tmdb_id": 1})
-    r_anime = TorrentResult(title="Anime", uri="", media_type="show", extra={"anilist_id": 2, "anime": True})
     r_local = TorrentResult(title="Local", uri="magnet:?l=1", media_type="torrent", extra={"local": True})
     tab.tmdb_results = [r_media]
-    tab.anime_results = [r_anime]
     tab._local_results = [r_local]
     tab._render()
     opened, played = [], []
@@ -131,12 +128,10 @@ def test_grids_single_click_open_media(app, tmp_path, monkeypatch):
 
     tab.grid.setCurrentRow(0)
     tab.grid.clicked.emit(tab.grid.item(0))
-    tab.anime_grid.setCurrentRow(0)
-    tab.anime_grid.clicked.emit(tab.anime_grid.item(0))
     tab.local_grid.setCurrentRow(0)
     tab.local_grid.clicked.emit(tab.local_grid.item(0))
 
-    assert opened == [r_media, r_anime]
+    assert opened == [r_media]
     assert played == [r_local]  # entree locale avec uri : lecture directe au simple clic
     tab.close()
     tab.deleteLater()

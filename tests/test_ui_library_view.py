@@ -102,7 +102,7 @@ def test_history_entry_keeps_show_identity_and_episode_metadata(app, tmp_path):
         "magnet:episode", "GoT S01E02", 0.4,
         extra={
             "work_key": "tmdb:tv:42", "kind": "tv", "tmdb_id": 42,
-            "anilist_id": 0, "poster": "poster.jpg", "overview": "Résumé",
+            "poster": "poster.jpg", "overview": "Résumé",
             "season": 1, "episode": 2,
         },
     )

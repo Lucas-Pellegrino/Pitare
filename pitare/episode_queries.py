@@ -35,14 +35,16 @@ def absolute_episode_number(seasons: list[dict], season: int, episode: int) -> i
     return total + episode
 
 
-_ALT_TITLE_KEYS = ("original_title", "original_name")
+# original_title/original_name = champs TMDB natifs ; title_english/title_native =
+# lus en tolérance (ex. titre anglais injecté depuis la fiche TMDB lang=en)
+_ALT_TITLE_KEYS = ("title_english", "title_native", "original_title", "original_name")
 
 
 def alt_titles_for(title: str, *sources) -> list[str]:
     """Titres alternatifs dédoubliqués depuis des dicts (extra du média TMDB,
-    fiche show TMDB...) : clés original_title / original_name, dans cet ordre,
-    en excluant le titre principal. Les trackers indexent le titre
-    original/anglais, pas le titre localisé."""
+    fiche show TMDB...) : clés title_english / title_native / original_title /
+    original_name, dans cet ordre, en excluant le titre principal. Les trackers
+    indexent le titre original/anglais, pas le titre localisé."""
     alt: list[str] = []
     primary = title or ""
     for src in sources:
