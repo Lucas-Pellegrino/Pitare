@@ -1,6 +1,6 @@
 # Pitare
 
-Version 0.4.0 — recherche unifiée (TMDB + AniList + providers) à sections, onglets Films/Séries/Anime, design « Nocturne », lecteur mpv + fallback VLC.
+Version 0.4.0 — recherche unifiée (TMDB + providers) à sections, onglets Films/Séries/Anime, design « Nocturne », lecteur mpv + fallback VLC.
 
 Client desktop **natif** de recherche et lecture de torrents, base sur le daemon
 [Elementum](https://github.com/elgatito/elementum) (GPL v3). Aucune web app, aucun
@@ -72,13 +72,13 @@ OpenSubtitles (optionnel), theme sombre/clair, demarrage automatique du daemon.
 
 ## Fonctionnalites
 
-- **Recherche unifiée** (onglet Recherche) : TMDB films/séries + AniList anime + providers de torrents lancés **en parallèle** ; les sections (« Ma bibliothèque », « Films & séries », « Anime », « Torrents ») s'affichent au fur et à mesure des résultats, les torrents arrivant provider par provider. Carte média/anime -> page detail plein ecran (film -> streams ; série -> saisons -> episodes -> streams), torrent ou entrée locale -> lecture directe. La barre de recherche globale (haut de fenêtre) lance la même recherche et inclut historique et favoris locaux.
+- **Recherche unifiée** (onglet Recherche) : TMDB films/séries + providers de torrents lancés **en parallèle** ; les sections (« Ma bibliothèque », « Films & séries », « Torrents ») s'affichent au fur et à mesure des résultats, les torrents arrivant provider par provider. Carte média -> page detail plein ecran (film -> streams ; série -> saisons -> episodes -> streams), torrent ou entrée locale -> lecture directe. La barre de recherche globale (haut de fenêtre) lance la même recherche et inclut historique et favoris locaux.
 - **Films** et **Séries** : listes TMDB officielles en grille de cartes, filtres (qualité, genre, année, note min.) et tri, chargement à l'ouverture de l'onglet.
-- **Anime** : catalogue AniList avec filtres avancés (format, statut, genre, source, pays, tag, durée, épisodes, note min., tri) ; résolution TMDB (cache disque) pour les streams.
+- **Anime** : catalogue TMDB (genre Animation + mot-clé « anime », pool par pays d'origine) avec filtres (genre, année, note min., tri, pays, langue originale) ; les cards ouvrent la fiche TMDB standard (saisons -> episodes -> streams).
 - **Page detail plein ecran** : bannière backdrop, poster, métadonnées, synopsis, fil d'Ariane ; retour direct aux résultats. Streams affichés au fur et à mesure (NDJSON), triés par pertinence ; lecture / file d'attente par double-clic ou menu contextuel.
 - **Mini-lecteur** persistant (IPC mpv) : pause, seek, volume, **vitesse de lecture (0,5x–2x)**, **plein écran**, file d'attente, épisode suivant.
 - **Téléchargements** : suivi des torrents en cours (progression, vitesse, seeds, ETA).
-- **Bibliothèque** (onglet dédié) : œuvres suivies au niveau TMDB/AniList — **En cours** (reprise à la position exacte, barre de progression), **Favoris**, **Suivi**, **Historique** ; bouton **« Lire l'épisode suivant »** (épisode non vu calculé depuis les saisons TMDB), épisodes marqués **vus automatiquement à 98 %** de lecture, boutons favori/suivi sur la fiche média.
+- **Bibliothèque** (onglet dédié) : œuvres suivies au niveau TMDB — **En cours** (reprise à la position exacte, barre de progression), **Favoris**, **Suivi**, **Historique** ; bouton **« Lire l'épisode suivant »** (épisode non vu calculé depuis les saisons TMDB), épisodes marqués **vus automatiquement à 98 %** de lecture, boutons favori/suivi sur la fiche média.
 - **Raccourcis clavier** : Ctrl+F (focus recherche), Ctrl+L / Ctrl+D / Ctrl+H (Recherche / Anime / Téléchargements), Espace (play/pause), Échap (annuler le chargement / arrêter).
 - **Notifications toast** non modales (lecture lancée, file d'attente, erreurs, mises à jour).
 - **Overlay de chargement** avec stats live pendant le buffering (buffer %, vitesse de téléchargement, peers, seeds).

@@ -1,7 +1,7 @@
 """Vue Bibliothèque v2 : sections repliables en carrousel — En cours, Favoris,
 Suivi, Vus, Torrents bruts, Historique (groupé par œuvre).
 
-Les entrées sont des œuvres (`works`, clé work_key : media_key TMDB/AniList ou
+Les entrées sont des œuvres (`works`, clé work_key : media_key TMDB ou
 `local:<uri>` pour un torrent brut). Cartes poster façon catalogue, vignettes
 mises en cache disque. Filtre par titre + tri (récents/titre) + onglets de sections
 en chips soft checkables exclusifs en haut de vue.

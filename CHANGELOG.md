@@ -2,6 +2,9 @@
 
 ## Non publié
 
+### Supprimé
+- **AniList retiré** : l'onglet Anime et la recherche unifiée sont 100 % TMDB (daemon patché, `/api/{movies,shows}/discover`). Supprimé : `pitare/anime.py` (GraphQL AniList, `TmdbResolver` + cache disque), les listes AniList (Populaires/Tendance/Saison en cours/Mieux notés), la recherche texte de l'onglet Anime et les filtres sans équivalent discover (format, statut, source, tag, durée, épisodes, adulte). Les anciennes `work_key` `anilist:<id>` restent lisibles (migration des bibliothèques existantes à la charge de l'utilisateur).
+
 ### Ajouté
 - **Taille du texte réglable** : slider « Taille du texte » dans Paramètres > Apparence (80–200 %, pas de 10, défaut 100 %), appliqué immédiatement au relâchement et persisté (`Settings.text_scale`). Toutes les tailles de police du QSS sont mises à l'échelle uniformément, y compris en mode TV.
 

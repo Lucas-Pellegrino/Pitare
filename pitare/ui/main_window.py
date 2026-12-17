@@ -854,7 +854,7 @@ class MainWindow(QMainWindow):
             self._play_entry(history[1])
 
     def _media_key_of(self, result: TorrentResult) -> str:
-        """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>."""
+        """Clé d'œuvre d'un résultat de lecture : media_key TMDB, sinon local:<uri>."""
         return work_key_of(result)
 
     def _toggle_favorite(self, result: TorrentResult) -> None:

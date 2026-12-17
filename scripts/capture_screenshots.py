@@ -181,7 +181,7 @@ def _retheme_cards(tab):
     from PySide6.QtCore import Qt
 
     maps = [m for m in (getattr(tab, "_home_thumb_items", None), getattr(tab, "_thumb_items", None),
-                         getattr(tab, "_local_thumb_items", None), getattr(tab, "_anime_thumb_items", None)) if m]
+                         getattr(tab, "_local_thumb_items", None)) if m]
     for m in maps:
         for key, item in list(m.items()):
             data = item.data(Qt.ItemDataRole.UserRole)
@@ -197,7 +197,7 @@ def wait_worker(worker, timeout=5000, extra=None):
 
 
 def wait_search(tab, timeout=8000):
-    """Attend la fin des workers de la recherche unifiée (tmdb + anime + torrents)."""
+    """Attend la fin des workers de la recherche unifiée (tmdb + torrents)."""
     deadline = time.monotonic() + timeout / 1000
     while tab._workers and time.monotonic() < deadline:
         for w in list(tab._workers.values()):
@@ -222,22 +222,8 @@ def main() -> int:
     _splash_pixmap(settings.accent_color).save(str(OUT / "00-splash.png"))
 
     client = ElementumClient(port=7070)
-    # AniList stubbe : pas d'appel reseau pendant les captures
-    import pitare.ui.anime_tab as anime_tab_mod
-    from pitare.anime import AnimeEntry
-
-    _fake_anime = [
-        AnimeEntry(anilist_id=i, title=f"Anime demo {i}", year=2024, episodes=12,
-                   score=8.0 + i / 10, genres=["Action"], cover="")
-        for i in range(1, 13)
-    ]
-    anime_tab_mod.browse_anime = lambda *a, **k: list(_fake_anime)
-    anime_tab_mod.browse_anime_page = lambda *a, **k: (list(_fake_anime), False, len(_fake_anime))
-    anime_tab_mod.genre_collection = lambda *a, **k: ["Action", "Adventure", "Comedy", "Drama", "Fantasy"]
-    # recherche unifiée : AniList stubbé aussi dans l'onglet recherche
-    import pitare.ui.search_tab as search_tab_mod
-
-    search_tab_mod.search_anime = lambda *a, **k: list(_fake_anime[:6])
+    # Le daemon est stubbé par le serveur HTTP local (routes /api/discover, /api/*/genres,
+    # /api/search) : aucun appel réseau pendant les captures, plus de stub AniList (2026-12-17).
     window = MainWindow(settings, client, Player("mpv"))
     window.resize(1360, 900)
     window.show()
@@ -400,7 +386,7 @@ def main() -> int:
     window._on_detail_back()
     pump(app)
 
-    # 07c: onglet anime (AniList stubbe)
+    # 07c: onglet anime (discover TMDB stubbé par le serveur local)
     window.sidebar.set_current(3)
     wait_worker(window.anime_tab._worker, 8000)
     pump(app, 120)
@@ -419,7 +405,7 @@ def main() -> int:
     pump(app, 60)
 
     # 07j: onglet anime, liste TMDB « Sorties récentes » (patch 0004 : /api/discover/params
-    # + /api/shows/discover 200 quand with_keywords est présent ; filtres AniList grisés)
+    # + /api/shows/discover 200 quand with_keywords est présent)
     tmdb_idx = [k for k, *_ in anime_tab_mod.LISTS].index("anime.list.tmdb_recent")
     window.anime_tab.list_filter.setCurrentIndex(tmdb_idx)
     wait_worker(window.anime_tab._worker, 8000)

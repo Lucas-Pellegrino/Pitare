@@ -423,7 +423,7 @@ class MediaDetailPage(QWidget):
         tmdb_id = int(result.extra.get("tmdb_id") or 0) if isinstance(result.extra, dict) else 0
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
-                # anime sans fiche TMDB : saisons synthetiques depuis AniList (episodes_count)
+                # anime sans fiche TMDB : saisons synthétiques (episodes_count)
                 self._show_anime_seasons(int(result.extra.get("episodes_count") or 0))
             else:
                 self._start_fetch("seasons", lambda: self._fetch_show_details(tmdb_id))
@@ -456,7 +456,7 @@ class MediaDetailPage(QWidget):
             self._poster_key = f"poster:{tmdb_id}"
             self._banner_key = f"banner:{tmdb_id}"
         else:
-            # pas de tmdb_id (anime AniList) : clé au titre, sinon toutes les fiches sans id
+            # pas de tmdb_id (anime sans fiche) : clé au titre, sinon toutes les fiches sans id
             # partageraient la même vignette via le cache disque (poster:0)
             self._poster_key = f"poster:0:{result.title}"
             self._banner_key = f"banner:0:{result.title}"
@@ -571,7 +571,7 @@ class MediaDetailPage(QWidget):
                 show_detail = payload
                 seasons = payload.get("seasons") or []
         primary = (root.title or "") if root is not None else ""
-        # Titres alternatifs : AniList (title_english/title_native dans l'extra du média)
+        # Titres alternatifs : original_title/original_name (TMDB) + titre EN (lang=en)
         # ET fiche TMDB (original_title natif, title_english via lang=en) : les items
         # de recherche TMDB n'ont que le titre localisé, que les trackers n'indexent pas.
         alt = alt_titles_for(primary, root.extra if root is not None else None, show_detail)
@@ -631,7 +631,7 @@ class MediaDetailPage(QWidget):
         )
 
     def _is_anime(self) -> bool:
-        """True si l'oeuvre courante est un anime : fallback AniList OU genre
+        """True si l'oeuvre courante est un anime : fallback (extra anime) OU genre
         Animation (TMDB id 16) — les deux utilisent la numérotation absolue."""
         if self._anime_fallback_media() is not None:
             return True
@@ -1116,7 +1116,7 @@ class MediaDetailPage(QWidget):
         if extra.get("year"):
             chips.append(str(extra.get("year")))
         for g in (extra.get("genres") or []):
-            # AniList fournit des dicts {"id", "name"} (anime.py) ; TMDB des strings.
+            # TMDB fournit des strings ; les vieux extras anime fournissaient des dicts {"id", "name"}.
             # Sans normalisation, str(dict) donnait des chips énormes -> overflow horizontal.
             chips.append(str(g.get("name") or g) if isinstance(g, dict) else str(g))
         if extra.get("number_of_seasons"):
