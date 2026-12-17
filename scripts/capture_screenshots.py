@@ -149,6 +149,12 @@ class Stub(BaseHTTPRequestHandler):
                         "genres": ["Drame"], "rating": 8.4, "overview": "Un film de demo."})
         elif "/streams" in path:
             self._json(STREAMS)
+        elif path in ("/api/library/movies", "/api/library/shows"):
+            # bibliothèque daemon = source de vérité de la section « Ma bibliothèque »
+            items = ([{"tmdb_id": 550, "title": "Fight Club", "type": "movie"}]
+                     if path.endswith("/movies") else
+                     [{"tmdb_id": 1399, "title": "Game of Thrones", "type": "show"}])
+            self._json(items)
         elif path == "/api/torrents":
             self._json(TORRENTS)
         elif path.startswith("/api/playback/"):
@@ -447,6 +453,7 @@ def main() -> int:
     # 10: mini-barre de lecture (3 boutons : réouvrir/kill/infos)
     window.mini.show_track("Big Buck Bunny (2008)")
     window.mini.set_reopen_enabled(True)
+    window.mini.set_dl_info("42% · ↓3,0 Mo/s · 12 peers")
     pump(app, 10)
     window.grab().save(str(OUT / "10-mini-player.png"))
     window.mini.setVisible(False)
@@ -457,12 +464,11 @@ def main() -> int:
     pump(app, 10)
     window.grab().save(str(OUT / "11-downloads.png"))
 
-    # 12: bibliothèque (en cours / favoris / suivi)
+    # 12: bibliothèque (en cours / ma bibliothèque daemon / vus / historique)
     window.library.record_play("magnet:?xt=urn:btih:bbb", "Big Buck Bunny (2008) - Blender Open Movie", 0.42,
                                extra={"media_key": "tmdb:movie:1", "tmdb_id": 1})
-    window.library.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    window.library.set_tracking("tmdb:tv:1399", True, title="Game of Thrones", kind="tv", tmdb_id=1399)
     window.library.mark_episode_watched("tmdb:tv:1399", 1, 1)
+    # « Ma bibliothèque » vient du stub daemon (/api/library/*) via le cache local
     window.sidebar.set_current(5)
     pump(app, 10)
     window.grab().save(str(OUT / "12-library.png"))
