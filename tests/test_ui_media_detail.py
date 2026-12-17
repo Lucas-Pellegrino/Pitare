@@ -423,15 +423,15 @@ def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeyp
     page.show_media(_movie_result())
     _wait_workers(page)
     QTest.qWait(120)  # laisse le layout se recalculer apres le resize
-    icon_buttons = [page.fav_btn, page.track_btn, page.watched_btn, page.lib_daemon_btn]
-    for b in icon_buttons:
+    # boutons à taille fixe (setFixedSize(36,36)) : assertion exacte — la comparaison
+    # au sizeHint dépend de l'état du style et échoue selon l'ordre des tests en suite
+    fixed_buttons = [page.back_btn, page.fav_btn, page.track_btn, page.watched_btn, page.lib_daemon_btn]
+    for b in fixed_buttons:
         assert b.toolTip() != ""
         assert b.maximumWidth() <= 44
-        # taille fixe carrée : assertion exacte (la comparaison au sizeHint dépend
-        # de l'état du style et échoue selon l'ordre des tests en suite complète)
         assert (b.width(), b.height()) == (36, 36)
-    # les boutons texte (retour, bande-annonce) ne s'étirent pas au-delà de leur taille naturelle
-    for b in (page.back_btn, page.trailer_btn):
+    # le bouton texte (bande-annonce) ne s'étire pas au-delà de sa taille naturelle
+    for b in (page.trailer_btn,):
         if b.isHidden():
             continue
         assert b.width() <= b.sizeHint().width() + 2
