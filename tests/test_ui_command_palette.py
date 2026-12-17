@@ -452,3 +452,24 @@ def test_palette_recent_search_activation_runs_search(app, window, monkeypatch):
             break
     assert called == ["matrix"]
     pal.close()
+
+
+def test_sidebar_search_edit_return_runs_search(app, window, monkeypatch):
+    """Entrée dans le champ de recherche de la sidebar lance la recherche globale et vide le champ."""
+    called = []
+    monkeypatch.setattr(window, "_on_global_search", lambda q="": called.append(q))
+    window.search_edit.setText("dune")
+    window.search_edit.returnPressed.emit()
+    assert called == ["dune"]
+    assert window.search_edit.text() == ""
+
+
+def test_sidebar_rail_icon_opens_palette(app, window, monkeypatch):
+    """En mode rail, le bouton icône loupe de la sidebar ouvre la command palette."""
+    opened = []
+    monkeypatch.setattr(window, "_open_palette", lambda: opened.append(True))
+    window.sidebar.set_collapsed(True)
+    assert window.search_edit.isHidden() or not window.search_edit.isVisibleTo(window.sidebar)
+    window.sidebar.search_icon_btn.click()
+    assert opened == [True]
+    window.sidebar.set_collapsed(False)

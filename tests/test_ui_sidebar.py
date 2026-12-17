@@ -5,7 +5,7 @@ hébergés dans la sidebar, nav en pilules, rail compact propre."""
 import os
 
 import pytest
-from PySide6.QtWidgets import QLabel, QPushButton, QApplication
+from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QApplication
 
 from pitare.i18n import tr
 from pitare.ui.sidebar import NavSidebar
@@ -37,8 +37,9 @@ def test_no_brand_no_section_label_in_sidebar(app):
 
 
 def test_search_and_daemon_hosted_in_sidebar(app):
-    search = QPushButton(tr("topbar.search.cta"))
+    search = QLineEdit()
     search.setObjectName("sideSearch")
+    search.setPlaceholderText(tr("search.placeholder"))
     daemon = QPushButton("daemon vX · 1/2")
     daemon.setObjectName("daemonPill")
     sb = _sidebar(search_btn=search, daemon_btn=daemon)
@@ -50,21 +51,37 @@ def test_search_and_daemon_hosted_in_sidebar(app):
 
 
 def test_rail_compacts_search_and_daemon(app):
-    search = QPushButton(tr("topbar.search.cta"))
+    search = QLineEdit()
+    search.setPlaceholderText(tr("search.placeholder"))
     daemon = QPushButton("")
     sb = _sidebar(search_btn=search, daemon_btn=daemon)
     sb.set_daemon_text("daemon v0.4.1 · 80/85")
     assert daemon.text() == "daemon v0.4.1 · 80/85"     # déplié : texte affiché
+    assert search.isVisibleTo(sb) and not sb.search_icon_btn.isVisibleTo(sb)
     sb.set_collapsed(True)
     assert sb.width() == 64
-    assert search.text() == ""                          # rail : icône seule
+    assert not search.isVisibleTo(sb)                   # rail : champ masqué
+    assert sb.search_icon_btn.isVisibleTo(sb)           # rail : icône loupe seule
     assert daemon.text() == ""                          # rail : point coloré seul
     assert sb.collapse_btn.toolTip() == tr("sidebar.expand")
     sb.set_collapsed(False)
-    assert search.text() == tr("topbar.search.cta")     # retour déplié
+    assert search.isVisibleTo(sb)                       # retour déplié
+    assert not sb.search_icon_btn.isVisibleTo(sb)
     assert daemon.text() == "daemon v0.4.1 · 80/85"
+
     sb.close()
 
+
+def test_rail_search_icon_emits_signal(app):
+    """Clic sur l'icône loupe en rail émet search_icon_clicked (-> palette)."""
+    search = QLineEdit()
+    sb = _sidebar(search_btn=search)
+    sb.set_collapsed(True)
+    got = []
+    sb.search_icon_clicked.connect(lambda: got.append(True))
+    sb.search_icon_btn.click()
+    assert got == [True]
+    sb.close()
 
 def test_collapse_button_is_full_width_footer(app):
     sb = _sidebar()

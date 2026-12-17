@@ -18,6 +18,7 @@ from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -47,9 +48,10 @@ class NavSidebar(QWidget):
     """Sidebar : recherche en haut, nav au centre, daemon + repli en pied de page."""
 
     section_changed = Signal(int)
+    search_icon_clicked = Signal()  # rail : clic sur l'icône loupe -> ouvrir la palette
 
     def __init__(self, tr, theme: str = "dark", collapsed: bool = False, on_toggle=None,
-                 search_btn: QPushButton | None = None,
+                 search_btn: "QLineEdit | QPushButton | None" = None,
                  daemon_btn: QPushButton | None = None) -> None:
         super().__init__()
         self.setObjectName("sidebar")  # conteneur : peint le fond du rail (QWidget#sidebar)
@@ -65,14 +67,28 @@ class NavSidebar(QWidget):
         layout.setContentsMargins(0, 12, 0, 12)
         layout.setSpacing(8)
 
-        # --- haut : recherche (bouton créé par MainWindow) ---
+        # --- haut : recherche (champ créé par MainWindow) + icône loupe (mode rail) ---
         self.search_btn = search_btn
+        self._search_text = ""
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(12, 0, 12, 0)
         if self.search_btn is not None:
-            self._search_text = self.search_btn.text()
-            top_row = QHBoxLayout()
-            top_row.setContentsMargins(12, 0, 12, 0)
+            if isinstance(self.search_btn, QLineEdit):
+                self._search_text = self.search_btn.placeholderText()
+            else:
+                self._search_text = self.search_btn.text()
             top_row.addWidget(self.search_btn)
-            layout.addLayout(top_row)
+        # en mode rail, le champ est remplacé par un bouton icône qui ouvre la palette
+        self.search_icon_btn = QPushButton()
+        self.search_icon_btn.setObjectName("sideSearchIcon")
+        self.search_icon_btn.setIcon(icons.icon("search", 16, tokens(theme)["faint"]))
+        self.search_icon_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.search_icon_btn.setToolTip(tr("topbar.search.hint"))
+        self.search_icon_btn.setFixedSize(40, 32)
+        self.search_icon_btn.clicked.connect(self.search_icon_clicked.emit)
+        self.search_icon_btn.setVisible(False)
+        top_row.addWidget(self.search_icon_btn)
+        layout.addLayout(top_row)
 
         # --- centre : navigation en pilules ---
         self.list = QListWidget()
@@ -131,9 +147,10 @@ class NavSidebar(QWidget):
         sp = self.parentWidget()
         if isinstance(sp, QSplitter):
             QTimer.singleShot(0, lambda: sp.setSizes([w, max(200, sp.width() - w - sp.handleWidth())]))
-        # recherche : texte en déplié, icône seule en rail
+        # recherche : champ en déplié, icône loupe en rail (ouvre la palette)
         if self.search_btn is not None:
-            self.search_btn.setText("" if collapsed else self._search_text)
+            self.search_btn.setVisible(not collapsed)
+        self.search_icon_btn.setVisible(collapsed and self.search_btn is not None)
         # daemon : pastille texte en déplié, point coloré en rail
         self.set_daemon_text(self._daemon_text)
         self.collapse_btn.setToolTip(self.tr("sidebar.expand") if collapsed else self.tr("sidebar.collapse"))
@@ -230,7 +247,11 @@ class NavSidebar(QWidget):
             item.setText("" if self._collapsed else tr(NAV[i][0]))
             item.setToolTip(tr(NAV[i][0]))
         if self.search_btn is not None:
-            self._search_text = tr("topbar.search.cta")
-            self.search_btn.setText("" if self._collapsed else self._search_text)
+            self._search_text = tr("search.placeholder")
+            if isinstance(self.search_btn, QLineEdit):
+                self.search_btn.setPlaceholderText(self._search_text)
+            else:
+                self.search_btn.setText("" if self._collapsed else self._search_text)
             self.search_btn.setToolTip(tr("topbar.search.hint"))
+        self.search_icon_btn.setToolTip(tr("topbar.search.hint"))
         self.collapse_btn.setToolTip(tr("sidebar.expand") if self._collapsed else tr("sidebar.collapse"))

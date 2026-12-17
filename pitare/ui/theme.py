@@ -498,12 +498,17 @@ QLabel#paletteFooter {{ color: {t['faint']}; font-size: {ty['caption']}px; paddi
 QListWidget#paletteList::item:hover {{ background: {t['surface_2']}; }}
 QListWidget#paletteList::item:selected {{ background: {t['accent_soft']}; color: {t['text']}; }}
 QLabel#paletteHeader {{ color: {t['faint']}; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 4px 10px; }}
-QPushButton#sideSearch {{
+QLineEdit#sideSearch {{
     background: {t['input']}; border: 1px solid {t['border']}; border-radius: {r['sm']}px;
-    color: {t['muted']}; padding: 8px 12px; text-align: left; font-size: {ty['body']}px;
+    color: {t['text']}; padding: 8px 12px; font-size: {ty['body']}px;
 }}
-QPushButton#sideSearch:hover {{ background: {t['surface_2']}; color: {t['text']}; border-color: {t['border_strong']}; }}
-QPushButton#sideSearch:focus {{ border: 2px solid {t['accent']}; }}
+QLineEdit#sideSearch:hover {{ background: {t['surface_2']}; border-color: {t['border_strong']}; }}
+QLineEdit#sideSearch:focus {{ border: 2px solid {t['accent']}; }}
+QPushButton#sideSearchIcon {{
+    background: {t['input']}; border: 1px solid {t['border']}; border-radius: {r['sm']}px;
+    color: {t['muted']}; padding: 0px;
+}}
+QPushButton#sideSearchIcon:hover {{ background: {t['surface_2']}; border-color: {t['border_strong']}; }}
 QPushButton#collapseBtn {{
     background: transparent; border: none; border-radius: {r['sm']}px;
     color: {t['muted']}; padding: 0px;

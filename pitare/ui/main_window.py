@@ -161,15 +161,17 @@ class MainWindow(QMainWindow):
         if self._mica:
             self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-        # Recherche (bouton ouvrant la command palette, Ctrl+K) + pastille daemon :
-        # ils vivent dans la SIDEBAR (haut / pied de page) — plus de topbar, le
-        # contenu principal gagne toute la hauteur (~60 px).
-        self.search_btn = QPushButton(tr("topbar.search.cta"))
-        self.search_btn.setObjectName("sideSearch")
-        self.search_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.search_btn.setIcon(ui_icons.icon("search", 16, tokens(settings.theme)["faint"]))
-        self.search_btn.setToolTip(tr("topbar.search.hint"))
-        self.search_btn.clicked.connect(self._open_palette)
+        # Recherche (champ inline dans la sidebar ; Entrée lance la recherche dans
+        # l'onglet, Ctrl+K ou l'icône loupe en mode rail ouvrent la command palette)
+        # + pastille daemon : ils vivent dans la SIDEBAR (haut / pied de page) —
+        # plus de topbar, le contenu principal gagne toute la hauteur (~60 px).
+        self.search_edit = QLineEdit()
+        self.search_edit.setObjectName("sideSearch")
+        self.search_edit.setPlaceholderText(tr("search.placeholder"))
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setToolTip(tr("topbar.search.hint"))
+        self.search_edit.returnPressed.connect(self._on_search_edit_return)
+        self.search_btn = self.search_edit  # compat : la sidebar héberge ce widget
         self.daemon_label = QPushButton("")
         self.daemon_label.setObjectName("daemonPill")
         self.daemon_label.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -185,6 +187,7 @@ class MainWindow(QMainWindow):
             search_btn=self.search_btn,
             daemon_btn=self.daemon_label,
         )
+        self.sidebar.search_icon_clicked.connect(self._open_palette)  # rail : loupe -> palette
         body.addWidget(self.sidebar)
 
         # cote contenu : les vues empilees directement, sans header de page
@@ -537,6 +540,12 @@ class MainWindow(QMainWindow):
             local.append(TorrentResult(title=entry.get("title", ""), uri=uri, media_type="torrent",
                                        extra={**entry, "local": True}))
         return local
+
+    def _on_search_edit_return(self) -> None:
+        """Entrée dans le champ de la sidebar : lance la recherche et vide le champ."""
+        query = self.search_edit.text()
+        self.search_edit.clear()
+        self._on_global_search(query)
 
     def _on_global_search(self, query: str = "") -> None:
         query = query.strip()
