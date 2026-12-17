@@ -34,20 +34,20 @@ from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compo
 # ne connaît que ces deux kinds (api/movies/lists, api/shows/lists).
 LISTS_BY_KIND = {
     "movies": [
+        ("catalog.list.movies.now_playing", "now_playing"),  # defaut : sorties recentes
         ("catalog.list.movies.popular", "popular"),
         ("catalog.list.movies.trending", "trending"),
         ("catalog.list.movies.top_rated", "top_rated"),
-        ("catalog.list.movies.now_playing", "now_playing"),
         ("catalog.list.movies.upcoming", "upcoming"),
         ("catalog.list.movies.trakt_trending", "trakt:trending"),
         ("catalog.list.movies.trakt_anticipated", "trakt:anticipated"),
         ("catalog.list.by_genre", "by_genre"),  # filtrage serveur explicite (il faut un genre)
     ],
     "shows": [
+        ("catalog.list.shows.on_the_air", "on_the_air"),  # defaut : sorties recentes
         ("catalog.list.shows.popular", "popular"),
         ("catalog.list.shows.trending", "trending"),
         ("catalog.list.shows.top_rated", "top_rated"),
-        ("catalog.list.shows.on_the_air", "on_the_air"),
         ("catalog.list.shows.trakt_trending", "trakt:trending"),
         ("catalog.list.shows.trakt_watched", "trakt:watched"),
         ("catalog.list.by_genre", "by_genre"),  # filtrage serveur explicite (il faut un genre)
@@ -381,7 +381,18 @@ class CatalogueWidget(QWidget):
         bar.addWidget(self.prev_btn)
         bar.addWidget(self.page_label)
         bar.addWidget(self.next_btn)
-        self.stack.addWidget(left)
+        self.content_page = left
+        self.stack.addWidget(self.content_page)
+        # page skeletons shimmer pendant le chargement (meme pattern que search_tab)
+        from .skeleton import skeleton_row
+        self.skel_page = QWidget()
+        sklay = QVBoxLayout(self.skel_page)
+        sklay.setContentsMargins(0, 0, 0, 0)
+        sklay.setSpacing(16)
+        sklay.addWidget(skeleton_row(10))
+        sklay.addWidget(skeleton_row(10))
+        sklay.addStretch(1)
+        self.stack.addWidget(self.skel_page)
         # pas de reload() ici : le chargement est lazy (ensure_loaded à l'ouverture de l'onglet)
         self._genre_worker: _ListWorker | None = None
         self._start_genres()  # genres /api/{kind}/genres en arriere-plan (cache par kind)
@@ -613,6 +624,7 @@ class CatalogueWidget(QWidget):
             self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
             self._thumb_items.clear()
             self.count_label.setText(tr("catalog.loading"))
+            self.stack.setCurrentWidget(self.skel_page)  # skeletons tant que pas charge
         self.list_filter.setEnabled(False)
         worker = _ListWorker(fn)
         worker.done.connect(lambda result, first=first: self._on_server_page(result, first))
@@ -804,6 +816,7 @@ class CatalogueWidget(QWidget):
                                   hover=hover, meta=card_meta(r), **card_flags(r)))
 
     def _render_page(self) -> None:
+        self.stack.setCurrentWidget(self.content_page)  # resultats recus/erreur -> plus de skeletons
         items = self._filtered()
         pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
         self.page = min(self.page, pages - 1)

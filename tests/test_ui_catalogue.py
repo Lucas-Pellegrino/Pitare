@@ -272,6 +272,30 @@ def test_count_label_visible_at_narrow_width(app, catalogue):
     catalogue.close()
 
 
+def test_default_list_is_recent_releases(app, catalogue):
+    """La liste par defaut de chaque onglet est la 1re entree du combobox :
+    sorties recentes (now_playing films / on_the_air series)."""
+    from pitare.i18n import tr
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    assert LISTS_BY_KIND["movies"][0][1] == "now_playing"
+    assert LISTS_BY_KIND["shows"][0][1] == "on_the_air"
+    assert catalogue.list_filter.currentIndex() == 0
+    assert catalogue.list_filter.currentText() == tr("catalog.list.movies.now_playing")
+
+
+def test_skeleton_page_shown_while_loading(app, tmp_path, monkeypatch):
+    """Pendant le 1er chargement, le stack affiche la page skeletons ; a reception
+    de la page, il revient sur la page contenu."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    client = FakeClient()
+    w = CatalogueWidget(client)
+    w.ensure_loaded()
+    assert w.stack.currentWidget() is w.skel_page  # chargement en cours -> skeletons
+    _wait_loaded(w)
+    assert w.stack.currentWidget() is w.content_page
+    w.stop(); w.close(); w.deleteLater()
+
+
 def test_list_combo_has_trending_and_trakt(app, catalogue):
     from pitare.ui.catalogue import LISTS_BY_KIND
     names = [n for _, n in LISTS_BY_KIND["movies"]]
