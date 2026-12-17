@@ -33,6 +33,7 @@ QDialog {{
 
 /* --- typographie --- */
 QLabel#title {{ font-size: {ty['section']}px; font-weight: 700; color: {t['text']}; }}
+QLabel#queryTitle {{ font-size: {ty['meta']}px; font-weight: 700; color: {t['text']}; }}
 QLabel#sectionLabel {{
     font-size: {ty['caption']}px;
     font-weight: 700;

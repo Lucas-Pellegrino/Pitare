@@ -152,8 +152,13 @@ class SearchTab(QWidget):
         bar = QHBoxLayout()
         bar.setSpacing(8)
         # A1 : un seul champ de recherche (la barre globale de la fenetre) —
-        # pas de doublon ici. La requete courante est portee par current_query.
+        # pas de doublon ici. La requete courante est portee par current_query
+        # et affichée en clair en tête de la page résultats (query_label).
         self.current_query = ""
+        self.query_label = QLabel("")
+        self.query_label.setObjectName("queryTitle")
+        self.query_label.setVisible(False)
+        bar.addWidget(self.query_label)
         bar.addStretch(1)
         self.cancel_btn = QPushButton(tr("search.cancel"))
         self.cancel_btn.setObjectName("secondary")
@@ -1141,6 +1146,12 @@ class SearchTab(QWidget):
 
     def _render(self) -> None:
         has = self._any_results()
+        # requête active affichée en tête de page (une fois la recherche lancée)
+        if self._searched and self.current_query:
+            self.query_label.setText(tr("search.results_for").format(q=self.current_query))
+            self.query_label.setVisible(True)
+        else:
+            self.query_label.setVisible(False)
         self.scroll.setVisible(has)
         self.skeletons.setVisible(self._loading and not has)  # shimmer pendant la recherche
         # l'empty state n'apparait qu'après une recherche terminée sans résultat (ni en chargement)

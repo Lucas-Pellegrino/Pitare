@@ -194,3 +194,15 @@ def test_home_recent_chip_click_runs_search(app, monkeypatch):
     tab._recent_chip_buttons[0].click()
     assert calls == ["dune"]
     tab.close()
+
+
+def test_query_label_shows_active_query(app):
+    """Après une recherche, la requête active est affichée en haut de l'onglet."""
+    tab = SearchTab(FakeClient(), FakeLibrary())
+    tab.show()
+    assert not tab.query_label.isVisibleTo(tab)  # pas de recherche -> caché
+    tab.run_search("big buck bunny")
+    assert tab.query_label.isVisibleTo(tab)
+    assert "big buck bunny" in tab.query_label.text()
+    tab.stop()
+    tab.close()
