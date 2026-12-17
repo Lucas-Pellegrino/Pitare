@@ -404,8 +404,9 @@ def main() -> int:
     window.anime_tab.filters_btn.setChecked(False)
     pump(app, 60)
 
-    # 07j: onglet anime, liste TMDB « Sorties récentes » (patch 0004 : /api/discover/params
+    # 07j: onglet anime, liste « Sorties récentes » (patch 0004 : /api/discover/params
     # + /api/shows/discover 200 quand with_keywords est présent)
+    import pitare.ui.anime_tab as anime_tab_mod
     tmdb_idx = [k for k, *_ in anime_tab_mod.LISTS].index("anime.list.tmdb_recent")
     window.anime_tab.list_filter.setCurrentIndex(tmdb_idx)
     wait_worker(window.anime_tab._worker, 8000)
