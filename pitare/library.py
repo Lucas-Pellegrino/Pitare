@@ -167,25 +167,13 @@ class Library:
         """Retourne l'entree oeuvre (la cree vide en memoire si absente)."""
         w = self.data["works"].get(work_key)
         if w is None:
-            w = {"work_key": work_key, "favorite": False, "tracking": False,
-                 "watched_episodes": [], "added": time.time()}
+            w = {"work_key": work_key, "watched_episodes": [], "added": time.time()}
             self.data["works"][work_key] = w
         return w
 
     def works(self) -> list[dict]:
         items = list(self.data["works"].values())
         return sorted(items, key=lambda w: w.get("last_updated") or w.get("added") or 0, reverse=True)
-
-    def _set_work_flag(self, work_key: str, flag: str, on: bool, **meta) -> None:
-        w = self.work(work_key)
-        w[flag] = bool(on)
-        for k, v in meta.items():
-            if v:
-                w[k] = v
-        self.save()
-
-    def set_favorite(self, work_key: str, on: bool, **meta) -> None:
-        self._set_work_flag(work_key, "favorite", on, **meta)
 
     @staticmethod
     def _alias_keys(work_key: str) -> list[str]:
@@ -199,12 +187,6 @@ class Library:
             keys.append("tmdb:tv:" + work_key[len("tmdb:movie:") :])
         return keys
 
-    def is_favorite_key(self, work_key: str) -> bool:
-        return any(bool(self.data["works"].get(k, {}).get("favorite")) for k in self._alias_keys(work_key))
-
-    def set_tracking(self, work_key: str, on: bool, **meta) -> None:
-        self._set_work_flag(work_key, "tracking", on, **meta)
-
     def set_tmdb_id(self, work_key: str, tmdb_id: int) -> None:
         """Persiste le tmdb_id d'une œuvre. Appelé depuis un worker."""
         if not tmdb_id:
@@ -214,9 +196,6 @@ class Library:
             if int(w.get("tmdb_id") or 0) != tmdb_id:
                 w["tmdb_id"] = int(tmdb_id)
                 self._save_locked()
-
-    def is_tracking(self, work_key: str) -> bool:
-        return any(bool(self.data["works"].get(k, {}).get("tracking")) for k in self._alias_keys(work_key))
 
     def mark_episode_watched(self, work_key: str, season: int, episode: int) -> None:
         w = self.work(work_key)

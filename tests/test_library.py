@@ -68,13 +68,16 @@ def test_alias_lecture_cles_legacy(tmp_path):
     """Une œuvre enregistrée avant 2026-12-15 sous tmdb:movie:<id> (type 'show')
     reste lisible sous sa clé canonique tmdb:tv:<id> ; l'écriture reste canonique."""
     lib = Library(tmp_path / "library.json")
-    lib.set_favorite("tmdb:movie:42", True)
     lib.mark_episode_watched("tmdb:movie:42", 1, 1)
-    assert lib.is_favorite_key("tmdb:tv:42")
     assert lib.is_episode_watched("tmdb:tv:42", 1, 1)
     assert lib.next_unwatched_episode("tmdb:tv:42", [{"season_number": 1, "episode_count": 2}]) == (1, 2)
-    lib.set_tracking("tmdb:tv:42", True)
-    assert lib.is_tracking("tmdb:tv:42") and "tmdb:tv:42" in lib.data["works"]
+
+
+def test_no_favorite_tracking_flags(tmp_path):
+    """Les flags favori/suivi locaux ont été supprimés (daemon = source de vérité)."""
+    lib = Library(tmp_path / "library.json")
+    for name in ("set_favorite", "is_favorite_key", "set_tracking", "is_tracking", "_set_work_flag"):
+        assert not hasattr(lib, name), name
 
 
 def test_persistence(tmp_path):
@@ -113,20 +116,15 @@ def test_parse_work_key():
     assert parse_work_key("tmdb:tv:abc") == (None, 0, 0)  # id non numérique -> ignoré
 
 
-def test_work_favorite_tracking_roundtrip(tmp_path):
+def test_work_metadata_roundtrip_sans_flags(tmp_path):
     path = tmp_path / "library.json"
     lib = Library(path)
-    lib.set_favorite("tmdb:tv:1399", True, title="GoT", kind="tv", tmdb_id=1399)
-    lib.set_tracking("tmdb:tv:1399", True)
-    assert lib.is_favorite_key("tmdb:tv:1399")
-    assert lib.is_tracking("tmdb:tv:1399")
+    lib.record_play("magnet:g", "GoT", 0.1, extra={"work_key": "tmdb:tv:1399", "title": "GoT", "kind": "tv", "tmdb_id": 1399})
     lib2 = Library(path)
     w = lib2.work("tmdb:tv:1399")
-    assert w["favorite"] is True and w["tracking"] is True
     assert w["title"] == "GoT" and w["kind"] == "tv" and w["tmdb_id"] == 1399
     assert w["work_key"] == "tmdb:tv:1399"
-    lib2.set_favorite("tmdb:tv:1399", False)
-    assert not lib2.is_favorite_key("tmdb:tv:1399")
+    assert "favorite" not in w and "tracking" not in w
 
 
 def test_episode_watched_marks(tmp_path):
@@ -206,15 +204,12 @@ def test_remove_work_cascades_history(tmp_path):
     lib = Library(tmp_path / "library.json")
     lib.record_play("magnet:e1", "GoT S01E01", 1.0, extra={"work_key": "tmdb:tv:1399", "season": 1, "episode": 1})
     lib.record_play("magnet:x", "Autre film", 0.3, extra={"work_key": "tmdb:movie:9"})
-    lib.set_favorite("tmdb:tv:1399", True, title="GoT")
     lib.mark_episode_watched("tmdb:tv:1399", 1, 1)
     lib.remove_work("tmdb:tv:1399")
     assert "tmdb:tv:1399" not in lib.data["works"]
     # les entrées d'historique rattachées à l'œuvre sont supprimées aussi
     assert all(e.get("work_key") != "tmdb:tv:1399" for e in lib.history())
     assert len(lib.history()) == 1  # l'autre œuvre est conservée
-    lib2 = Library(tmp_path / "library.json")
-    assert not lib2.is_favorite_key("tmdb:tv:1399")
 
 
 def test_remove_work_keeps_history_if_asked(tmp_path):
