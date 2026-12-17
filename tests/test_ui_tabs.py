@@ -435,25 +435,6 @@ def test_catalogue_lists_grid_and_drill_down(app):
     tab_series.stop()
 
 
-def test_mini_player_time_and_position(app):
-    from PySide6.QtWidgets import QLabel
-
-    from pitare.ui.mini_player import MiniPlayer
-
-    mini = MiniPlayer()
-    mini.set_time(75, 2700)
-    assert mini.findChild(QLabel, "timeCur").text() == "1:15"
-    assert mini.findChild(QLabel, "timeDur").text() == "45:00"
-    mini.set_time(0, 0)
-    assert mini.findChild(QLabel, "timeCur").text() == "0:00"
-    assert mini.findChild(QLabel, "timeDur").isHidden()  # duree inconnue : masque
-    seeked = []
-    mini.seeked.connect(lambda p: seeked.append(p))
-    mini.set_position(0.5)
-    assert mini.progress.value() == 500
-    assert seeked == []  # pas de seek emis par la mise a jour de position
-
-
 def test_main_window_builds_with_tabs(app):
     from pitare.config import load_settings
     from pitare.player import Player
@@ -739,7 +720,7 @@ def test_detail_streams_table_gets_vertical_space(app):
 
 def test_play_failure_does_not_auto_fallback(app, monkeypatch):
     """Un stream mort affiche l'erreur : PAS de repli automatique sur le stream suivant."""
-    monkeypatch.setattr("pitare.ui.main_window.download_subtitle", lambda *a, **k: None)
+    monkeypatch.setattr("pitare.ui.main_window.search_subtitles", lambda *a, **k: [])
     from pitare.config import load_settings
     from pitare.daemon.client import DaemonError
     from pitare.player import Player

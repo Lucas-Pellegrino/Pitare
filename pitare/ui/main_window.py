@@ -43,7 +43,6 @@ from .downloads_view import DownloadsView
 from .library_view import LibraryView
 from .media_detail_page import MediaDetailPage
 from .mini_player import MiniPlayer
-from .queue_panel import QueuePanel
 from .search_tab import SearchTab
 from .sidebar import NavSidebar
 from .theme import shadow
@@ -86,6 +85,7 @@ class _PlayWorker(QThread):
 
 
 class MainWindow(QMainWindow):
+    _sub_candidates_ready = Signal(list)  # émis depuis le thread de recherche, slot dans le thread UI
     def __init__(self, settings: Settings, client: ElementumClient, player: Player, manager=None) -> None:
         super().__init__()
         self.settings = settings
@@ -215,6 +215,14 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.anime_tab)
 
         self.downloads = DownloadsView(client)
+        self.downloads.queue_play_at.connect(self._play_queued)
+        self.downloads.queue_removed.connect(self._remove_queued)
+        self.downloads.queue_cleared.connect(self._clear_queue)
+        self.downloads.reopen_playback.connect(self._reopen_player)
+        self.downloads.kill_player.connect(self._kill_player)
+        self.downloads.stop_playback.connect(self._stop_session)
+        self.downloads.pick_subtitles.connect(self._pick_subtitles_for_current)
+        self._sub_candidates_ready.connect(self._on_sub_candidates)
         self.stack.addWidget(self.downloads)
 
         self.library_view = LibraryView(self.library, client)
@@ -252,15 +260,9 @@ class MainWindow(QMainWindow):
         body.setStretchFactor(1, 1)
 
         self.mini = MiniPlayer(settings.theme)
-        self.mini.play_pause_clicked.connect(self._toggle_pause)
-        self.mini.stop_clicked.connect(self._on_stop)
-        self.mini.next_clicked.connect(self._play_next)
-        self.mini.prev_clicked.connect(self._play_prev)
-        self.mini.seeked.connect(self._on_seek)
-        self.mini.volume_changed.connect(self._on_volume)
-        self.mini.speed_changed.connect(self._on_speed)
-        self.mini.fullscreen_clicked.connect(self._on_fullscreen)
-        self.mini.queue_clicked.connect(self._toggle_queue_panel)
+        self.mini.reopen_clicked.connect(self._reopen_player)
+        self.mini.kill_clicked.connect(self._kill_player)
+        self.mini.info_clicked.connect(self._show_playback_in_downloads)
         root.addWidget(self.mini)
 
         # vignette du mini-lecteur : loader dedie (cache disque partage "thumbs")
@@ -268,11 +270,7 @@ class MainWindow(QMainWindow):
         self._mini_thumb_key = ""
         self._mini_thumbs.loaded.connect(self._on_mini_thumb)
 
-        # panneau file d'attente flottant (bas droite, au-dessus du mini-lecteur)
-        self.queue_panel = QueuePanel(self.centralWidget() or central)
-        self.queue_panel.play_at.connect(self._play_queued)
-        self.queue_panel.removed.connect(self._remove_queued)
-        self.queue_panel.cleared.connect(self._clear_queue)
+        # la file d'attente vit dans la vue téléchargements (self.downloads.queue_panel)
 
         self.setCentralWidget(central)
         self.statusBar().showMessage("")
@@ -285,6 +283,7 @@ class MainWindow(QMainWindow):
         self._graveyard: list = []  # workers annulés : ref gardée jusqu'à leur fin réelle
         self._sub_thread: threading.Thread | None = None  # téléchargement .srt en parallèle du play
         self._sub_path = None
+        self._sub_candidates: list = []
         self._sub_cancel = threading.Event()
         self._sub_timer: QTimer | None = None
         self.destroyed.connect(self._stop_play_workers)  # jamais de QThread detruit en vol
@@ -325,7 +324,6 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+H"), self, activated=lambda: self.sidebar.set_current(4))  # téléchargements
         QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._on_escape)
         QShortcut(QKeySequence("Alt+Left"), self, activated=self._on_alt_left)
-        QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._on_space)
 
         # pas de toast « reprendre » au lancement : la section Reprendre de l'accueil suffit
 
@@ -422,15 +420,6 @@ class MainWindow(QMainWindow):
         if self.stack.currentIndex() == 6:
             self._on_detail_back()
 
-    def _on_space(self) -> None:
-        """Espace : play/pause quand le mini-lecteur est visible (hors saisie texte)."""
-        focus = QApplication.focusWidget()
-        from PySide6.QtWidgets import QAbstractButton
-        if isinstance(focus, (QLineEdit, QComboBox, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QAbstractButton)):
-            return  # Espace sur un bouton = clic du bouton, pas play/pause
-        if self.mini.isVisible():
-            self._toggle_pause()
-
     def paintEvent(self, event) -> None:  # noqa: N802 (override Qt)
         """Peint explicitement le fond fenetre en DÉGRADÉ linéaire vertical
         (win_grad_top -> win_grad_bottom) sur TOUTE la rect, alpha > 0 garanti.
@@ -460,28 +449,6 @@ class MainWindow(QMainWindow):
         super().resizeEvent(event)
         self._layout_busy()
         self.toasts.resize_to_parent()
-        self._layout_queue_panel()
-
-    def _layout_queue_panel(self) -> None:
-        """Ancre le panneau file d'attente en bas a droite, au-dessus du mini-lecteur."""
-        central = self.centralWidget()
-        if central is None or self.queue_panel is None:
-            return
-        r = central.rect()
-        hint = self.queue_panel.sizeHint()
-        pw = max(hint.width(), 340)
-        ph = min(hint.height(), 320)
-        self.queue_panel.setGeometry(r.right() - pw - 16, r.bottom() - self.mini.height() - ph - 12, pw, ph)
-
-    def _toggle_queue_panel(self) -> None:
-        panel = self.queue_panel
-        if panel.isVisible():
-            panel.setVisible(False)
-            return
-        panel.set_queue(self.queue)
-        self._layout_queue_panel()
-        panel.setVisible(True)
-        panel.raise_()
 
     def notify(self, message: str, kind: str = "info", **kw) -> None:
         self.toasts.push(message, kind, **kw)
@@ -817,20 +784,14 @@ class MainWindow(QMainWindow):
         warn(self, tr("play.no_stream_title"), message)
 
     def _sync_queue(self) -> None:
-        """Pousse l'état de self.queue vers le panneau + le compteur du mini-lecteur."""
-        self.queue_panel.set_queue(self.queue)
-        self.mini.set_queue_count(len(self.queue))
+        """Pousse l'état de self.queue vers le panneau file de la vue téléchargements."""
+        self.downloads.set_queue_titles([r.title for r in self.queue])
 
     def _enqueue(self, result: TorrentResult) -> None:
         self.queue.append(result)
         self._sync_queue()
         self.statusBar().showMessage(f"+ file d'attente ({len(self.queue)}) : {result.title}")
         self.notify(tr("toast.queued").format(title=result.title), "info")
-
-    def _play_next(self) -> None:
-        if self.queue:
-            self._play(self.queue.pop(0))
-        self._sync_queue()
 
     def _play_queued(self, i: int) -> None:
         if 0 <= i < len(self.queue):
@@ -846,12 +807,6 @@ class MainWindow(QMainWindow):
     def _clear_queue(self) -> None:
         self.queue.clear()
         self._sync_queue()
-
-    def _play_prev(self) -> None:
-        """Bouton precedent : rejoue la lecture precedente de l'historique."""
-        history = self.library.history()
-        if len(history) >= 2:
-            self._play_entry(history[1])
 
     def _media_key_of(self, result: TorrentResult) -> str:
         """Clé d'œuvre d'un résultat de lecture : media_key TMDB, sinon local:<uri>."""
@@ -880,25 +835,12 @@ class MainWindow(QMainWindow):
             return
         if self._play_worker is not None and self._play_worker.isRunning():
             return  # un lancement est déjà en cours (double-clic = double signal) : on ignore
-        sub_lang: str | None = None
-        if ask_sub and self.settings.ask_subtitle_language:
-            from .subtitle_dialog import SubtitleDialog
-
-            dlg = SubtitleDialog(self.settings.subtitle_language, self)
-            if not dlg.exec():
-                return  # annule : pas de lecture
-            sub_lang, remember = dlg.selected()
-            if remember:
-                self.settings.ask_subtitle_language = False
-                if sub_lang:
-                    self.settings.subtitle_language = sub_lang
-                from ..config import save_settings
-
-                save_settings(self.settings)
         self._show_busy(tr("play.loading").format(title=result.title))
-        self._start_play_worker(result, start_percent, sub_lang=sub_lang)
+        # plus de dialogue de langue : la recherche de sous-titres démarre en
+        # parallèle et le picker (si 2+ résultats) s'affiche ensuite.
+        self._start_play_worker(result, start_percent, ask_sub=ask_sub and self.settings.ask_subtitle_language)
 
-    def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None, sub_lang: str | None = None) -> None:
+    def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None, ask_sub: bool = True) -> None:
         tmdb_id = result.extra.get("tmdb_id") or 0
         mt = normalize_media_type(result.media_type)
         season = result.extra.get("season")
@@ -917,23 +859,25 @@ class MainWindow(QMainWindow):
         self._sub_cancel.set()
         self._sub_cancel = threading.Event()
         self._sub_path = None
+        self._sub_candidates = []
         sub_cancel = self._sub_cancel
         _log = logging.getLogger("pitare")
 
         def _sub_job():
             try:
-                # sub_lang == "" : « Sans sous-titres » choisi explicitement -> rien télécharger
-                langs = resolve_languages(sub_lang, self.settings.subtitle_language,
+                if not ask_sub:
+                    return  # « ne plus proposer au lancement » : aucun sous-titre auto
+                langs = resolve_languages(None, self.settings.subtitle_language,
                                           self.settings.subtitle_fallback_language)
                 if not langs:
                     return
-                # search_name propre construit depuis la fiche (ex: "Serie S02E02") :
-                # le titre brut du torrent peut être en numérotation absolue ("- 27"),
-                # que guessit interprète comme S01E27 -> mauvais épisode côté sous-titres
+                # search_name propre depuis la fiche (ex. "Serie S02E02") : le titre brut
+                # du torrent peut être en numérotation absolue, lu S01E27 par guessit.
                 extra = result.extra if isinstance(result.extra, dict) else {}
                 search_name = subtitle_search_name(extra)
-                _log.info("sub job: thread lance pour %r (search_name=%r langs=%s)", result.title, search_name, langs)
-                p = download_subtitle(
+                _log.info("sub job: recherche pour %r (search_name=%r langs=%s)", result.title, search_name, langs)
+                self.notify(tr("toast.subtitle_searching"), "info")
+                candidates = search_subtitles(
                     result.title,
                     langs,
                     Path(default_config_dir() / "subtitles"),
@@ -941,9 +885,12 @@ class MainWindow(QMainWindow):
                     self.settings.opensubtitles_password,
                     search_name=search_name,
                 )
-                if not sub_cancel.is_set():
-                    self._sub_path = p
-                _log.info("sub job: termine pour %r -> %s", result.title, p)
+                if sub_cancel.is_set():
+                    return
+                self._sub_candidates = candidates
+                # remontée dans le thread UI : le picker est un QDialog
+                self._sub_candidates_ready.emit(list(candidates))
+                _log.info("sub job: %d candidat(s) pour %r", len(candidates), result.title)
             except Exception as exc:
                 _log.warning("sub job echoue pour %r: %s", result.title, exc)
 
@@ -951,13 +898,13 @@ class MainWindow(QMainWindow):
         self._sub_thread.start()
 
         def fn(progress_cb=lambda s: None):
-            _log.info("play worker: title=%r sub_lang=%s langs_settings=%s/%s ask=%s",
-                      result.title, sub_lang, self.settings.subtitle_language,
-                      self.settings.subtitle_fallback_language, self.settings.ask_subtitle_language)
+            _log.info("play worker: title=%r langs_settings=%s/%s ask_sub=%s",
+                      result.title, self.settings.subtitle_language,
+                      self.settings.subtitle_fallback_language, ask_sub)
             session = self.client.play(result.uri, tmdb_id, kind, season, episode,
                                        file_index=file_index, info_hash=info_hash,
                                        progress_cb=progress_cb)
-            return session, self._sub_path  # le .srt arrive en parallèle, peut ne pas etre pret
+            return session, None  # le .srt (picker) arrive en parallèle, sub-add à chaud ensuite
 
         worker = _PlayWorker(fn)
         self._play_generation += 1
@@ -983,7 +930,8 @@ class MainWindow(QMainWindow):
         if self._sub_path is not None:
             try:
                 self.player.add_subtitle(str(self._sub_path))
-                self.notify(tr("toast.subtitle").format(lang=self.settings.subtitle_language), "success")
+                lang = Path(self._sub_path).stem.split(".")[-1].upper()
+                self.notify(tr("toast.subtitle").format(lang=lang), "success")
             except Exception:
                 pass
             if self._sub_timer is not None:
@@ -1063,7 +1011,7 @@ class MainWindow(QMainWindow):
         tmdb_id = int(extra.get("tmdb_id") or 0)
         self._mini_thumb_key = f"poster:{tmdb_id}" if tmdb_id else f"mini:{result.title}"
         self._mini_thumbs.request(self._mini_thumb_key, poster_url, result.title)
-        self.mini.set_playing(True)
+        self.mini.set_reopen_enabled(False)  # lecteur vivant : bouton réouvrir inutile
         self.statusBar().showMessage(f"Lecture : {result.title}")
         self.notify(tr("toast.play_started").format(title=result.title), "success")
         self._status_timer.start()
@@ -1098,10 +1046,9 @@ class MainWindow(QMainWindow):
             return
         session, pos, dur = payload
         percent = float(session.get("buffer_progress", 0) or 0)
-        self.mini.set_progress(percent / 100)
+        if self.current is not None:
+            self.downloads.update_playback_detail(session, pos, dur, self._sub_state_label())
         if dur > 0:
-            self.mini.set_time(pos, dur)
-            self.mini.set_position(pos / dur)
             if pos / dur >= 0.98 and self.current is not None and not self._watched_marked:
                 # épisode terminé : marqué vu au niveau œuvre (une seule fois par lecture)
                 key = self._media_key_of(self.current)
@@ -1238,40 +1185,11 @@ class MainWindow(QMainWindow):
         self._auto_next_worker = worker
         worker.start()
 
-    def _toggle_pause(self) -> None:
-        try:
-            paused = self.player.get_property("pause")
-            self.player.pause(not paused)
-            self.mini.set_playing(bool(paused))
-        except PlayerError:
-            pass
-
-    def _on_seek(self, percent: float) -> None:
-        try:
-            self.player.seek(percent)
-        except PlayerError:
-            pass
-
-    def _on_volume(self, volume: int) -> None:
-        try:
-            self.player.set_volume(volume)
-        except PlayerError:
-            pass
-
-    def _on_speed(self, speed: float) -> None:
-        try:
-            self.player.set_speed(speed)
-        except PlayerError:
-            pass
-
-    def _on_fullscreen(self) -> None:
-        try:
-            self.player.toggle_fullscreen()
-        except PlayerError:
-            pass
-
-    def _on_stop(self) -> None:
+    def _on_stop(self, _info_hash: str | None = None) -> None:
+        """Arrêt complet : stop_playback côté daemon + kill du lecteur + mini masquée."""
         self._status_timer.stop()
+        if self._sub_timer is not None:
+            self._sub_timer.stop()
         if self.session_id:
             try:
                 self.client.stop_playback(self.session_id)
@@ -1279,9 +1197,127 @@ class MainWindow(QMainWindow):
                 pass
             self.session_id = None
         self.player.stop()
+        self.mini.set_reopen_enabled(False)
         self.mini.setVisible(False)
         self.statusBar().showMessage(tr("play.stopped"))
         self.current = None
+
+    # alias pour le signal stop_playback(info_hash) de la vue téléchargements
+    _stop_session = _on_stop
+
+    def _reopen_player(self, _info_hash: str | None = None) -> None:
+        """Relance mpv sur le stream_url de la session daemon (toujours vivante
+        après un kill), à la position de reprise connue."""
+        if not self.session_id or self.current is None:
+            return
+        try:
+            session = self.client.playback_status(self.session_id, fast=True)
+        except DaemonError:
+            session = {}
+        stream_url = session.get("stream_url")
+        if not stream_url:
+            self.notify(tr("play.no_stream_body"), "error")
+            return
+        start_percent = resume_percent(self.library, self.current.uri)
+        try:
+            self.player.play(stream_url, self._sub_path, start_percent,
+                             subtitle_lang=self.settings.subtitle_language)
+        except PlayerError as exc:
+            warn(self, tr("player.error_title"), str(exc))
+            return
+        self.mini.set_reopen_enabled(False)
+        self.mini.show_track(self.current.title)
+        self._status_timer.start()
+        self.notify(tr("toast.play_started").format(title=self.current.title), "success")
+
+    def _kill_player(self, _info_hash: str | None = None) -> None:
+        """Ferme UNIQUEMENT le lecteur externe : la session daemon reste vivante,
+        le stream reste bufferisé et le lecteur peut être réouvert."""
+        self._status_timer.stop()
+        self.player.stop()
+        self.mini.set_reopen_enabled(bool(self.session_id))
+        self.statusBar().showMessage(tr("play.player_closed"))
+        self.notify(tr("toast.player_closed"), "info")
+
+    def _show_playback_in_downloads(self) -> None:
+        """Bascule sur la vue téléchargements et sélectionne la ligne du média en cours."""
+        self._switch_stack(3)  # index de self.downloads dans le QStackedWidget
+        self.downloads.refresh()
+        if self.current is not None:
+            info_hash = str(self.current.extra.get("info_hash") or "")
+            self.downloads.select_torrent(info_hash)
+
+    def _sub_state_label(self) -> str:
+        """État lisible des sous-titres pour le panneau détail."""
+        if self._sub_path is not None:
+            return Path(self._sub_path).stem.split(".")[-1].upper()
+        if self._sub_thread is not None and self._sub_thread.is_alive():
+            return tr("toast.subtitle_searching")
+        if self._sub_candidates:
+            return tr("subtitle.pick.title")
+        return "-"
+
+    def _on_sub_candidates(self, candidates: list) -> None:
+        """Slot UI : 0 candidat -> toast ; 1 -> téléchargement direct (auto) ;
+        2+ -> picker trié par pertinence."""
+        if not candidates:
+            self.notify(tr("toast.subtitle_none"), "info")
+            return
+        if len(candidates) == 1:
+            self._download_chosen_job(candidates[0])
+            return
+        from .subtitle_dialog import SubtitlePickerDialog
+
+        dlg = SubtitlePickerDialog(candidates, self)
+        if not dlg.exec():
+            return  # annulé : aucun sous-titre
+        chosen, remember = dlg.selected()
+        if remember:
+            self.settings.ask_subtitle_language = False
+            from ..config import save_settings
+
+            save_settings(self.settings)
+        if chosen is not None:
+            self._download_chosen_job(chosen)
+
+    def _download_chosen_job(self, sub) -> None:
+        """Télécharge le sous-titre choisi en arrière-plan ; _poll_subtitle
+        l'ajoutera à chaud (sub-add) dès qu'il est prêt."""
+        result = self.current
+        if result is None:
+            return
+        sub_cancel = self._sub_cancel
+
+        def job():
+            p = download_chosen(sub, result.title, Path(default_config_dir() / "subtitles"))
+            if not sub_cancel.is_set():
+                self._sub_path = p
+
+        threading.Thread(target=job, daemon=True).start()
+        if self.player.is_playing():
+            if self._sub_timer is None:
+                self._sub_timer = QTimer(self)
+                self._sub_timer.setInterval(500)
+                self._sub_timer.timeout.connect(self._poll_subtitle)
+            self._sub_timer.start()
+
+    def _pick_subtitles_for_current(self, _info_hash: str | None = None) -> None:
+        """Bouton « Choisir les sous-titres » de la vue téléchargements : rouvre le
+        picker avec les derniers candidats trouvés (ou relance une recherche)."""
+        if self._sub_candidates:
+            from .subtitle_dialog import SubtitlePickerDialog
+
+            dlg = SubtitlePickerDialog(self._sub_candidates, self)
+            if dlg.exec():
+                chosen, remember = dlg.selected()
+                if remember:
+                    self.settings.ask_subtitle_language = False
+                    from ..config import save_settings
+
+                    save_settings(self.settings)
+                if chosen is not None:
+                    self._download_chosen_job(chosen)
+
 
     def _propagate_theme(self, theme: str, accent: str | None = None) -> None:
         """Propagates the theme (et l'accent) to every widget that paints pixmaps (cards, placeholders, hero).

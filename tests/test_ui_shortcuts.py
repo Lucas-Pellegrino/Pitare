@@ -111,25 +111,6 @@ def test_ctrl_f_focus_search(app, window, monkeypatch):
     opened[0].close()
 
 
-def test_space_toggles_pause_when_mini_visible(app, window):
-    window.mini.show_track("t")
-    assert window.mini.isVisible()
-    window.setFocus()  # focus hors champ de saisie
-    window._on_space()
-    assert window.player.pause_calls == 1
-
-
-def test_space_ignored_while_typing_in_search(app, window):
-    from PySide6.QtWidgets import QLineEdit
-    field = QLineEdit(window)
-    field.show()
-    field.setFocus()
-    QTest.qWait(20)
-    window._on_space()
-    assert window.player.pause_calls == 0
-    field.close()
-
-
 def test_escape_cancels_busy_overlay_without_stopping(app, window):
     from pitare.ui.main_window import _PlayWorker
 
@@ -253,15 +234,17 @@ def test_alt_left_uses_detail_internal_back(app, window, monkeypatch):
     assert called == [True]
 
 
-def test_enqueue_updates_queue_button_and_entries(app, window):
+def test_enqueue_updates_queue_panel_in_downloads_view(app, window):
+    """La file d'attente vit dans la vue téléchargements (plus de bouton mini)."""
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
-    assert window.mini.queue_btn.text() == "2"
-    assert [window.queue_panel.list.item(i).text() for i in range(window.queue_panel.list.count())] == ["A", "B"]
+    assert window.queue == ["A", "B"] or len(window.queue) == 2
+    panel = window.downloads.queue_panel
+    assert panel.list.count() == 2
+    assert [panel.list.item(i).text() for i in range(panel.list.count())] == ["A", "B"]
     window._clear_queue()
     assert window.queue == []
-    assert window.mini.queue_btn.text() == "0"
-    assert window.queue_panel.list.count() == 0
+    assert panel.list.count() == 0
 
 
 def test_auto_next_episode_uses_current_media_not_detail_page(app, window, monkeypatch):
@@ -333,19 +316,19 @@ def test_no_resume_toast_at_launch(app, window):
     assert not any("Film En Cours" in msg for msg, _ in notified)
 
 
-def test_queue_panel_syncs_with_main_window_queue(app, window):
-    """Lot D : le panneau file d'attente reflete self.queue (ajout/lecture/retrait)."""
+def test_queue_panel_syncs_with_main_window_queue(app, window, monkeypatch):
+    """Le panneau file de la vue téléchargements reflète self.queue (ajout/lecture/retrait)."""
+    monkeypatch.setattr(window, "_play", lambda r, **k: None)
+    panel = window.downloads.queue_panel
     window._enqueue(TorrentResult(title="A", uri="magnet:?a"))
     window._enqueue(TorrentResult(title="B", uri="magnet:?b"))
-    assert window.queue_panel.list.count() == 2
-    assert window.mini.queue_btn.text() == "2"
+    assert panel.list.count() == 2
     window._play_queued(0)
-    assert window.queue_panel.list.count() == 1
-    assert window.queue_panel.list.item(0).text() == "B"
-    window.queue_panel.remove_at(0)  # retrait depuis le panneau -> self.queue aussi
+    assert panel.list.count() == 1
+    assert panel.list.item(0).text() == "B"
+    panel.remove_at(0)  # retrait depuis le panneau -> self.queue aussi
     assert window.queue == []
-    assert window.queue_panel.list.count() == 0
-    assert window.mini.queue_btn.text() == "0"
+    assert panel.list.count() == 0
 
 
 def test_play_done_passes_subtitle_lang_to_player(app, window):

@@ -172,6 +172,14 @@ class DownloadsView(QWidget):
         self.queue_panel.set_queue(items)
         self.queue_panel.setVisible(bool(titles))
 
+    def select_torrent(self, info_hash: str) -> None:
+        """Sélectionne la ligne d'un torrent (par info_hash) et affiche son panneau détail."""
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, 0)
+            if item is not None and (item.data(Qt.ItemDataRole.UserRole) or item.text()) == info_hash:
+                self.table.setCurrentCell(row, 0)
+                return
+
     def _selected_info_hash(self) -> str | None:
         row = self.table.currentRow()
         if row < 0:
