@@ -1,10 +1,10 @@
 """Onglet Recherche unifiée : une requête lance en parallèle TMDB (films/séries),
-AniList (anime), les providers de torrents (recherche brute NDJSON progressive)
+les providers de torrents (recherche brute NDJSON progressive)
 et la bibliothèque locale. La page résultats est une liste de sections
-(Ma bibliothèque / Films & séries / Anime / Torrents) : chaque section
+(Ma bibliothèque / Films & séries / Torrents) : chaque section
 n'apparait que si elle a des résultats.
 
-- carte média/anime -> page detail plein ecran (signal open_media, gérée par MainWindow)
+- carte média -> page detail plein ecran (signal open_media, gérée par MainWindow)
 - carte locale ou torrent brut -> lecture directe (play_requested)
 
 Les recherches tournent dans des QThread (les providers mettent ~30 s,
@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..anime import TmdbResolver, anime_to_result, search_anime
 from ..config import default_config_dir, load_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult, dedup_streams, rank_torrents
 from ..i18n import tr
@@ -52,7 +51,6 @@ from .thumbnails import CARD_SIZE, ThumbnailLoader, card_flags, card_meta, compo
 RAW_HEADER_KEYS = ["raw.col.title", "raw.col.quality", "raw.col.size", "raw.col.seeds", "raw.col.source"]
 RAW_PAGE_SIZE = 50
 RAW_MAX_ROWS = 14  # hauteur max de la table torrents dans la section scrollable
-ANIME_PAGE_SIZE = 8  # nb de résultats AniList demandés par recherche unifiée
 SEARCH_LIMIT = 20  # nb de résultats TMDB par type (movie/show) et par page dans la recherche unifiée
 # colonnes triables : index -> (champ, desc par defaut)
 RAW_SORT_KEYS = {0: ("title", False), 1: ("quality", False), 2: ("size", True), 3: ("seeders", True), 4: ("source", False)}
@@ -117,7 +115,7 @@ class SearchTab(QWidget):
         self.tmdb_results: list[TorrentResult] = []  # films & séries TMDB
         self._tmdb_page = 1  # dernière page TMDB chargée (movie + show)
         self._tmdb_has_more = False  # le daemon a encore des pages (total_pages > page)
-        self.anime_results: list[TorrentResult] = []  # anime AniList
+
         self._local_results: list[TorrentResult] = []  # entrees bibliothèque (recherche globale)
         self._workers: dict[str, _SearchWorker] = {}  # source -> worker en cours
         self._search_gen = 0  # generation de recherche : un worker tmdb_more d'une recherche anterieure ne doit plus rien modifier
@@ -134,7 +132,6 @@ class SearchTab(QWidget):
         self._sort_col = -1
         self._sort_desc = False
         self._excluded_sources = set()  # sources exclues via menu contextuel (lot B)
-        self.resolver = TmdbResolver(client, default_config_dir() / "anime" / "tmdb_cache.json")
         self._theme = "dark"  # propagated via set_theme (F12: card/placeholder contrast)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
@@ -142,7 +139,6 @@ class SearchTab(QWidget):
         # cle vignette -> item de grille, par section (O(1))
         self._local_thumb_items: dict[str, object] = {}
         self._thumb_items: dict[str, object] = {}
-        self._anime_thumb_items: dict[str, object] = {}
         self._home_thumb_items: dict[str, object] = {}
 
         from . import icons as ui_icons
@@ -266,13 +262,6 @@ class SearchTab(QWidget):
         self.media_more_btn.setVisible(False)
         self.media_more_btn.clicked.connect(self._on_media_voir_plus)
         media_v.addWidget(self.media_more_btn)
-
-        self.sec_anime, self.sec_anime_header, anime_v = _make_section("search.section.anime", "anime", allow_grid=True)
-        self.anime_grid = _make_grid()
-        self.anime_grid.clicked.connect(self._on_open_anime)
-        self.anime_grid.itemActivated.connect(self._on_open_anime)  # Entrée clavier
-        anime_v.addWidget(self.anime_grid)
-        self._register_card_grid(self.anime_grid, self._anime_thumb_items, self._anime_chip)
 
         self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents", "raw")
         self.raw_warning = QLabel(tr("search.raw.warning"))
@@ -406,7 +395,7 @@ class SearchTab(QWidget):
         self.home = self._build_home()
         layout.addWidget(self.home, 1)
 
-        for sec in (self.sec_local, self.sec_media, self.sec_anime, self.sec_raw):
+        for sec in (self.sec_local, self.sec_media, self.sec_raw):
             sec.setVisible(False)
 
         # genres TMDB localisés (movies + shows fusionnés, dedup par id) pour le filtre Genre
@@ -445,13 +434,11 @@ class SearchTab(QWidget):
         self.tmdb_results = []
         self._tmdb_page = 1
         self._tmdb_has_more = False
-        self.anime_results = []
         self.retry_btn.setVisible(False)
         self._search_active = True
         self._set_loading(True, tr("search.running"))
         self._render()
         self._spawn("tmdb", _SearchWorker(lambda: self._fetch_tmdb(query, 1)), self._on_tmdb_done)
-        self._spawn("anime", _SearchWorker(lambda: self._fetch_anime(query)), self._on_anime_done)
         self._spawn_raw(query)
 
     def _spawn(self, key: str, worker: _SearchWorker, done_handler) -> None:
@@ -477,18 +464,6 @@ class SearchTab(QWidget):
         worker.progress.connect(self._on_progress)
         worker.partial.connect(self._on_partial)
         self._spawn("raw", worker, self._on_raw_done)
-
-    def _fetch_anime(self, query: str) -> list:
-        """Recherche AniList + resolution TMDB (cache disque) dans le worker."""
-        entries = search_anime(query, per_page=ANIME_PAGE_SIZE)
-        out = []
-        for e in entries:
-            try:
-                tmdb_id = self.resolver.resolve(e)
-            except Exception:
-                tmdb_id = 0
-            out.append(anime_to_result(e, tmdb_id))
-        return out
 
     def _on_done(self, key: str, handler, results: list) -> None:
         from .workers import cancel_worker
@@ -753,10 +728,6 @@ class SearchTab(QWidget):
 
         return items
 
-    def _on_anime_done(self, results: list) -> None:
-        self.anime_results = list(results)
-        self._render()
-
     def _on_raw_done(self, results: list) -> None:
         merged = dedup_streams(list(self.results) + list(results))
         # tri de pertinence à la requête (les partiels NDJSON arrivent en streaming,
@@ -828,7 +799,7 @@ class SearchTab(QWidget):
         self.cancel_btn.setVisible(loading)
         self.progress_bar.setVisible(loading)
         if loading:
-            # TMDB/AniList : pas d'evenements de progression -> barre indeterminee (busy)
+            # TMDB : pas d'evenements de progression -> barre indeterminee (busy)
             self.progress_bar.setRange(0, 0)
             self.count_label.setText(message)
 
@@ -843,7 +814,7 @@ class SearchTab(QWidget):
             w.wait(2000)
 
     def _any_results(self) -> bool:
-        return bool(self._local_results or self.tmdb_results or self.anime_results or self.results)
+        return bool(self._local_results or self.tmdb_results or self.results)
 
     # --- écran d'accueil (aucune recherche lancée) ----------------------------
 
@@ -1152,10 +1123,6 @@ class SearchTab(QWidget):
         )
         # « Voir plus » visible s'il reste des pages TMDB (et hors chargement)
         self.media_more_btn.setVisible(self._searched and self._tmdb_has_more and not self._loading)
-        self._render_grid_section(
-            "anime", self.sec_anime, self.anime_grid, self.anime_results,
-            self._anime_thumb_items, "search.section.anime", self._anime_chip,
-        )
         self._render_raw()
         if not self._loading:
             parts = []
@@ -1163,8 +1130,6 @@ class SearchTab(QWidget):
                 parts.append(tr("search.summary.local").format(n=len(self._local_results)))
             if self.tmdb_results:
                 parts.append(tr("search.summary.media").format(n=len(self.tmdb_results)))
-            if self.anime_results:
-                parts.append(tr("search.summary.anime").format(n=len(self.anime_results)))
             if self.results:
                 parts.append(tr("search.summary.torrents").format(n=len(self._sorted())))  # compte apres filtres
             self.count_label.setText(" · ".join(parts))
@@ -1177,12 +1142,6 @@ class SearchTab(QWidget):
         if SearchTab._year_of(r):
             return ""  # l'année a son propre badge (year=) en haut à droite
         return r.media_type or ""
-
-    @staticmethod
-    def _anime_chip(r: TorrentResult) -> str:
-        if isinstance(r.extra, dict):
-            return str(r.extra.get("format") or "")  # l’année passe par year=
-        return ""
 
     def _register_card_grid(self, grid, thumb_map, chip_fn) -> None:
         """Enregistre une grille de cards : hover = overlay + meta (2026-12-13), avec
@@ -1325,7 +1284,6 @@ class SearchTab(QWidget):
         grid = {
             "local": self.local_grid,
             "media": self.grid,
-            "anime": self.anime_grid,
             "home_trends": self.trend_grid,
         }.get(key)
         if grid is None:
@@ -1349,7 +1307,6 @@ class SearchTab(QWidget):
         for key, grid, items in (
             ("local", self.local_grid, self._local_results),
             ("media", self.grid, self._filtered_tmdb()),
-            ("anime", self.anime_grid, self.anime_results),
         ):
             n = len(items)
             if not n or self._collapsed.get(key):
@@ -1514,7 +1471,7 @@ class SearchTab(QWidget):
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
             if has_media_identity(result):
-                self.open_media.emit(result)  # œuvre identifiée (TMDB/AniList) : ouvrir la fiche
+                self.open_media.emit(result)  # œuvre identifiée (TMDB) : ouvrir la fiche
             elif result.uri:
                 self.play_requested.emit(result)  # torrent brut local : lecture directe
             else:
@@ -1529,16 +1486,6 @@ class SearchTab(QWidget):
         result = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(result, TorrentResult):
             self.open_media.emit(result)  # la page detail appartient a MainWindow
-
-    def _on_open_anime(self) -> None:
-        if not self._claim_open("anime"):
-            return
-        item = self.anime_grid.currentItem()
-        if item is None:
-            return
-        result = item.data(Qt.ItemDataRole.UserRole)
-        if isinstance(result, TorrentResult):
-            self.open_media.emit(result)
 
     def _on_open_raw(self) -> None:
         if not self._claim_open("raw"):
