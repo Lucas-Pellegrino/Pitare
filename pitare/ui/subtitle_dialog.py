@@ -1,54 +1,67 @@
-"""Dialogue de choix de la langue des sous-titres au lancement d'un stream."""
-
+"""Picker de sous-titres : au lancement d'un stream, propose tous les sous-titres
+trouvés (triés par pertinence) et laisse l'utilisateur choisir — plus de
+sélection automatique."""
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
-    QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFormLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QVBoxLayout,
 )
 
 from ..i18n import tr
 
-LANGS = [
-    ("Français", "fr"),
-    ("English", "en"),
-    ("Español", "es"),
-    ("Deutsch", "de"),
-    ("Italiano", "it"),
-    ("Português", "pt"),
-]
+
+def candidate_label(sub) -> str:
+    """Ligne lisible d'un candidat : 'FR · opensubtitles · score 88 · HI'."""
+    lang = getattr(getattr(sub, "language", None), "alpha2", "?").upper()
+    provider = getattr(sub, "provider_name", "") or "?"
+    score = getattr(sub, "score", 0) or 0
+    hi = " · HI" if getattr(sub, "hearing_impaired", False) else ""
+    return f"{lang} · {provider} · {tr('subtitle.pick.score')}{score}{hi}"
 
 
-class SubtitleDialog(QDialog):
-    def __init__(self, current_lang: str = "fr", parent=None) -> None:
+class SubtitlePickerDialog(QDialog):
+    """Liste les candidats trouvés, triés par score décroissant, meilleur
+    pré-sélectionné ; « Aucun sous-titre » en dernier ; case « ne plus proposer »."""
+
+    def __init__(self, candidates: list, parent=None) -> None:
         super().__init__(parent)
         from .theme import apply_dialog_shadow
 
         apply_dialog_shadow(self)
-        self.setWindowTitle(tr("subtitle.ask.title"))
+        self.setWindowTitle(tr("subtitle.pick.title"))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
-        title = QLabel(tr("subtitle.ask.title"))
+        title = QLabel(tr("subtitle.pick.title"))
         title.setObjectName("title")
         layout.addWidget(title)
-        form = QFormLayout()
-        self.lang = QComboBox()
-        for name, code in LANGS:
-            self.lang.addItem(name, code)
-        self.lang.addItem(tr("subtitle.lang.none"), "")
-        idx = self.lang.findData(current_lang)
-        self.lang.setCurrentIndex(idx if idx >= 0 else 0)
-        form.addRow(tr("subtitle.ask.label"), self.lang)
-        layout.addLayout(form)
-        self.remember = QCheckBox(tr("subtitle.ask.remember"))
+
+        self.list = QListWidget()
+        for sub in sorted(candidates, key=lambda s: getattr(s, "score", 0) or 0, reverse=True):
+            item = QListWidgetItem(candidate_label(sub))
+            item.setData(Qt.ItemDataRole.UserRole, sub)
+            self.list.addItem(item)
+        none_item = QListWidgetItem(tr("subtitle.pick.none"))
+        none_item.setData(Qt.ItemDataRole.UserRole, None)
+        self.list.addItem(none_item)
+        if self.list.count() > 1:
+            self.list.setCurrentRow(0)  # meilleur score pré-sélectionné
+        else:
+            self.list.setCurrentRow(self.list.count() - 1)  # que « Aucun » -> pré-sélectionné
+        self.list.setMinimumWidth(420)
+        layout.addWidget(self.list)
+
+        self.remember = QCheckBox(tr("subtitle.pick.remember"))
         layout.addWidget(self.remember)
+
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -56,6 +69,8 @@ class SubtitleDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
-    def selected(self) -> tuple[str, bool]:
-        """(code langue, "" = aucun sous-titre ; memoriser le choix)."""
-        return self.lang.currentData() or "", self.remember.isChecked()
+    def selected(self) -> tuple[object | None, bool]:
+        """(candidat choisi, None = « Aucun sous-titre » ; ne-plus-proposer)."""
+        item = self.list.currentItem()
+        cand = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return cand, self.remember.isChecked()
