@@ -335,6 +335,11 @@ class CommandPalette(QDialog):
                 if label:
                     icon = "play" if action == "resume" else ("x" if action == "clear_queue" else GOTO_ICONS.get(arg, "clock") if action == "goto" else "clock")
                     self._add_item("action", (action, arg), label, icon_name=icon)
+        recent_searches = getattr(self.main.settings, "recent_searches", []) or []
+        if recent_searches:
+            self._add_header(tr("palette.section.recent_searches"))
+            for q in recent_searches:
+                self._add_item("search", q, q, icon_name="clock")
         self._add_header(tr("palette.section.actions"))
         entries = self.main.library.resumable_entries()
         if entries:
@@ -482,7 +487,7 @@ class CommandPalette(QDialog):
         elif kind == "torrent":
             self.accept()
             self.main._play(payload)
-        elif kind == "all":
+        elif kind in ("all", "search"):
             query = str(payload)
             self.accept()
             self.main.sidebar.set_current(0)

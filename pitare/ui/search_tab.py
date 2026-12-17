@@ -105,10 +105,11 @@ class SearchTab(QWidget):
     enqueue_requested = Signal(object)  # meme stream, pour la file d'attente
     open_media = Signal(object)  # TorrentResult (fiche media) -> page detail partagee de MainWindow
 
-    def __init__(self, client: ElementumClient, library=None) -> None:
+    def __init__(self, client: ElementumClient, library=None, settings=None) -> None:
         super().__init__()
         self.client = client
         self.library = library  # Library pour la section "Reprendre la lecture" de l'accueil
+        self._settings = settings  # Settings vivantes (historique des recherches) ; None -> rechargé au besoin
         self._searched = False  # une recherche a ete lancee -> l'accueil est masque
         self._home_loaded = False
         self.results: list[TorrentResult] = []  # torrents bruts (section Torrents)
@@ -411,7 +412,20 @@ class SearchTab(QWidget):
         self.current_query = query
         self._searched = True
         self.home.setVisible(False)
+        self._record_recent(query)
         self._on_search(keep_local=True)
+
+    def _record_recent(self, query: str) -> None:
+        """Enregistre la requête dans l'historique (settings.recent_searches, persistant)."""
+        from ..config import record_search
+        q = (query or "").strip()
+        if not q:
+            return
+        settings = self._settings
+        if settings is None:
+            settings = load_settings()
+            self._settings = settings
+        record_search(settings, q, default_config_dir() / "settings.json")
 
     # --- lancement parallèle des sources ------------------------------------
 
@@ -862,6 +876,26 @@ class SearchTab(QWidget):
         self.resume_play_btn.setObjectName("primary")
         self.resume_play_btn.clicked.connect(self._on_resume_hero_clicked)
         self.resume_hero.actions_row.addWidget(self.resume_play_btn)
+
+        # recherches récentes (historique) avant les suggestions statiques
+        self._recent_chip_buttons = []
+        _settings = self._settings if self._settings is not None else load_settings()
+        _recent = list(getattr(_settings, "recent_searches", []) or [])[:6]
+        if _recent:
+            recent_label = QLabel(tr("home.recent_searches"))
+            recent_label.setObjectName("subtitle")
+            v.addWidget(recent_label)
+            recent_row = QHBoxLayout()
+            recent_row.setSpacing(8)
+            for q in _recent:
+                b = QPushButton(q)
+                b.setObjectName("chipSoft")
+                b.setToolTip(tr("topbar.search.hint"))
+                b.clicked.connect(lambda _checked=False, q=q: self.run_search(q))
+                recent_row.addWidget(b)
+                self._recent_chip_buttons.append(b)
+            recent_row.addStretch(1)
+            v.addLayout(recent_row)
 
         chips_label = QLabel(tr("home.chips"))
         chips_label.setObjectName("subtitle")

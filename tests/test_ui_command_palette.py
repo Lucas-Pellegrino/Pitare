@@ -423,3 +423,32 @@ def test_palette_identified_local_result_is_media(app, window, monkeypatch):
     assert added_media == [result]
     assert added_torrent == []
     pal.close()
+
+
+def test_palette_recent_searches_section(app, window):
+    """Requête vide : une section 'Recherches récentes' liste settings.recent_searches (kind 'search')."""
+    window.settings.recent_searches = ["big buck bunny", "debian"]
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    items = [pal.list.item(i).data(Qt.ItemDataRole.UserRole) for i in range(pal.list.count())]
+    searches = [d[1] for d in items if isinstance(d, tuple) and d[0] == "search"]
+    assert searches == ["big buck bunny", "debian"]
+    pal.close()
+
+
+def test_palette_recent_search_activation_runs_search(app, window, monkeypatch):
+    """Activer une recherche récente bascule sur l'onglet Recherche et lance la requête."""
+    window.settings.recent_searches = ["matrix"]
+    pal = CommandPalette(window)
+    pal.show()
+    QTest.qWait(30)
+    called = []
+    monkeypatch.setattr(window.search_tab, "run_search", lambda q, local=None: called.append(q))
+    for i in range(pal.list.count()):
+        d = pal.list.item(i).data(Qt.ItemDataRole.UserRole)
+        if isinstance(d, tuple) and d[0] == "search" and d[1] == "matrix":
+            pal._on_activated(pal.list.item(i))
+            break
+    assert called == ["matrix"]
+    pal.close()

@@ -199,7 +199,7 @@ class MainWindow(QMainWindow):
         self.content_layout.addWidget(self.stack, 1)
         body.addWidget(self.content_side)
 
-        self.search_tab = SearchTab(client, self.library)
+        self.search_tab = SearchTab(client, self.library, settings=settings)
         self.search_tab.play_requested.connect(self._play)
         self.search_tab.enqueue_requested.connect(self._enqueue)
         self.stack.addWidget(self.search_tab)

@@ -155,3 +155,42 @@ def test_trend_grid_dynamic_only_in_grid_mode(app):
     tab._apply_grid_flow("home_trends")
     assert g.card_size() == CARD_SIZE
     tab.close()
+
+
+def test_run_search_records_recent(app, tmp_path, monkeypatch):
+    """run_search enregistre la requête dans settings.recent_searches (mémoire + disque)."""
+    from pitare.config import Settings, load_settings
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    settings = Settings()
+    tab = SearchTab(FakeClient(), FakeLibrary(), settings=settings)
+    tab.run_search("dune")
+    assert settings.recent_searches == ["dune"]
+    assert load_settings(tmp_path / "settings.json").recent_searches == ["dune"]
+    tab.run_search("dune")  # dédup
+    tab.run_search("matrix")
+    assert settings.recent_searches == ["matrix", "dune"]
+    tab.stop()
+    tab.close()
+
+
+def test_home_recent_search_chips(app):
+    """Accueil : chips des recherches récentes (settings.recent_searches) avant les suggestions."""
+    from pitare.config import Settings
+    settings = Settings(recent_searches=["dune", "matrix"])
+    tab = SearchTab(FakeClient(), FakeLibrary(), settings=settings)
+    tab.show()
+    labels = [b.text() for b in tab._recent_chip_buttons]
+    assert labels == ["dune", "matrix"]
+    tab.close()
+
+
+def test_home_recent_chip_click_runs_search(app, monkeypatch):
+    from pitare.config import Settings
+    settings = Settings(recent_searches=["dune"])
+    tab = SearchTab(FakeClient(), FakeLibrary(), settings=settings)
+    tab.show()
+    calls = []
+    monkeypatch.setattr(tab, "run_search", lambda q, local=None: calls.append(q))
+    tab._recent_chip_buttons[0].click()
+    assert calls == ["dune"]
+    tab.close()
