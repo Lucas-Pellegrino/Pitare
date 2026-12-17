@@ -118,3 +118,34 @@ def test_check_all_providers_keeps_non_error_only(tmp_path, monkeypatch):
     failures = policy.load_provider_failures()
     assert failures.get("1337x") == 1 and failures.get("yggtorrent") == 1
     assert "nyaa" not in failures and "seedpool" not in failures
+
+
+def test_empty_is_not_a_failure(tmp_path, monkeypatch):
+    """Régression : 'empty' = provider sain qui a répondu 0 résultat (patch 0009).
+    Ça ne doit PAS incrémenter le compteur d'échecs, sinon le provider est
+    auto-désactivé au seuil après 3 recherches normales (désactivation "sans raison")."""
+    monkeypatch.setattr(policy, "_failures_path", lambda: tmp_path / "f.json")
+    for _ in range(policy.FAIL_THRESHOLD + 2):
+        assert policy.record_provider_failure("nyaa", "empty") == 0
+    assert "nyaa" not in policy.load_provider_failures()
+
+    class FakeClient:
+        def list_providers(self):
+            return [{"id": "nyaa", "enabled": True}]
+
+        def set_provider_enabled(self, pid, on):
+            raise AssertionError("nyaa ne doit pas etre desactive apres des 'empty'")
+
+    assert policy.apply_provider_policy(FakeClient()) == []
+
+
+def test_empty_resets_counter_and_only_timeout_error_count(tmp_path, monkeypatch):
+    """'ok' et 'empty' remett le compteur à zéro ; seuls 'timeout'/'error' comptent."""
+    monkeypatch.setattr(policy, "_failures_path", lambda: tmp_path / "f.json")
+    policy.record_provider_failure("nyaa", "timeout")
+    policy.record_provider_failure("nyaa", "timeout")
+    policy.record_provider_failure("nyaa", "empty")  # réponse saine -> reset
+    assert "nyaa" not in policy.load_provider_failures()
+    policy.record_provider_failure("nyaa", "error")
+    policy.record_provider_failure("nyaa", "timeout")
+    assert policy.load_provider_failures()["nyaa"] == 2

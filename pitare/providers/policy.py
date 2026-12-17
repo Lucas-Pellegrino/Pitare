@@ -61,14 +61,19 @@ def _save_provider_failures(data: dict) -> None:
         log.warning("provider failures: %s", exc)
 
 
+# Statuts d'échec réel (patch 0009) : provider injoignable/bloqué. "empty" (réponse
+# saine, 0 résultat) et "ok" ne sont PAS des échecs et remettent le compteur à zéro.
+FAILURE_STATUSES = {"timeout", "error"}
+
+
 def record_provider_failure(pid: str, status: str) -> int:
     """Enregistre le statut d'un provider (événements provider_result, patch 0009) :
-    'ok' remet le compteur à zéro, 'timeout'/'error' l'incrémente et persiste.
-    Retourne le compteur courant."""
+    'ok'/'empty' remettent le compteur à zéro, 'timeout'/'error' l'incrémentent
+    et persiste. Retourne le compteur courant."""
     if not pid:
         return 0
     data = load_provider_failures()
-    if status == "ok":
+    if status not in FAILURE_STATUSES:
         data.pop(pid, None)
         count = 0
     else:
