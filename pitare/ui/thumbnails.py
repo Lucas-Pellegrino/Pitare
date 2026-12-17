@@ -14,10 +14,10 @@ from .tokens import ACCENT
 
 CARD_SIZE = QSize(200, 267)
 
-# Vignettes : uniquement HTTPS sur les hotes connus des metadonnees (TMDB, AniList).
+# Vignettes : uniquement HTTPS sur les hotes connus des metadonnees (TMDB).
 # Une URL fournie par un provider/metadata ne doit jamais pointer ailleurs (SSRF, scheme file:...).
 _THUMB_HOSTS = ("image.tmdb.org",)
-_THUMB_HOST_SUFFIXES = (".anilist.co",)
+_THUMB_HOST_SUFFIXES = ()
 
 
 def allowed_thumb_url(url: str) -> bool:
@@ -212,17 +212,15 @@ def card_meta(r) -> str:
     """Ligne meta de la card, affichee au hover : '★ note · année · 2 genres max'.
 
     Accepte un TorrentResult (lit `.extra`) ou directement un dict (entrées bibliothèque).
-    Sources : TMDB (search item / fiche) -> `rating`, `year`, `genres` (liste de noms) ;
-    AniList (via anime_to_result) -> `vote_average` (score /100 -> ramené /10), `genres`
-    (liste de dicts {name}), plus `episodes_count` et `format` pour les anime :
-    '★ 8.2 · 2002 · 220 ép. · TV'. Retourne '' si aucune info (torrents raw)."""
+    Source : TMDB (search item / fiche) -> `rating`, `year`, `genres` (liste de noms).
+    Retourne '' si aucune info (torrents raw)."""
     extra = r if isinstance(r, dict) else (r.extra if isinstance(getattr(r, "extra", None), dict) else {})
     note = extra.get("rating", extra.get("vote_average"))
     try:
         note = float(note)
     except (TypeError, ValueError):
         note = None
-    if note is not None and note > 10:  # AniList score /100 -> /10
+    if note is not None and note > 10:  # tolérance : vieux entries (score /100) -> /10
         note = note / 10.0
     year = year_of(r)
     parts: list[str] = []

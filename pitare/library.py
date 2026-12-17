@@ -1,8 +1,8 @@
 """Bibliotheque locale : historique de lectures + œuvres suivies (schema v3).
 
 Fichier JSON dans le repertoire de config de l'app (~/.config/pitare/library.json).
-Schema v3 : `works` indexe par work_key ("tmdb:movie:<id>", "tmdb:tv:<id>",
-"anilist:<id>", ou "local:<uri>" pour un torrent brut sans fiche) et stocke
+Schema v3 : `works` indexe par work_key ("tmdb:movie:<id>", "tmdb:tv:<id>"
+ou "local:<uri>" pour un torrent brut sans fiche) et stocke
 favoris, suivi, episodes vus et derniere lecture. `history` reste par URI de
 torrent, chaque entree rattachée à son work via `work_key`.
 Breaking change assumé : les anciennes cles v1 (`favorites`, `watched`, par URI)
@@ -18,14 +18,14 @@ import time
 from pathlib import Path
 
 
-# Aliases de types : le daemon renvoie "show" pour les series TMDB, l'onglet
-# anime "show"/"anime", la lecture d'episode "episode" — tout doit s'aplatir
-# sur movie/tv, sinon une serie etait enregistree sous "tmdb:movie:<id>"
-# (revue globale 2026-12-15, constat #1).
+# Aliases de types : le daemon renvoie "show" pour les series TMDB, la lecture
+# d'episode "episode" — tout doit s'aplatir sur movie/tv, sinon une serie etait
+# enregistree sous "tmdb:movie:<id>" (revue globale 2026-12-15, constat #1).
+# "anime" -> "tv" depuis 2026-12-17 : un anime est une série côté TMDB.
 MEDIA_TYPE_ALIASES = {
     "movie": "movie", "film": "movie",
-    "tv": "tv", "show": "tv", "serie": "tv", "shows": "tv", "episode": "tv",
-    "anime": "anime", "torrent": "torrent",
+    "tv": "tv", "show": "tv", "serie": "tv", "shows": "tv", "episode": "tv", "anime": "tv",
+    "torrent": "torrent",
 }
 
 
@@ -39,7 +39,10 @@ def parse_work_key(work_key: str) -> tuple[str | None, int, int]:
     """Décompose une work_key en (media_type, tmdb_id, anilist_id).
 
     "tmdb:movie:<id>" -> ("movie", id, 0) ; "tmdb:tv:<id>" -> ("tv", id, 0) ;
-    "anilist:<id>" -> ("anime", 0, id) ; "local:<uri>" ou format inconnu -> (None, 0, 0).
+    "anilist:<id>" -> ("anime", 0, id) — branche LEGACY lecture seule (2026-12-17 :
+    plus aucune écriture de clé anilist, mais les bibliothèques existantes en
+    contiennent encore ; la migration est gérée hors code) ;
+    "local:<uri>" ou format inconnu -> (None, 0, 0).
     """
     parts = str(work_key or "").split(":")
     try:
@@ -52,13 +55,12 @@ def parse_work_key(work_key: str) -> tuple[str | None, int, int]:
     return None, 0, 0
 
 
-def make_media_key(media_type: str, tmdb_id: int, anilist_id: int = 0) -> str | None:
-    """Cle d'oeuvre a partir du type de media et des ids externes."""
+def make_media_key(media_type: str, tmdb_id: int) -> str | None:
+    """Cle d'oeuvre a partir du type de media et du tmdb_id (seule identité écrite
+    depuis 2026-12-17 ; les vieilles clés anilist: sont lues mais plus produites)."""
     media_type = normalize_media_type(media_type)
     if tmdb_id and media_type in ("movie", "tv"):
         return f"tmdb:{media_type}:{tmdb_id}"
-    if anilist_id:
-        return f"anilist:{anilist_id}"
     return None
 
 
@@ -67,40 +69,29 @@ def _episode_tag(season: int, episode: int) -> str:
 
 
 def has_media_identity(value) -> bool:
-    """Vrai pour une œuvre identifiée TMDB/AniList (ouvre sa fiche), faux pour un
-    torrent strictement local (lecture directe au clic)."""
+    """Vrai pour une œuvre identifiée TMDB (ouvre sa fiche), faux pour un
+    torrent strictement local (lecture directe au clic). Une vieille work_key
+    "anilist:<id>" (legacy, lue seulement) compte encore comme identifiée."""
     if isinstance(value, dict):
         extra = value
     else:
         extra = value.extra if isinstance(getattr(value, "extra", None), dict) else {}
     try:
         tmdb_id = int(extra.get("tmdb_id") or 0)
-        anilist_id = int(extra.get("anilist_id") or 0)
     except (TypeError, ValueError):
         tmdb_id = 0
-        anilist_id = 0
     work_key = str(extra.get("work_key") or "")
-    return bool(tmdb_id or anilist_id or (work_key and not work_key.startswith("local:")))
+    return bool(tmdb_id or (work_key and not work_key.startswith("local:")))
 
 
 def work_key_of(result) -> str:
-    """Clé d'œuvre d'un résultat de lecture : media_key TMDB/AniList, sinon local:<uri>.
-
-    Politique anime : AniList prioritaire (identité d'origine de l'onglet Anime) ;
-    à défaut la fiche TMDB (un anime est une série côté TMDB : tmdb:tv:<id>) ;
-    à défaut local:<uri>.
-    """
+    """Clé d'œuvre d'un résultat de lecture : media_key TMDB (un anime est une
+    série côté TMDB : tmdb:tv:<id>), sinon local:<uri>. Plus de clé anilist écrite
+    depuis 2026-12-17."""
     extra = result.extra if isinstance(result.extra, dict) else {}
     tmdb_id = int(extra.get("tmdb_id") or 0)
-    anilist_id = int(extra.get("anilist_id") or 0)
     kind = normalize_media_type(result.media_type)
-    if kind == "anime":
-        if anilist_id:
-            return f"anilist:{anilist_id}"
-        if tmdb_id:
-            return f"tmdb:tv:{tmdb_id}"
-        return f"local:{result.uri}"
-    key = make_media_key(kind, tmdb_id, anilist_id)
+    key = make_media_key(kind, tmdb_id)
     if key:
         return key
     return f"local:{result.uri}"
@@ -151,7 +142,7 @@ class Library:
         })
         if extra:
             entry.update(extra)
-        # toute lecture est rattachée à une œuvre : media_key TMDB/AniList, sinon local:<uri>
+        # toute lecture est rattachée à une œuvre : media_key TMDB, sinon local:<uri>
         work_key = (extra or {}).get("work_key") or f"local:{uri}"
         entry["work_key"] = work_key
         self.data["history"][uri] = entry
@@ -165,7 +156,7 @@ class Library:
             w["last_episode"] = int(extra["episode"])
         w["last_updated"] = entry["updated"]
         w["last_played"] = entry["last_played"]
-        for meta in ("title", "poster", "overview", "kind", "tmdb_id", "anilist_id"):
+        for meta in ("title", "poster", "overview", "kind", "tmdb_id"):
             if extra and extra.get(meta):
                 w[meta] = extra[meta]
         self.save()
@@ -215,7 +206,7 @@ class Library:
         self._set_work_flag(work_key, "tracking", on, **meta)
 
     def set_tmdb_id(self, work_key: str, tmdb_id: int) -> None:
-        """Persiste le tmdb_id résolu d'une œuvre (anime AniList -> TMDB). Appelé depuis un worker."""
+        """Persiste le tmdb_id d'une œuvre. Appelé depuis un worker."""
         if not tmdb_id:
             return
         with self._lock:

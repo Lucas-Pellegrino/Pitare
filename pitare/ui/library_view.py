@@ -199,7 +199,7 @@ class LibraryView(QWidget):
     @staticmethod
     def _history_entry(entry: dict, work: dict, work_key: str) -> dict:
         """Carte Historique = entrée de lecture fusionnée avec l'œuvre canonique :
-        conserve kind/tmdb_id/anilist_id/poster/overview pour rouvrir la bonne fiche."""
+        conserve kind/tmdb_id/poster/overview pour rouvrir la bonne fiche."""
         def as_int(value) -> int:
             try:
                 return int(value or 0)
@@ -208,15 +208,15 @@ class LibraryView(QWidget):
 
         parts = work_key.split(":")
         tmdb_id = as_int(entry.get("tmdb_id") or work.get("tmdb_id"))
-        anilist_id = as_int(entry.get("anilist_id") or work.get("anilist_id"))
+        # lecture tolérante d'une vieille clé "anilist:<id>" (legacy) : sert encore
+        # à déduire le kind, mais aucun anilist_id n'est plus propagé
+        legacy_anilist = len(parts) == 2 and parts[0] == "anilist"
         if len(parts) == 3 and parts[0] == "tmdb":
             tmdb_id = tmdb_id or as_int(parts[2])
-        elif len(parts) == 2 and parts[0] == "anilist":
-            anilist_id = anilist_id or as_int(parts[1])
         kind = entry.get("kind") or work.get("kind")
         if not kind or kind == "history":
-            if anilist_id and not tmdb_id:
-                kind = "anime"
+            if legacy_anilist and not tmdb_id:
+                kind = "tv"  # un anime est une série côté TMDB
             elif len(parts) == 3 and parts[0] == "tmdb":
                 kind = parts[1]
             else:
@@ -232,7 +232,6 @@ class LibraryView(QWidget):
             "poster": entry.get("poster") or work.get("poster") or "",
             "overview": entry.get("overview") or work.get("overview") or "",
             "tmdb_id": tmdb_id,
-            "anilist_id": anilist_id,
             "last_season": entry.get("season", work.get("last_season")),
             "last_episode": entry.get("episode", work.get("last_episode")),
         }
@@ -423,12 +422,12 @@ class LibraryView(QWidget):
             media_type=w.get("kind") if w.get("kind") != "history" else "movie",
             extra={"work_key": w.get("work_key", ""), "local": True,
                    "season": w.get("last_season"), "episode": w.get("last_episode"),
-                   "tmdb_id": w.get("tmdb_id") or 0, "anilist_id": w.get("anilist_id") or 0},
+                   "tmdb_id": w.get("tmdb_id") or 0},
         )
 
     def _on_card_clicked(self, grid: QListWidget) -> None:
         """Clic carte : une œuvre identifiée ouvre sa fiche ; seul un torrent brut
-        local (pas d'identité TMDB/AniList) reprend directement la lecture."""
+        local (pas d'identité TMDB) reprend directement la lecture."""
         key = id(grid)
         if not self._claim_open(f"grid{key}"):
             return
@@ -454,7 +453,7 @@ class LibraryView(QWidget):
         if w.get("last_uri") or w.get("uri"):
             actions.append(("resume", tr("library.ctx.resume"), lambda: self.play_requested.emit(self._work_torrent(w))))
         tmdb_id = int(w.get("tmdb_id") or 0)
-        if (tmdb_id or w.get("anilist_id")) and w.get("kind") in ("tv", "episode", None):
+        if tmdb_id and w.get("kind") in ("tv", "episode", None):
             actions.append(("next_episode", tr("library.ctx.next_episode"), lambda: self._request_next_episode(w)))
         actions.append(("open", tr("library.ctx.open"), lambda: self.open_media.emit(w)))
         if w.get("favorite"):

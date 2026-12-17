@@ -515,24 +515,20 @@ class MainWindow(QMainWindow):
         ancienne enregistrée sans métadonnées) : l'identité est alors parsée
         depuis work_key, et le titre lisible vient de last_title (jamais la clé
         technique 'tmdb:tv:42')."""
-        key_kind, key_tmdb, key_anilist = parse_work_key(str(work.get("work_key") or ""))
+        # parse tolérant : une vieille work_key "anilist:<id>" (legacy, migration hors code)
+        # est encore reconnue -> kind "tv" via l'alias anime->tv, sans plantage
+        key_kind, key_tmdb, _key_anilist = parse_work_key(str(work.get("work_key") or ""))
         try:
             tmdb_id = int(work.get("tmdb_id") or 0)
         except (TypeError, ValueError):
             tmdb_id = 0
-        try:
-            anilist_id = int(work.get("anilist_id") or 0)
-        except (TypeError, ValueError):
-            anilist_id = 0
         tmdb_id = tmdb_id or key_tmdb
-        anilist_id = anilist_id or key_anilist
-        kind = normalize_media_type(work.get("kind") or key_kind or ("anime" if anilist_id else "movie"))
+        kind = normalize_media_type(work.get("kind") or key_kind or ("tv" if tmdb_id else "movie"))
         result = TorrentResult(
             title=work.get("title") or work.get("last_title") or work.get("work_key") or "",
             uri=work.get("last_uri") or "",
             media_type=kind,
             extra={"tmdb_id": tmdb_id,
-                   "anilist_id": anilist_id,
                    "poster": work.get("poster") or "",
                    "overview": work.get("overview") or "",
                    "local": True},
@@ -804,7 +800,7 @@ class MainWindow(QMainWindow):
         AVEC les métadonnées de l'entrée (sinon la reprise repartait sur
         local:<uri> sans type/ids, et record_play perdait poster/kind —
         constat #4)."""
-        extra = {k: entry[k] for k in ("work_key", "kind", "tmdb_id", "anilist_id",
+        extra = {k: entry[k] for k in ("work_key", "kind", "tmdb_id",
                                        "poster", "season", "episode")
                  if entry.get(k) not in (None, "", 0)}
         self._play(TorrentResult(title=entry.get("title", ""), uri=entry.get("uri", ""),
@@ -865,8 +861,7 @@ class MainWindow(QMainWindow):
         key = work_key_of(result)
         on = not self.library.is_favorite_key(key)
         self.library.set_favorite(key, on, title=result.extra.get("show_title") or result.title,
-                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
-                                  anilist_id=result.extra.get("anilist_id") or 0)
+                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0)
         view = getattr(self, "library_view", None)
         if view is not None:
             view.refresh()
@@ -875,8 +870,7 @@ class MainWindow(QMainWindow):
         key = work_key_of(result)
         on = not self.library.is_tracking(key)
         self.library.set_tracking(key, on, title=result.extra.get("show_title") or result.title,
-                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0,
-                                  anilist_id=result.extra.get("anilist_id") or 0)
+                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0)
         view = getattr(self, "library_view", None)
         if view is not None:
             view.refresh()
@@ -1134,8 +1128,6 @@ class MainWindow(QMainWindow):
                 extra["kind"] = normalize_media_type(self.current.media_type)
                 if ce.get("tmdb_id"):
                     extra["tmdb_id"] = int(ce["tmdb_id"])
-                if ce.get("anilist_id"):
-                    extra["anilist_id"] = int(ce["anilist_id"])
                 if ce.get("poster") or ce.get("image"):
                     extra["poster"] = ce.get("poster") or ce.get("image")
                 if self.current.extra.get("season") is not None:
@@ -1184,11 +1176,8 @@ class MainWindow(QMainWindow):
 
         def fn(progress_cb=lambda s: None):
             nonlocal tmdb_id
-            if not tmdb_id and work.get("anilist_id"):
-                # anime AniList sans tmdb_id : resolution TMDB par titre (cache disque)
-                tmdb_id = self.anime_tab.resolver.resolve_by_title(title, int(work.get("year") or 0))
-                if tmdb_id:
-                    self.library.set_tmdb_id(key, tmdb_id)  # persisté pour la prochaine fois
+            # sans tmdb_id (ex. vieille œuvre anilist: legacy non migrée) : pas de
+            # résolution par titre depuis 2026-12-17 -> erreur explicite, pas de plantage
             if not tmdb_id:
                 return ({"error": "no_tmdb"}, None)  # _PlayWorker déballe un couple (constat #2)
             seasons = work.get("seasons")  # en cache si la vue les a déjà calculées

@@ -959,9 +959,8 @@ class MediaDetailPage(QWidget):
         from ..library import work_key_of
         extra = result.extra if isinstance(result.extra, dict) else {}
         tmdb_id = int(extra.get("tmdb_id") or 0)
-        anilist_id = int(extra.get("anilist_id") or 0)
-        # cle = media_key TMDB/AniList, ou local:<uri> pour un torrent brut : boutons actifs dans les deux cas
-        if not result.uri and not tmdb_id and not anilist_id:
+        # cle = media_key TMDB, ou local:<uri> pour un torrent brut : boutons actifs dans les deux cas
+        if not result.uri and not tmdb_id:
             key = ""
         else:
             key = work_key_of(result)
