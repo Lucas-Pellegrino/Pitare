@@ -34,7 +34,7 @@ from ..i18n import set_language, tr
 from ..library import Library, normalize_media_type, parse_work_key, work_key_of
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
-from ..subtitles import download_subtitle, resolve_languages, subtitle_search_name
+from ..subtitles import download_chosen, resolve_languages, search_subtitles, subtitle_search_name
 from . import icons as ui_icons
 from .anime_tab import AnimeTab
 from .catalogue import CatalogueWidget

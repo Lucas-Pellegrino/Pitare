@@ -5,4 +5,4 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _no_subtitle_network(monkeypatch):
-    monkeypatch.setattr("pitare.ui.main_window.download_subtitle", lambda *a, **k: None)
+    monkeypatch.setattr("pitare.ui.main_window.search_subtitles", lambda *a, **k: [])
