@@ -270,10 +270,12 @@ class SearchTab(QWidget):
         media_v.addWidget(self.media_more_btn)
 
         self.sec_raw, self.sec_raw_header, raw_v = _make_section("search.section.torrents", "raw")
-        self.raw_warning = QLabel(tr("search.raw.warning"))
-        self.raw_warning.setObjectName("subtitle")
-        self.raw_warning.setWordWrap(True)
-        raw_v.addWidget(self.raw_warning)
+        # avertissement légal compact : icône info, le texte complet passe en tooltip
+        self.raw_info = QLabel()
+        self.raw_info.setObjectName("rawInfo")
+        self.raw_info.setPixmap(ui_icons.pixmap("info", 14, ICON_COLOR))
+        self.raw_info.setToolTip(tr("search.raw.warning"))
+        raw_v.addWidget(self.raw_info)
 
         # filtres client-side de la section Torrents (qualite, seeders min, source, taille min, exclusions)
         # FlowLayout de paires indivisibles (comme la section média) : wrappe sans casser label/contrôle
@@ -320,7 +322,18 @@ class SearchTab(QWidget):
         raw_filters2.addWidget(filter_pair(tr("raw.filter.include") + " :", self.incl_edit))
         raw_filters2.addWidget(filter_pair(tr("raw.filter.exclude") + " :", self.excl_edit))
         raw_filters2.addStretch(1)
-        raw_v.addLayout(raw_filters2)
+        # filtres avancés (taille min / inclure / exclure) repliés par défaut : 1 ligne gagnée
+        self.raw_advanced_widget = QWidget()
+        _adv_lay = QVBoxLayout(self.raw_advanced_widget)
+        _adv_lay.setContentsMargins(0, 0, 0, 0)
+        _adv_lay.addLayout(raw_filters2)
+        self.raw_advanced_widget.setVisible(False)
+        self.advanced_btn = QPushButton(tr("raw.filter.advanced"))
+        self.advanced_btn.setObjectName("secondary")
+        self.advanced_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.advanced_btn.clicked.connect(self._toggle_advanced_filters)
+        raw_v.addWidget(self.advanced_btn)
+        raw_v.addWidget(self.raw_advanced_widget)
         # chips des filtres actifs de la section torrents (recalculés à chaque _render)
         self.raw_chips = FilterChips()
         raw_v.addWidget(self.raw_chips)
@@ -1141,6 +1154,14 @@ class SearchTab(QWidget):
     def _next_page(self) -> None:
         self.page += 1
         self._render()
+
+    def _toggle_advanced_filters(self) -> None:
+        """Replie/déplie la 2e ligne de filtres torrents (taille/inclure/exclure)."""
+        # isHidden (pas isVisible) : la section parente peut être cachée (pas de résultats)
+        show = self.raw_advanced_widget.isHidden()
+        self.raw_advanced_widget.setVisible(show)
+        base = tr("raw.filter.advanced")
+        self.advanced_btn.setText(base.replace("▾", "▴") if show else base)
 
     # --- rendu ---------------------------------------------------------------
 

@@ -328,3 +328,33 @@ def test_raw_table_header_alignment_matches_cells(app, tmp_path, monkeypatch):
         assert item.textAlignment() & Qt.AlignmentFlag.AlignRight
     tab.close()
     tab.deleteLater()
+
+
+def test_raw_warning_is_info_icon_with_tooltip(app, tmp_path, monkeypatch):
+    """L'avertissement torrents est une icône info : le texte complet passe en tooltip."""
+    from pitare.i18n import tr
+    from pitare.ui.search_tab import SearchTab
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    assert tab.raw_info.toolTip() == tr("search.raw.warning")
+    assert tab.raw_info.text() == ""  # plus de paragraphe permanent
+    tab.stop()
+    tab.close()
+
+
+def test_raw_advanced_filters_toggle(app, tmp_path, monkeypatch):
+    """Les filtres avancés (taille/inclure/exclure) sont repliés par défaut, dépliés au clic."""
+    from pitare.ui.search_tab import SearchTab
+    monkeypatch.setattr("pitare.ui.search_tab.default_config_dir", lambda: tmp_path)
+    tab = SearchTab(FakeClient())
+    tab.show()
+    # la section Torrents est cachée tant qu'il n'y a pas de résultats : on teste
+    # la visibilité propre (isHidden), pas la visibilité effective à l'écran
+    assert tab.raw_advanced_widget.isHidden()  # replié par défaut
+    tab.advanced_btn.click()
+    assert not tab.raw_advanced_widget.isHidden()
+    tab.advanced_btn.click()
+    assert tab.raw_advanced_widget.isHidden()
+    tab.stop()
+    tab.close()
