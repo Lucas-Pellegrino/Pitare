@@ -1018,10 +1018,12 @@ class AnimeTab(QWidget):
         return True
 
     def _on_open(self) -> None:
-        if not self._claim_open("grid"):
-            return
         item = self.grid.currentItem()
         if item is None:
+            return
+        # débounce PAR CARTE : un double-clic n'ouvre qu'une fois, mais deux cartes
+        # différentes restent ouvrables à moins de 500 ms d'intervalle
+        if not self._claim_open(f"grid:{id(item)}"):
             return
         result = item.data(Qt.ItemDataRole.UserRole)
         if result is not None:

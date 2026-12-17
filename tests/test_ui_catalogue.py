@@ -132,6 +132,21 @@ def test_no_filter_returns_all(app, catalogue):
     assert sorted(_titles(catalogue)) == ["Alpha", "Beta", "Gamma"]
 
 
+def test_open_debounce_is_per_card(app, catalogue):
+    """Deux cartes DIFFÉRENTES activées à < 500 ms doivent toutes deux s'ouvrir
+    (la clé de debounce inclut l'identité de l'item, pas une clé 'grid' constante)."""
+    opened = []
+    catalogue.open_media.connect(opened.append)
+    catalogue.grid.setCurrentRow(0)
+    catalogue._on_open()
+    catalogue.grid.setCurrentRow(1)
+    catalogue._on_open()  # carte suivante, < 500 ms après : PAS un doublon
+    assert len(opened) == 2
+    catalogue.grid.setCurrentRow(1)
+    catalogue._on_open()  # même carte à < 500 ms : doublon, ignoré
+    assert len(opened) == 2
+
+
 def test_lazy_loading_no_request_until_tab_opened(app, tmp_path, monkeypatch):
     """Aucun chargement à la création du widget : la requête part à l'ouverture
     de l'onglet (ensure_loaded), une seule fois."""
@@ -331,6 +346,42 @@ def test_skeleton_grid_uses_same_column_count_as_card_grid(app, tmp_path, monkey
         cards = w.skeletons.findChildren(ShimmerCard)
         assert cards and all(c.width() == exp_card_w for c in cards), f"width={width}"
         w.skeletons.setVisible(False)
+    w.stop(); w.close(); w.deleteLater()
+
+
+def test_shimmer_animations_stop_when_skeleton_hidden(app, tmp_path, monkeypatch):
+    """P1 : les boucles shimmer ne tournent que tant que la grille de skeletons
+    est visible (démarrage au show, arrêt au hide — plus d'animations infinies)."""
+    from PySide6.QtCore import QPropertyAnimation
+
+    from pitare.ui import motion
+    from pitare.ui.skeleton import ShimmerCard
+
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    monkeypatch.setattr(motion, "animations_enabled", lambda: True)  # force les anims (offscreen les coupe)
+
+    import threading
+
+    gate = threading.Event()
+
+    class GatedClient(FakeClient):
+        def list_page(self, *a, **k):
+            gate.wait(5)
+            return super().list_page(*a, **k)
+
+    w = CatalogueWidget(GatedClient())
+    w.ensure_loaded()
+    w.show()
+    QTest.qWait(60)
+    cards = w.skeletons.findChildren(ShimmerCard)
+    assert cards, "skeletons présents pendant le chargement"
+    assert w.skeletons.isVisibleTo(w)
+    assert all(c._anim is not None and c._anim.state() == QPropertyAnimation.State.Running for c in cards)
+    w.skeletons.hide()
+    QTest.qWait(20)
+    assert all(c._anim is None or c._anim.state() != QPropertyAnimation.State.Running for c in cards)
+    gate.set()
+    _wait_loaded(w)
     w.stop(); w.close(); w.deleteLater()
 
 
