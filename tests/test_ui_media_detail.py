@@ -325,18 +325,18 @@ def test_library_button_toggles_daemon(app, tmp_path, monkeypatch):
     page = MediaDetailPage(client=client)
     page.show_media(_movie_result())  # extra sans in_library
     _wait_workers(page)
-    assert not page.lib_daemon_btn.isChecked()
-    page.lib_daemon_btn.click()  # -> ajout
+    assert not page.lib_btn.isChecked()
+    page.lib_btn.click()  # -> ajout
     _wait_workers(page)
     assert ("add", "movies", 550) in client.lib_calls
     media = page._stack[0][1]
     assert media.extra.get("in_library") is True
-    assert page.lib_daemon_btn.isChecked()
-    page.lib_daemon_btn.click()  # -> retrait
+    assert page.lib_btn.isChecked()
+    page.lib_btn.click()  # -> retrait
     _wait_workers(page)
     assert ("remove", "movies", 550) in client.lib_calls
     assert media.extra.get("in_library") is False
-    assert not page.lib_daemon_btn.isChecked()
+    assert not page.lib_btn.isChecked()
     page.close()
     page.deleteLater()
 
@@ -349,7 +349,7 @@ def test_library_button_reflects_in_library_from_daemon(app, tmp_path, monkeypat
     r.extra["in_library"] = True
     page.show_media(r)
     _wait_workers(page)
-    assert page.lib_daemon_btn.isChecked()
+    assert page.lib_btn.isChecked()
     page.close()
     page.deleteLater()
 
@@ -413,7 +413,7 @@ def test_detail_poster_placeholder_is_gradient_not_flat(app, tmp_path, monkeypat
 
 
 def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeypatch):
-    """F7 : boutons icone du hero (fav/track/watched/lib_daemon) = taille fixe carree
+    """F7 : boutons icone du hero (watched/lib) = taille fixe carree
     (<= 44 px) avec toolTip explicite, et la ligne d'actions ne s'etire pas sur toute
     la largeur du hero (chaque bouton garde sa largeur naturelle, colle a gauche)."""
     monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
@@ -425,7 +425,7 @@ def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeyp
     QTest.qWait(120)  # laisse le layout se recalculer apres le resize
     # boutons à taille fixe (setFixedSize(36,36)) : assertion exacte — la comparaison
     # au sizeHint dépend de l'état du style et échoue selon l'ordre des tests en suite
-    fixed_buttons = [page.back_btn, page.fav_btn, page.track_btn, page.watched_btn, page.lib_daemon_btn]
+    fixed_buttons = [page.back_btn, page.watched_btn, page.lib_btn]
     for b in fixed_buttons:
         assert b.toolTip() != ""
         assert b.maximumWidth() <= 44
@@ -440,7 +440,7 @@ def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeyp
 
 
 def test_secondary_checked_state_visible_in_qss_and_size_stable(app, tmp_path, monkeypatch):
-    """Boutons #secondary cochables (fav/track/watched/lib_daemon) : l'etat :checked est
+    """Boutons #secondary cochables (watched/lib) : l'etat :checked est
     defini dans le QSS (dark seul) et ne change pas la taille fixe du bouton (36 px)."""
     from pitare.ui.theme import stylesheet
 
@@ -450,7 +450,7 @@ def test_secondary_checked_state_visible_in_qss_and_size_stable(app, tmp_path, m
     page.show()
     page.show_media(_movie_result())
     _wait_workers(page)
-    fav = page.fav_btn
+    fav = page.lib_btn
     assert fav.isCheckable()
     fav.setChecked(True)
     fav.style().unpolish(fav)
@@ -815,7 +815,7 @@ def test_back_button_in_top_row_and_action_icons_grouped(app, tmp_path, monkeypa
     assert page.back_btn.width() == 36 and page.back_btn.height() == 36
     first = hero.actions_row.itemAt(0)
     assert first is not None and first.spacerItem() is not None  # stretch en tête de rangée
-    icons = [page.fav_btn, page.track_btn, page.trailer_btn, page.watched_btn, page.lib_daemon_btn]
+    icons = [page.lib_btn, page.trailer_btn, page.watched_btn]
     idx = [hero.actions_row.indexOf(b) for b in icons]
     assert all(i > 0 for i in idx) and idx == sorted(idx)
     visible = [b for b in icons if not b.isHidden()]

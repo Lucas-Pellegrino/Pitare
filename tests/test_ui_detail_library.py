@@ -1,4 +1,4 @@
-"""Tests offscreen des boutons favori/suivi de la fiche média (MediaDetailPage)."""
+"""Tests offscreen du bouton unique « bibliothèque » de la fiche média (MediaDetailPage)."""
 
 import os
 
@@ -22,6 +22,9 @@ def app():
 
 
 class StubClient:
+    def __init__(self):
+        self.lib_calls = []
+
     def show(self, tmdb_id, lang=None):
         return {"seasons": [{"season_number": 1, "episode_count": 3}]}
 
@@ -34,31 +37,95 @@ class StubClient:
     def streams(self, tmdb_id, kind, season=None, episode=None, title=""):
         return []
 
+    def library_add(self, kind, tmdb_id):
+        self.lib_calls.append(("add", kind, tmdb_id))
+
+    def library_remove(self, kind, tmdb_id):
+        self.lib_calls.append(("remove", kind, tmdb_id))
+
     def season(self, tmdb_id, n):
         return {"season_number": n,
                 "episodes": [{"episode_number": i, "name": f"Ep {i}", "air_date": ""} for i in range(1, 4)]}
 
 
-def _movie_result():
-    return TorrentResult(title="Fight Club", uri="magnet:f", media_type="movie",
-                         extra={"tmdb_id": 550})
+def _movie_result(**extra):
+    base = {"tmdb_id": 550}
+    base.update(extra)
+    return TorrentResult(title="Fight Club", uri="magnet:f", media_type="movie", extra=base)
 
 
-def test_favorite_button_emits_and_reflects_state(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
+def _wait_workers(page, timeout=5.0):
+    import time
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        busy = (page._worker is not None and page._worker.isRunning()) or \
+               (getattr(page, "_detail_worker", None) is not None and page._detail_worker.isRunning())
+        if not busy:
+            break
+        QTest.qWait(30)
+    QTest.qWait(60)
+
+
+def test_single_library_button_toggles_daemon(app, tmp_path):
+    """Un seul bouton lib_btn : clic -> POST daemon + cache, re-clic -> DELETE daemon."""
+    from pitare.daemon.library_cache import DaemonLibraryCache
+    client = StubClient()
+    cache = DaemonLibraryCache(tmp_path / "lib_daemon.json")
+    page = MediaDetailPage(client=client)
+    page.lib_cache = cache
+    page.show_media(_movie_result())
+    _wait_workers(page)
+    assert page.lib_btn.isEnabled()
+    assert not page.lib_btn.isChecked()
+    page.lib_btn.click()  # -> ajout
+    _wait_workers(page)
+    assert ("add", "movies", 550) in client.lib_calls
+    assert page._stack[0][1].extra.get("in_library") is True
+    assert page.lib_btn.isChecked()
+    assert cache.is_in("movies", 550)
+    page.lib_btn.click()  # -> retrait
+    _wait_workers(page)
+    assert ("remove", "movies", 550) in client.lib_calls
+    assert page._stack[0][1].extra.get("in_library") is False
+    assert not page.lib_btn.isChecked()
+    assert not cache.is_in("movies", 550)
+    page.close()
+    page.deleteLater()
+
+
+def test_library_button_reflects_in_library_from_daemon(app, tmp_path):
+    """extra.in_library renvoyé par le daemon -> bouton coché + badge hero."""
+    from pitare.i18n import tr
     page = MediaDetailPage(client=StubClient())
-    page.library = lib
-    toggles = []
-    page.favorite_toggled.connect(toggles.append)
-    page.show_media(_movie_result())
-    assert not page.fav_btn.isChecked()
-    QTest.mouseClick(page.fav_btn, Qt.MouseButton.LeftButton)
-    assert len(toggles) == 1 and toggles[0].extra["tmdb_id"] == 550
-    # l'état coché reflète la librairie au ré-affichage de la fiche
-    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    page.show_media(_movie_result())
-    assert page.fav_btn.isChecked()
-    assert not page.track_btn.isChecked()
+    page.show_media(_movie_result(in_library=True))
+    _wait_workers(page)
+    assert page.lib_btn.isChecked()
+    assert page.lib_btn.toolTip() == tr("detail.remove_from_library")
+    assert page.hero.lib_badge.isVisibleTo(page)
+    assert page.hero.lib_badge.text() == tr("detail.in_library")
+    page.close()
+    page.deleteLater()
+
+
+def test_library_button_works_without_local_library(app, tmp_path):
+    """Le bouton bibliothèque ne dépend plus du stockage local : actif dès qu'un tmdb_id existe."""
+    page = MediaDetailPage(client=StubClient())
+    page.show_media(_movie_result())  # library=None : pas de crash, bouton actif
+    _wait_workers(page)
+    assert page.lib_btn.isEnabled()
+    page.close()
+    page.deleteLater()
+
+
+def test_library_button_disabled_without_tmdb(app, tmp_path):
+    """Torrent brut sans tmdb_id : bouton grisé + tooltip explicatif (daemon stocke par tmdb_id)."""
+    from pitare.i18n import tr
+    page = MediaDetailPage(client=StubClient())
+    raw = TorrentResult(title="Torrent brut", uri="magnet:?xt=urn:btih:raw", media_type="torrent", extra={})
+    page.show_media(raw)
+    _wait_workers(page)
+    assert not page.lib_btn.isEnabled()
+    assert page.lib_btn.toolTip() == tr("detail.library_needs_tmdb")
     page.close()
     page.deleteLater()
 
@@ -80,6 +147,7 @@ def test_episode_watched_badge_on_tmdb_fiche_without_uri(app, tmp_path):
     deadline = time.monotonic() + 5
     while page._list_state != "ready" and time.monotonic() < deadline:
         QTest.qWait(30)
+
     assert page.list_area.count() == 3
     row0 = page.list_area.itemWidget(page.list_area.item(0))
     assert tr("episode.badge.watched") in row0.meta_label.text()
@@ -87,30 +155,6 @@ def test_episode_watched_badge_on_tmdb_fiche_without_uri(app, tmp_path):
     assert tr("episode.badge.watched") not in (row1.meta_label.text() if hasattr(row1, "meta_label") else "")
     page._stop_worker()
     page.loader.stop()
-    page.close()
-    page.deleteLater()
-
-
-def test_tracking_button_emits(app, tmp_path):
-    lib = Library(tmp_path / "lib.json")
-    page = MediaDetailPage(client=StubClient())
-    page.library = lib
-    toggles = []
-    page.tracking_toggled.connect(toggles.append)
-    page.show_media(_movie_result())
-    QTest.mouseClick(page.track_btn, Qt.MouseButton.LeftButton)
-    assert len(toggles) == 1
-    lib.set_tracking("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    page.show_media(_movie_result())
-    assert page.track_btn.isChecked()
-    page.close()
-    page.deleteLater()
-
-
-def test_no_library_no_crash(app, tmp_path):
-    page = MediaDetailPage(client=StubClient())
-    page.show_media(_movie_result())  # library=None : boutons désactivés, pas de crash
-    assert not page.fav_btn.isEnabled()
     page.close()
     page.deleteLater()
 
@@ -124,6 +168,7 @@ def test_header_kind_and_status_translated(app, tmp_path):
     chips = [page.chips_row.itemAt(i).widget().text() for i in range(page.chips_row.count()) if page.chips_row.itemAt(i).widget()]
     assert any("Terminé" in c or "En cours" in c for c in chips), chips
     assert not any("RELEASED" in c for c in chips)
+
     page.deleteLater()
 
 
@@ -131,22 +176,6 @@ def test_header_show_kind_translated(app):
     page = MediaDetailPage(client=StubClient())
     page._populate_header({"media_type": "show", "number_of_seasons": 2})
     assert "Série" in page.meta_label.text()
-    page.deleteLater()
-
-
-def test_fav_button_active_for_local_torrent(app, tmp_path):
-    """Torrent brut sans tmdb_id : favori/suivi actifs (work_key local:<uri>)."""
-    lib = Library(tmp_path / "lib.json")
-    page = MediaDetailPage(client=StubClient())
-    page.library = lib
-    raw = TorrentResult(title="Torrent brut", uri="magnet:?xt=urn:btih:raw", media_type="torrent", extra={})
-    page.show_media(raw)
-    assert page.fav_btn.isEnabled() and page.track_btn.isEnabled()
-    toggles = []
-    page.favorite_toggled.connect(toggles.append)
-    QTest.mouseClick(page.fav_btn, Qt.MouseButton.LeftButton)
-    assert toggles and toggles[0].uri == "magnet:?xt=urn:btih:raw"
-    page.close()
     page.deleteLater()
 
 
@@ -226,7 +255,7 @@ def test_detail_page_uses_hero(app, tmp_path):
     page.show_media(_movie_result())
     assert page.hero.height() >= 340  # min 340, grandit si le contenu dépasse (synopsis non tronqué)
     assert page.hero.isAncestorOf(page.back_btn)
-    assert page.hero.isAncestorOf(page.fav_btn)
+    assert page.hero.isAncestorOf(page.lib_btn)
     page.close()
     page.deleteLater()
 
@@ -257,17 +286,17 @@ def test_streams_quality_chips_filter(app, tmp_path):
     page.deleteLater()
 
 
-def test_hero_lib_badge(app, tmp_path):
-    """Le hero affiche le badge 'dans ma bibliothèque' (favori/suivi/en cours)."""
-    lib = Library(tmp_path / "lib.json")
-    lib.set_favorite("tmdb:movie:550", True, title="Fight Club", kind="movie", tmdb_id=550)
-    lib.record_play("magnet:f", "Fight Club", 0.42, extra={"work_key": "tmdb:movie:550"})
+def test_hero_lib_badge_hidden_when_not_in_library(app, tmp_path):
+    """Le badge 'dans ma bibliothèque' n'apparaît que si le daemon dit in_library."""
+    from pitare.i18n import tr
     page = MediaDetailPage(client=StubClient())
-    page.library = lib
-    page.show_media(_movie_result())
-    txt = page.hero.lib_badge.text()
+    page.show_media(_movie_result())  # pas de in_library
+    _wait_workers(page)
+    assert not page.hero.lib_badge.isVisibleTo(page)
+    page.show_media(_movie_result(in_library=True))
+    _wait_workers(page)
     assert page.hero.lib_badge.isVisibleTo(page)
-    assert "42%" in txt  # en cours
+    assert page.hero.lib_badge.text() == tr("detail.in_library")
     page.close()
     page.deleteLater()
 

@@ -98,8 +98,6 @@ class MediaDetailPage(QWidget):
     back_requested = Signal()  # retour a la liste des resultats (pile interne a un seul niveau)
     play_requested = Signal(object)  # emet un TorrentResult (stream choisi)
     enqueue_requested = Signal(object)  # meme stream, mais pour la file d'attente
-    favorite_toggled = Signal(object)  # TorrentResult courant -> bascule favori dans la bibliothèque
-    tracking_toggled = Signal(object)  # TorrentResult courant -> bascule suivi dans la bibliothèque
     person_requested = Signal(int)  # tmdb_id d'un membre du cast cliqué -> page personne
 
     def __init__(self, client: ElementumClient) -> None:
@@ -120,7 +118,8 @@ class MediaDetailPage(QWidget):
         self.streams: list[TorrentResult] = []
         self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
         self._last_open: dict[int, float] = {}  # debounce par carte (id résultat -> timestamp)
-        self.library = None  # Library renseignée par MainWindow (boutons favori/suivi)
+        self.library = None  # Library renseignée par MainWindow (historique/épisodes vus)
+        self.lib_cache = None  # DaemonLibraryCache renseigné par MainWindow (bouton bibliothèque)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
         self.destroyed.connect(self.loader.stop)  # stoppe les fetchs de vignettes en vol au teardown
@@ -143,20 +142,6 @@ class MediaDetailPage(QWidget):
         self.back_btn.setProperty("iconOnly", True)  # QSS : padding 0 pour les icones
         self.back_btn.setFixedSize(36, 36)  # icône carrée, en haut à gauche du hero
         self.back_btn.clicked.connect(self.back)
-        self.fav_btn = QPushButton(ui_icons.icon("heart", 16, _tokens(self._theme)["text"]), "")
-        self.fav_btn.setObjectName("secondary")
-        self.fav_btn.setCheckable(True)
-        self.fav_btn.setToolTip(tr("detail.favorite"))
-        self.fav_btn.setProperty("iconOnly", True)  # QSS : padding 0 pour les icones
-        self.fav_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
-        self.fav_btn.toggled.connect(lambda _on: self._emit_library_signal(self.favorite_toggled))
-        self.track_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens(self._theme)["text"]), "")
-        self.track_btn.setObjectName("secondary")
-        self.track_btn.setCheckable(True)
-        self.track_btn.setToolTip(tr("detail.tracking"))
-        self.track_btn.setProperty("iconOnly", True)
-        self.track_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
-        self.track_btn.toggled.connect(lambda _on: self._emit_library_signal(self.tracking_toggled))
         self.trailer_btn = QPushButton(ui_icons.icon("play", 16, _tokens(self._theme)["text"]), " " + tr("detail.trailer"))
         self.trailer_btn.setObjectName("secondary")
         self.trailer_btn.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)  # F7 : largeur auto
@@ -170,13 +155,14 @@ class MediaDetailPage(QWidget):
         self.watched_btn.setProperty("iconOnly", True)
         self.watched_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
         self.watched_btn.toggled.connect(self._toggle_daemon_watched)
-        self.lib_daemon_btn = QPushButton(ui_icons.icon("list", 16, _tokens(self._theme)["text"]), "")
-        self.lib_daemon_btn.setObjectName("secondary")
-        self.lib_daemon_btn.setCheckable(True)
-        self.lib_daemon_btn.setToolTip(tr("detail.add_to_library"))
-        self.lib_daemon_btn.setProperty("iconOnly", True)
-        self.lib_daemon_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
-        self.lib_daemon_btn.toggled.connect(self._toggle_daemon_library)
+        # bouton unique « bibliothèque » : daemon = source de vérité (POST/DELETE /api/library)
+        self.lib_btn = QPushButton(ui_icons.icon("bookmark", 16, _tokens(self._theme)["text"]), "")
+        self.lib_btn.setObjectName("secondary")
+        self.lib_btn.setCheckable(True)
+        self.lib_btn.setToolTip(tr("detail.add_to_library"))
+        self.lib_btn.setProperty("iconOnly", True)
+        self.lib_btn.setFixedSize(36, 36)  # F7 : bouton icone carre taille fixe
+        self.lib_btn.toggled.connect(self._toggle_library)
         self.breadcrumb = QLabel("")
         self.breadcrumb.setObjectName("breadcrumb")
 
@@ -202,7 +188,7 @@ class MediaDetailPage(QWidget):
         # rangée d'actions du bas : stretch en tête pour grouper les icônes à droite avec
         # l'espacement fixe (sans stretch, l'espace restant se répartit entre les boutons)
         self.hero.actions_row.addStretch(1)
-        for _btn in (self.fav_btn, self.track_btn, self.trailer_btn, self.watched_btn, self.lib_daemon_btn):
+        for _btn in (self.lib_btn, self.trailer_btn, self.watched_btn):
             self.hero.actions_row.addWidget(_btn)
 
         # poster + infos vivent dans le hero
@@ -417,9 +403,8 @@ class MediaDetailPage(QWidget):
         self._list_state = "ready"
         self._set_view("media")
         self._set_media_hero(result)
-        self._update_library_buttons(result)
+        self._update_library_button()
         self._update_watched_button()
-        self._update_daemon_library_button()
         tmdb_id = int(result.extra.get("tmdb_id") or 0) if isinstance(result.extra, dict) else 0
         if result.media_type in SHOW_TYPES:
             if isinstance(result.extra, dict) and result.extra.get("anime") and tmdb_id == 0:
@@ -655,8 +640,7 @@ class MediaDetailPage(QWidget):
         self.hero.set_theme(theme)
         color = _tokens(theme)["text"]
         self.back_btn.setIcon(ui_icons.icon("arrow-left", 16, color))
-        self.fav_btn.setIcon(ui_icons.icon("heart", 16, color))
-        self.track_btn.setIcon(ui_icons.icon("bookmark", 16, color))
+        self.lib_btn.setIcon(ui_icons.icon("bookmark", 16, color))
 
     def current_title(self) -> str:
         """Titre du média courant (dernier média empilé, pas forcément la racine)."""
@@ -746,9 +730,8 @@ class MediaDetailPage(QWidget):
         media = self._media_result()
         if isinstance(media, TorrentResult):
             self._set_media_hero(media)
-            self._update_library_buttons(media)
+            self._update_library_button()
             self._update_watched_button()
-            self._update_daemon_library_button()
 
     # --- fetch en thread -----------------------------------------------------
 
@@ -821,7 +804,7 @@ class MediaDetailPage(QWidget):
         media.extra = extra
         self._populate_header(extra)
         self._update_watched_button()  # reflète extra.watched renvoyé par le daemon
-        self._update_daemon_library_button()  # reflète extra.in_library
+        self._update_library_button()  # reflète extra.in_library renvoyé par le daemon
 
     def _open_trailer(self) -> None:
         """Ouvre la bande-annonce YouTube dans le navigateur."""
@@ -946,50 +929,6 @@ class MediaDetailPage(QWidget):
 
     # --- rendu ---------------------------------------------------------------
 
-    def _emit_library_signal(self, signal) -> None:
-        """Émet le TorrentResult courant de la fiche vers MainWindow."""
-        for name, payload in reversed(self._stack):
-            if name == "media" and isinstance(payload, TorrentResult):
-                signal.emit(payload)
-                return
-
-    def _update_library_buttons(self, result: TorrentResult) -> None:
-        """Reflecte l'état favori/suivi de l'œuvre dans les boutons du header."""
-        lib = self.library
-        from ..library import work_key_of
-        extra = result.extra if isinstance(result.extra, dict) else {}
-        tmdb_id = int(extra.get("tmdb_id") or 0)
-        # cle = media_key TMDB, ou local:<uri> pour un torrent brut : boutons actifs dans les deux cas
-        if not result.uri and not tmdb_id:
-            key = ""
-        else:
-            key = work_key_of(result)
-        if lib is None or not key:
-            self.fav_btn.setEnabled(False)
-            self.track_btn.setEnabled(False)
-            self.fav_btn.setChecked(False)
-            self.track_btn.setChecked(False)
-            self.hero.set_lib_badge("")
-            return
-        self.fav_btn.setEnabled(True)
-        self.track_btn.setEnabled(True)
-        self.fav_btn.blockSignals(True)
-        self.track_btn.blockSignals(True)
-        self.fav_btn.setChecked(lib.is_favorite_key(key))
-        self.track_btn.setChecked(lib.is_tracking(key))
-        self.fav_btn.blockSignals(False)
-        self.track_btn.blockSignals(False)
-        # badge « dans ma bibliothèque » dans le hero
-        parts = []
-        if lib.is_favorite_key(key):
-            parts.append(tr("detail.favorite"))
-        if lib.is_tracking(key):
-            parts.append(tr("detail.tracking"))
-        prog = lib.data["works"].get(key, {}).get("last_progress")
-        if prog is not None and 0.02 <= float(prog) < 0.98:
-            parts.append(tr("detail.lib_badge.ongoing").format(pct=int(round(float(prog) * 100))))
-        self.hero.set_lib_badge(" · ".join(parts))  # badge caché si vide (N2)
-
     def _tmdb_id(self) -> int:
         media = self._media_result()
         if isinstance(media, TorrentResult) and isinstance(media.extra, dict):
@@ -1034,19 +973,26 @@ class MediaDetailPage(QWidget):
         media.extra = extra
         self._update_watched_button()
 
-    def _update_daemon_library_button(self) -> None:
-        """Bouton bibliothèque daemon du hero : reflète extra.in_library, actif si tmdb_id."""
+    def _update_library_button(self) -> None:
+        """Bouton unique « bibliothèque » du hero : reflète extra.in_library (daemon).
+
+        Actif seulement avec un tmdb_id (le daemon stocke par tmdb_id) ; sinon
+        désactivé avec un tooltip explicatif. Badge hero « Dans ma bibliothèque »."""
         media = self._media_result()
         extra = media.extra if isinstance(media, TorrentResult) and isinstance(media.extra, dict) else {}
         tmdb_id = int(extra.get("tmdb_id") or 0)
-        self.lib_daemon_btn.setEnabled(bool(tmdb_id))
         in_lib = bool(extra.get("in_library"))
-        self.lib_daemon_btn.blockSignals(True)
-        self.lib_daemon_btn.setChecked(in_lib)
-        self.lib_daemon_btn.setToolTip(tr("detail.remove_from_library") if in_lib else tr("detail.add_to_library"))
-        self.lib_daemon_btn.blockSignals(False)
+        self.lib_btn.setEnabled(bool(tmdb_id))
+        self.lib_btn.blockSignals(True)
+        self.lib_btn.setChecked(in_lib)
+        if not tmdb_id:
+            self.lib_btn.setToolTip(tr("detail.library_needs_tmdb"))
+        else:
+            self.lib_btn.setToolTip(tr("detail.remove_from_library") if in_lib else tr("detail.add_to_library"))
+        self.lib_btn.blockSignals(False)
+        self.hero.set_lib_badge(tr("detail.in_library") if in_lib else "")  # badge caché si vide (N2)
 
-    def _toggle_daemon_library(self, on: bool) -> None:
+    def _toggle_library(self, on: bool) -> None:
         """Ajoute/retire le média de la bibliothèque Elementum (POST/DELETE /api/library/{kind}/{id})."""
         media = self._media_result()
         if not isinstance(media, TorrentResult):
@@ -1062,13 +1008,15 @@ class MediaDetailPage(QWidget):
         def rollback(msg, _prev=prev, _extra=extra, _media=media):
             _extra["in_library"] = _prev
             _media.extra = _extra
-            self._update_daemon_library_button()
+            self._update_library_button()
             self.notify(tr("toast.action_failed").format(message=msg), "error")
 
         self._start_detail_fetch(fn, on_failed=rollback)  # appel court, en thread
         extra["in_library"] = bool(on)  # optimiste ; restauré par rollback si échec (constat #19)
         media.extra = extra
-        self._update_daemon_library_button()
+        if self.lib_cache is not None:
+            self.lib_cache.set(kind, tmdb_id, bool(on))  # cache local read-only synchronisé
+        self._update_library_button()
 
     def _daemon_mark(self, kind: str, tmdb_id: int, season: int | None, episode: int | None,
                      watched: bool, holder: dict | None = None) -> None:

@@ -92,6 +92,8 @@ class MainWindow(QMainWindow):
         self.client = client
         self.player = player
         self.library = Library(default_config_dir() / "library.json")
+        from ..daemon.library_cache import DaemonLibraryCache
+        self.lib_cache = DaemonLibraryCache(default_config_dir() / "library_daemon_cache.json")
         self.queue: list[TorrentResult] = []
         self.current: TorrentResult | None = None
         self.session_id: str | None = None
@@ -225,7 +227,7 @@ class MainWindow(QMainWindow):
         self._sub_candidates_ready.connect(self._on_sub_candidates)
         self.stack.addWidget(self.downloads)
 
-        self.library_view = LibraryView(self.library, client)
+        self.library_view = LibraryView(self.library, client, lib_cache=self.lib_cache)
         self.library_view.play_requested.connect(self._play)  # _play reprend via get_progress(uri)
         self.library_view.open_media.connect(self._open_work_detail)
         self.library_view.next_episode_requested.connect(self._play_next_episode)
@@ -234,8 +236,7 @@ class MainWindow(QMainWindow):
         # page detail plein ecran unique, partagee par Recherche et Catalogue
         self.detail_page = MediaDetailPage(client)
         self.detail_page.library = self.library
-        self.detail_page.favorite_toggled.connect(self._toggle_favorite)
-        self.detail_page.tracking_toggled.connect(self._toggle_tracking)
+        self.detail_page.lib_cache = self.lib_cache
         self.detail_page.back_requested.connect(self._on_detail_back)
         self.detail_page.person_requested.connect(self.detail_page.show_person)  # cast cliquable -> page acteur
         self.detail_page.play_requested.connect(lambda s: self._play(s))
@@ -812,24 +813,6 @@ class MainWindow(QMainWindow):
     def _media_key_of(self, result: TorrentResult) -> str:
         """Clé d'œuvre d'un résultat de lecture : media_key TMDB, sinon local:<uri>."""
         return work_key_of(result)
-
-    def _toggle_favorite(self, result: TorrentResult) -> None:
-        key = work_key_of(result)
-        on = not self.library.is_favorite_key(key)
-        self.library.set_favorite(key, on, title=result.extra.get("show_title") or result.title,
-                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0)
-        view = getattr(self, "library_view", None)
-        if view is not None:
-            view.refresh()
-
-    def _toggle_tracking(self, result: TorrentResult) -> None:
-        key = work_key_of(result)
-        on = not self.library.is_tracking(key)
-        self.library.set_tracking(key, on, title=result.extra.get("show_title") or result.title,
-                                  kind=result.media_type, tmdb_id=result.extra.get("tmdb_id") or 0)
-        view = getattr(self, "library_view", None)
-        if view is not None:
-            view.refresh()
 
     def _play(self, result: TorrentResult, start_percent: float | None = None, ask_sub: bool = True) -> None:
         if not result.uri:

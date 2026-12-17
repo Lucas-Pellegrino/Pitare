@@ -37,7 +37,7 @@ from .empty_state import ICON_COLOR
 from .section import CollapsibleSection
 from .thumbnails import CARD_SIZE, ThumbnailLoader, card_meta, compose_card, placeholder_pixmap
 
-SECTION_KEYS = ("ongoing", "favorites", "tracking", "watched", "torrents", "history")
+SECTION_KEYS = ("ongoing", "library", "watched", "torrents", "history")
 
 
 class _SeasonsWorker(QThread):
@@ -70,10 +70,11 @@ class LibraryView(QWidget):
     open_media = Signal(object)  # dict work -> fiche média de MainWindow
     next_episode_requested = Signal(object)  # dict work -> lecture de l'épisode suivant
 
-    def __init__(self, library: Library, client=None) -> None:
+    def __init__(self, library: Library, client=None, lib_cache=None) -> None:
         super().__init__()
         self.library = library
         self.client = client  # ElementumClient, pour les saisons TMDB (épisode suivant / vu)
+        self.lib_cache = lib_cache  # DaemonLibraryCache (bouton bibliothèque / section daemon)
         self._theme = "dark"  # propagated via set_theme (F12)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs", theme=self._theme)
         self.loader.loaded.connect(self._on_thumbnail)
@@ -236,11 +237,62 @@ class LibraryView(QWidget):
             "last_episode": entry.get("episode", work.get("last_episode")),
         }
 
+    def _daemon_library_entries(self) -> list[dict]:
+        """Section « Ma bibliothèque » : œuvres du daemon Elementum (source de vérité).
+
+        Daemon joignable -> liste paginée complète (métadonnées riches). Daemon éteint
+        -> repli sur le cache local read-only (ids seuls, cartes minimales)."""
+        if self.client is None:
+            return self._cache_only_entries()
+        try:
+            out: list[dict] = []
+            for kind in ("movies", "shows"):
+                page = 1
+                while True:
+                    batch = self.client.library_list(kind, page=page)
+                    if not batch:
+                        break
+                    for r in batch:
+                        extra = r.extra if isinstance(r.extra, dict) else {}
+                        tmdb_id = int(extra.get("tmdb_id") or 0)
+                        if not tmdb_id:
+                            continue
+                        out.append({
+                            "work_key": f"tmdb:{'tv' if kind == 'shows' else 'movie'}:{tmdb_id}",
+                            "kind": "tv" if kind == "shows" else "movie",
+                            "tmdb_id": tmdb_id,
+                            "title": extra.get("show_title") or r.title,
+                            "poster": extra.get("poster") or extra.get("image") or "",
+                            "overview": extra.get("overview") or "",
+                        })
+                    page += 1
+                if self.lib_cache is not None:
+                    # cache local read-only synchronisé avec la réponse daemon
+                    self.lib_cache.data[kind] = sorted({int(w["tmdb_id"]) for w in out
+                                                        if w["kind"] == ("tv" if kind == "shows" else "movie")})
+            if self.lib_cache is not None:
+                self.lib_cache.data["fetched_at"] = int(time.time())
+                self.lib_cache.save()
+            return out
+        except Exception:
+            return self._cache_only_entries()  # daemon éteint : lecture seule du cache
+
+    def _cache_only_entries(self) -> list[dict]:
+        """Repli hors ligne : entrées minimales bâties depuis le cache local (ids TMDB)."""
+        out: list[dict] = []
+        cache = self.lib_cache
+        if cache is None:
+            return out
+        for kind, prefix, k in (("movies", "movie", "movie"), ("shows", "tv", "tv")):
+            for tmdb_id in cache.data.get(kind, []):
+                out.append({"work_key": f"tmdb:{prefix}:{tmdb_id}", "kind": k,
+                            "tmdb_id": tmdb_id, "title": "", "poster": "", "overview": ""})
+        return out
+
     def _entries(self) -> dict[str, list[dict]]:
         works = self.library.works()
         ongoing = [w for w in works if w.get("last_uri") and 0.02 <= float(w.get("last_progress") or 0) < 0.98]
-        favorites = [w for w in works if w.get("favorite")]
-        tracking = [w for w in works if w.get("tracking")]
+        library = self._daemon_library_entries()
         watched = [w for w in works if self.library.work_watched(w.get("work_key") or "", self._seasons.get(w.get("work_key") or ""))]
         torrents = [w for w in works if (w.get("work_key") or "").startswith("local:")]
         # historique groupé par œuvre (une carte par work_key, dernière lecture)
@@ -252,8 +304,8 @@ class LibraryView(QWidget):
                 work = self.library.data["works"].get(wk, {})
                 by_work[wk] = self._history_entry(e, work, wk)
         history = sorted(by_work.values(), key=lambda e: e.get("last_played") or 0, reverse=True)
-        return {"ongoing": ongoing, "favorites": favorites, "tracking": tracking,
-                "watched": watched, "torrents": torrents, "history": history}
+        return {"ongoing": ongoing, "library": library, "watched": watched,
+                "torrents": torrents, "history": history}
 
     def refresh(self) -> None:
         # grid.clear() supprime les items Qt : on vide leurs refs ici, sinon les
@@ -456,14 +508,10 @@ class LibraryView(QWidget):
         if tmdb_id and w.get("kind") in ("tv", "episode", None):
             actions.append(("next_episode", tr("library.ctx.next_episode"), lambda: self._request_next_episode(w)))
         actions.append(("open", tr("library.ctx.open"), lambda: self.open_media.emit(w)))
-        if w.get("favorite"):
-            actions.append(("remove_fav", tr("library.ctx.remove_fav"), lambda: self._set_flag(key, "favorite", False)))
-        else:
-            actions.append(("add_fav", tr("library.ctx.add_fav"), lambda: self._set_flag(key, "favorite", True)))
-        if w.get("tracking"):
-            actions.append(("untrack", tr("library.ctx.untrack"), lambda: self._set_flag(key, "tracking", False)))
-        else:
-            actions.append(("track", tr("library.ctx.track"), lambda: self._set_flag(key, "tracking", True)))
+        tmdb_id = int(w.get("tmdb_id") or 0)
+        if tmdb_id and self.client is not None:
+            actions.append(("remove_from_library", tr("library.ctx.remove_from_library"),
+                            lambda: self._remove_from_daemon_library(w)))
         watched = self.library.work_watched(key, self._seasons.get(key))
         if watched:
             actions.append(("mark_unwatched", tr("library.ctx.mark_unwatched"), lambda: self._toggle_watched(w, False)))
@@ -481,11 +529,19 @@ class LibraryView(QWidget):
             menu.addAction(label, fn)
         menu.exec(grid.viewport().mapToGlobal(pos))
 
-    def _set_flag(self, work_key: str, flag: str, on: bool) -> None:
-        if flag == "favorite":
-            self.library.set_favorite(work_key, on)
-        else:
-            self.library.set_tracking(work_key, on)
+    def _remove_from_daemon_library(self, w: dict) -> None:
+        """Retire l'œuvre de la bibliothèque daemon (DELETE) + cache local, puis refresh."""
+        tmdb_id = int(w.get("tmdb_id") or 0)
+        if not tmdb_id or self.client is None:
+            return
+        kind = "shows" if (w.get("kind") or "") in ("tv", "show", "anime", "episode") else "movies"
+        try:
+            self.client.library_remove(kind, tmdb_id)
+            if self.lib_cache is not None:
+                self.lib_cache.set(kind, tmdb_id, False)
+        except Exception as exc:
+            QMessageBox.warning(self, tr("confirm.title"), tr("toast.action_failed").format(message=str(exc)))
+            return
         self.refresh()
 
     def _request_next_episode(self, w: dict) -> None:
