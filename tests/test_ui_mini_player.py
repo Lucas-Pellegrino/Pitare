@@ -1,4 +1,6 @@
-"""Tests offscreen du mini-lecteur : vitesse de lecture et plein ecran."""
+"""Tests offscreen de la mini-barre de lecture : 3 boutons (réouvrir le lecteur,
+kill le lecteur, infos) + vignette/titre. Les contrôles fins (pause/seek/volume…)
+sont désormais gérés nativement par mpv."""
 
 import os
 
@@ -11,6 +13,7 @@ from pitare.ui.mini_player import MiniPlayer
 @pytest.fixture(scope="module")
 def app():
     """Une seule QApplication pour tout le module (Qt offscreen)."""
+
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     application = QApplication.instance() or QApplication([])
     os.environ.pop("QT_QPA_PLATFORM", None)
@@ -18,84 +21,60 @@ def app():
     application.quit()
 
 
-def test_speed_combo_emits_speed(app):
+def test_mini_bar_has_exactly_three_action_buttons(app):
+    mini = MiniPlayer()
+    assert hasattr(mini, "reopen_btn") and hasattr(mini, "kill_btn") and hasattr(mini, "info_btn")
+    for old in ("prev_btn", "play_btn", "next_btn", "progress", "vol", "speed",
+                "fs_btn", "queue_btn", "stop_btn"):
+        assert not hasattr(mini, old), old
+
+
+def test_reopen_button_emits(app):
+    mini = MiniPlayer()
+    mini.set_reopen_enabled(True)  # bouton désactivé tant qu'aucune session n'est vivante
+    received = []
+    mini.reopen_clicked.connect(lambda: received.append("reopen"))
+    mini.reopen_btn.click()
+    assert received == ["reopen"]
+
+
+def test_kill_button_emits(app):
     mini = MiniPlayer()
     received = []
-    mini.speed_changed.connect(received.append)
-    idx = mini.speed.findText("1.5x")
-    assert idx >= 0
-    mini.speed.setCurrentIndex(idx)
-    assert received == [1.5]
+    mini.kill_clicked.connect(lambda: received.append("kill"))
+    mini.kill_btn.click()
+    assert received == ["kill"]
 
 
-def test_fullscreen_button_emits(app):
+def test_info_button_emits(app):
     mini = MiniPlayer()
     received = []
-    mini.fullscreen_clicked.connect(lambda: received.append(True))
-    mini.fs_btn.click()
-    assert received == [True]
+    mini.info_clicked.connect(lambda: received.append("info"))
+    mini.info_btn.click()
+    assert received == ["info"]
 
 
-def test_speed_default_is_1x(app):
+def test_reopen_disabled_when_no_live_session(app):
     mini = MiniPlayer()
-    assert mini.speed.currentData() == 1.0
+    assert mini.reopen_btn.isEnabled() is False
+    mini.set_reopen_enabled(True)
+    assert mini.reopen_btn.isEnabled() is True
+    mini.set_reopen_enabled(False)
+    assert mini.reopen_btn.isEnabled() is False
 
 
-def test_queue_button_emits_and_count(app):
+def test_show_track_sets_title_and_visible(app):
     mini = MiniPlayer()
-    received = []
-    mini.queue_clicked.connect(lambda: received.append(True))
-    mini.set_queue_count(3)
-    assert mini.queue_btn.text() == "3"
-    mini.queue_btn.click()
-    assert received == [True]
+    assert mini.isVisible() is False
+    mini.show_track("Mon Film 2021")
+    assert mini.isVisible() is True
+    assert mini.title_label.text() == "Mon Film 2021"
 
 
-def test_stop_button_has_tooltip(app):
-    """m10 : tous les boutons icon-only ont un tooltip + accessibleName."""
-    from pitare.ui.mini_player import MiniPlayer
-
-    mini = MiniPlayer()
-    assert mini.stop_btn.toolTip() != ""
-    assert mini.stop_btn.accessibleName() != ""
-    mini.deleteLater()
-
-
-def test_volume_percent_label(app):
-    """p3 : le pourcentage de volume est affiche a cote du slider."""
-    from pitare.ui.mini_player import MiniPlayer
+def test_buttons_have_tooltips(app):
+    from pitare.i18n import tr
 
     mini = MiniPlayer()
-    mini.vol.setValue(42)
-    assert mini.vol_label.text() == "42%"
-    mini.deleteLater()
-
-
-def test_mini_player_has_thumb_and_time_labels(app):
-    """F9 : vignette 56x32 + labels temps aux extremites de la barre + % lisible."""
-    from PySide6.QtWidgets import QLabel
-
-    mp = MiniPlayer()
-    thumb = mp.findChild(QLabel, "miniThumb")
-    assert thumb is not None and thumb.width() == 56 and thumb.height() == 32
-    mp.show_track("Titre")
-    mp.set_time(83, 1234)  # 1:23 / 20:34
-    assert mp.findChild(QLabel, "timeCur").text() == "1:23"
-    assert mp.findChild(QLabel, "timeDur").text() == "20:34"
-    # barre: le % reste lisible a droite, label muted
-    mp.set_progress(0.42)
-    assert mp.findChild(QLabel, "pctLabel").text() == "42%"
-    mp.deleteLater()
-
-
-def test_time_dur_hidden_when_duration_unknown(app):
-    """F9 : pas de label duree quand la duree est inconnue (0)."""
-    from PySide6.QtWidgets import QLabel
-
-    mp = MiniPlayer()
-    mp.set_time(12, 0)
-    assert mp.findChild(QLabel, "timeCur").text() == "0:12"
-    assert mp.findChild(QLabel, "timeDur").isHidden()
-    mp.set_time(12, 60)
-    assert not mp.findChild(QLabel, "timeDur").isHidden()
-    mp.deleteLater()
+    assert mini.reopen_btn.toolTip() == tr("mini.reopen")
+    assert mini.kill_btn.toolTip() == tr("mini.kill")
+    assert mini.info_btn.toolTip() == tr("mini.info")
