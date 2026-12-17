@@ -773,6 +773,24 @@ def test_default_list_is_tmdb_recent(app, browse_calls, tmp_path):
     w.stop(); w.loader.stop(); w.deleteLater()
 
 
+def test_tmdb_recent_restored_when_caps_arrive_after_fallback(app, browse_calls, tmp_path):
+    """Regression : au démarrage le daemon n'est pas encore up -> caps vides -> fallback
+    auto sur AniList 'populaires'. Quand les caps arrivent ensuite (ouverture de l'onglet),
+    la liste par défaut tmdb_recent doit etre restaurée (aucun choix utilisateur entre-temps)."""
+    import pitare.ui.anime_tab as at
+
+    client = FakeTmdbClient(caps={})  # 1er fetch caps : daemon absent -> caps vides
+    w = at.AnimeTab(client, cache_dir=tmp_path)
+    _wait_worker(w)
+    assert w.list_filter.currentIndex() == _list_index("anime.list.popular")  # fallback auto
+    # le daemon démarre : caps complètes
+    w._on_discover_caps(FakeTmdbClient()._caps)
+    _wait_worker(w)
+    assert w.list_filter.currentIndex() == 0  # tmdb_recent restauré
+    assert client.discover_calls, "rechargement en source TMDB après restauration"
+    w.stop(); w.loader.stop(); w.deleteLater()
+
+
 def test_skeletons_shown_while_loading(app, browse_calls, tmp_path):
     """Onglet animes : skeletons visibles tant que la liste n'est pas arrivee."""
     import pitare.ui.anime_tab as at

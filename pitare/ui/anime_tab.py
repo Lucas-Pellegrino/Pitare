@@ -168,6 +168,7 @@ class AnimeTab(QWidget):
         self._anime_pool_ok = True   # optimiste ; corrigé par /api/discover/params (patch 0006+)
         self._origins: list[str] = ["FR"]  # pool anime TMDB (patch 0006) ; maj via set_origins
         self._caps_received = False  # caps reçues au moins une fois (même si daemon vieux)
+        self._list_fallback_active = False  # la sélection courante résulte d'un fallback auto (caps absentes)
         self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
@@ -475,6 +476,15 @@ class AnimeTab(QWidget):
         if self._current_list()[1] == "tmdb":
             self._repopulate_sort("tmdb")  # retire « Dernier épisode » si daemon < 0005
         self._apply_tmdb_availability()
+        if self._list_fallback_active and self._tmdb_discover:
+            # caps arrivées APRÈS le fallback auto (daemon démarrait au lancement) :
+            # on revient à la liste par défaut tmdb_recent, l'utilisateur n'a rien choisi
+            self._list_fallback_active = False
+            self.list_filter.blockSignals(True)
+            self.list_filter.setCurrentIndex(0)
+            self.list_filter.blockSignals(False)
+            self._on_list_changed(0)  # tri preset + filtres + reload, comme un vrai choix
+            return
         self._update_source_ui()
 
     def _first_enabled_list_index(self) -> int:
@@ -506,6 +516,7 @@ class AnimeTab(QWidget):
                 item.setToolTip(tr("anime.tmdb.unavailable"))
             item.setFlags(flags)
         if LISTS[self.list_filter.currentIndex()][1] == "tmdb" and not self._tmdb_discover:
+            self._list_fallback_active = True  # fallback auto : restaurable quand les caps arrivent
             self.list_filter.blockSignals(True)
             self.list_filter.setCurrentIndex(self._first_enabled_list_index())
             self.list_filter.blockSignals(False)
@@ -796,6 +807,7 @@ class AnimeTab(QWidget):
         """A5 : le preset de tri de la liste choisie synchronise la combo tri (AniList et
         TMDB). Changement de source -> filtres AniList grisés/actifs, puis reload."""
         _key, source, kwargs = LISTS[idx]
+        self._list_fallback_active = False  # choix utilisateur explicite : plus de restauration auto
         if source == "tmdb" and not self._tmdb_discover:
             # entrée TMDB forcée alors que le daemon est trop ancien : retour 1re entrée activée (AniList)
             self.list_filter.blockSignals(True)
