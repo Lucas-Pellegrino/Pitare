@@ -283,6 +283,21 @@ def test_default_list_is_recent_releases(app, catalogue):
     assert catalogue.list_filter.currentText() == tr("catalog.list.movies.now_playing")
 
 
+def test_skeleton_grid_matches_card_grid(app, tmp_path, monkeypatch):
+    """Les skeletons épousent la grille réelle : cartes à grid.card_size(), 2 rangées."""
+    from pitare.ui.skeleton import ShimmerCard
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    w = CatalogueWidget(FakeClient())
+    w.ensure_loaded()
+    assert w.skeletons.isVisibleTo(w)
+    cards = w.skeletons.findChildren(ShimmerCard)
+    assert cards, "skeletons présents pendant le chargement"
+    assert all(c.size() == w.grid.card_size() for c in cards)
+    _wait_loaded(w)
+    assert not w.skeletons.isVisibleTo(w)
+    w.stop(); w.close(); w.deleteLater()
+
+
 def test_skeletons_shown_while_loading(app, tmp_path, monkeypatch):
     """Pendant le 1er chargement, les skeletons s'affichent au-dessus de la grille ;
     a reception de la page, ils disparaissent."""

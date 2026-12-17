@@ -359,14 +359,8 @@ class AnimeTab(QWidget):
         self.grid.itemActivated.connect(self._on_open)  # Entrée clavier
         layout.addWidget(self.grid, 1)
         # skeletons shimmer pendant le chargement (meme pattern que search_tab)
-        from .skeleton import skeleton_row
-        self.skeletons = QWidget()
-        sklay = QVBoxLayout(self.skeletons)
-        sklay.setContentsMargins(0, 0, 0, 0)
-        sklay.setSpacing(16)
-        sklay.addWidget(skeleton_row(10))
-        sklay.addWidget(skeleton_row(10))
-        sklay.addStretch(1)
+        from .skeleton import SkeletonGrid
+        self.skeletons = SkeletonGrid(self.grid, rows=2)  # épouse la grille réelle (colonnes + taille)
         self.skeletons.setVisible(False)
         layout.addWidget(self.skeletons)
 

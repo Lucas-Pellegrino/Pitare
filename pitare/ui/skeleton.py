@@ -7,17 +7,18 @@ pas d'anim, statique.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Property, QPropertyAnimation, QRectF, Qt
+from PySide6.QtCore import Property, QPropertyAnimation, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette
-from PySide6.QtWidgets import QHBoxLayout, QWidget
+from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QWidget
 
+from .card_grid import GAP
 from .thumbnails import CARD_SIZE
 
 
 class ShimmerCard(QWidget):
-    def __init__(self, parent=None) -> None:
+    def __init__(self, size: QSize | None = None, parent=None) -> None:
         super().__init__(parent)
-        self.setFixedSize(CARD_SIZE)
+        self.setFixedSize(size or CARD_SIZE)
         self._phase = 0.0
         self._anim: QPropertyAnimation | None = None
         from . import motion
@@ -66,6 +67,47 @@ def skeleton_row(n: int = 8, parent=None) -> QWidget:
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(16)
     for _ in range(n):
-        row.addWidget(ShimmerCard(w))
+        row.addWidget(ShimmerCard(CARD_SIZE, w))
     row.addStretch(1)
     return w
+
+
+class SkeletonGrid(QWidget):
+    """Grille de skeletons qui épouse la CardGrid réelle de l'onglet : mêmes colonnes
+    (même calcul que CardGrid._reflow) et taille de carte = grid.card_size(), sur `rows`
+    rangées. Recalculée au resize/show pour suivre la largeur de la fenêtre."""
+
+    def __init__(self, grid, rows: int = 2, parent=None) -> None:
+        super().__init__(parent)
+        self._grid = grid
+        self._rows = rows
+        self._lay = QGridLayout(self)
+        self._lay.setContentsMargins(0, 0, 0, 0)
+        self._lay.setSpacing(GAP)
+        self._cards: list[ShimmerCard] = []
+        self._refill()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._refill()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._refill()
+        QTimer.singleShot(0, self._refill)  # après le 1er layout (largeur connue)
+
+    def _refill(self) -> None:
+        card = self._grid.card_size()
+        avail = max(1, self.width())
+        cols = max(1, avail // (card.width() + GAP))
+        n = cols * self._rows
+        if len(self._cards) == n and self._cards and self._cards[0].size() == card:
+            return
+        for c in self._cards:
+            self._lay.removeWidget(c)
+            c.deleteLater()
+        self._cards = []
+        for i in range(n):
+            c = ShimmerCard(card, self)
+            self._cards.append(c)
+            self._lay.addWidget(c, i // cols, i % cols)
