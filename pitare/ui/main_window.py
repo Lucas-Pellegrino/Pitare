@@ -263,6 +263,7 @@ class MainWindow(QMainWindow):
         self.mini.reopen_clicked.connect(self._reopen_player)
         self.mini.kill_clicked.connect(self._kill_player)
         self.mini.info_clicked.connect(self._show_playback_in_downloads)
+        self.mini.sub_clicked.connect(self._pick_subtitles_for_current)
         root.addWidget(self.mini)
 
         # vignette du mini-lecteur : loader dedie (cache disque partage "thumbs")
@@ -1048,6 +1049,11 @@ class MainWindow(QMainWindow):
         percent = float(session.get("buffer_progress", 0) or 0)
         if self.current is not None:
             self.downloads.update_playback_detail(session, pos, dur, self._sub_state_label())
+            rate = int(session.get("download_rate", 0) or 0)
+            peers = int(session.get("peers", 0) or 0)
+            self.mini.set_dl_info(tr("downloads.mini.info").format(
+                pct=int(round(percent)), rate=format_size(rate), peers=peers))
+            self.mini.set_subtitle_state(self._sub_state_label() if self._sub_path is not None else "")
         if dur > 0:
             if pos / dur >= 0.98 and self.current is not None and not self._watched_marked:
                 # épisode terminé : marqué vu au niveau œuvre (une seule fois par lecture)
@@ -1269,6 +1275,8 @@ class MainWindow(QMainWindow):
         from .subtitle_dialog import SubtitlePickerDialog
 
         dlg = SubtitlePickerDialog(candidates, self)
+        dlg.raise_()
+        dlg.activateWindow()  # la fenêtre mpv peut avoir pris le focus
         if not dlg.exec():
             return  # annulé : aucun sous-titre
         chosen, remember = dlg.selected()
@@ -1308,6 +1316,8 @@ class MainWindow(QMainWindow):
             from .subtitle_dialog import SubtitlePickerDialog
 
             dlg = SubtitlePickerDialog(self._sub_candidates, self)
+            dlg.raise_()
+            dlg.activateWindow()
             if dlg.exec():
                 chosen, remember = dlg.selected()
                 if remember:

@@ -78,3 +78,25 @@ def test_buttons_have_tooltips(app):
     assert mini.reopen_btn.toolTip() == tr("mini.reopen")
     assert mini.kill_btn.toolTip() == tr("mini.kill")
     assert mini.info_btn.toolTip() == tr("mini.info")
+
+
+def test_dl_info_label_updated(app):
+    mini = MiniPlayer()
+    mini.set_dl_info("42% · ↓3,0 Mo/s · 12 peers")
+    assert mini.dl_label.text() == "42% · ↓3,0 Mo/s · 12 peers"
+
+
+def test_subtitle_button_emits(app):
+    mini = MiniPlayer()
+    received = []
+    mini.sub_clicked.connect(lambda: received.append("cc"))
+    mini.sub_btn.click()
+    assert received == ["cc"]
+
+
+def test_subtitle_button_shows_current_lang(app):
+    mini = MiniPlayer()
+    mini.set_subtitle_state("FR")
+    assert mini.sub_btn.text() == "FR"
+    mini.set_subtitle_state("")
+    assert mini.sub_btn.text() == "CC"

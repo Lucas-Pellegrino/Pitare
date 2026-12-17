@@ -158,6 +158,12 @@ def test_on_sub_candidates_multiple_opens_picker_and_downloads_choice(window, mo
         def __init__(self, candidates, parent=None):
             self.candidates = candidates
 
+        def raise_(self):
+            pass
+
+        def activateWindow(self):
+            pass
+
         def exec(self):
             return 1
 
@@ -179,3 +185,24 @@ def test_sub_state_label_from_path(window, tmp_path):
     window._sub_candidates = []
     window._sub_thread = None
     assert window._sub_state_label() == "-"
+
+
+def test_poll_pushes_dl_info_and_subtitle_lang_to_mini_bar(window):
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._sub_path = None
+    session = {"buffer_progress": 42.5, "download_rate": 3 * 1024 * 1024, "peers": 12, "seeds": 54, "state": "ready"}
+    window._on_poll_done((session, 10.0, 100.0))
+    assert "42%" in window.mini.dl_label.text()  # round(42.5)=42 (arrondi bancaire)
+    assert "12" in window.mini.dl_label.text()
+    assert window.mini.sub_btn.text() == "CC"  # aucun sous-titre actif
+    window._sub_path = "/tmp/x/Movie.fr.srt"
+    window._on_poll_done((session, 10.0, 100.0))
+    assert window.mini.sub_btn.text() == "FR"
+
+
+def test_mini_sub_button_connected_to_picker(window, monkeypatch):
+    called = []
+    monkeypatch.setattr(window, "_pick_subtitles_for_current", lambda *a: called.append(1))
+    window.mini.sub_btn.click()
+    assert called == [1]

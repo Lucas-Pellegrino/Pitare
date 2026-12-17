@@ -21,6 +21,7 @@ class MiniPlayer(QWidget):
     reopen_clicked = Signal()
     kill_clicked = Signal()
     info_clicked = Signal()
+    sub_clicked = Signal()
 
     def __init__(self, theme: str = "dark") -> None:
         super().__init__()
@@ -44,6 +45,11 @@ class MiniPlayer(QWidget):
         self.title_label = QLabel("")
         self.title_label.setObjectName("subtitle")
         layout.addWidget(self.title_label, 1)
+
+        # infos téléchargement en cours (buffer %, débit, peers) — mises à jour par le poll
+        self.dl_label = QLabel("")
+        self.dl_label.setObjectName("dlInfo")
+        layout.addWidget(self.dl_label)
 
         self.reopen_btn = QPushButton()
         self.reopen_btn.setObjectName("secondary")
@@ -70,12 +76,29 @@ class MiniPlayer(QWidget):
         self.info_btn.clicked.connect(self.info_clicked)
         layout.addWidget(self.info_btn)
 
+        # sous-titres : bouton CC, la langue active s'affiche dessus
+        self.sub_btn = QPushButton("CC")
+        self.sub_btn.setObjectName("secondary")
+        self.sub_btn.setToolTip(tr("mini.subtitles"))
+        self.sub_btn.setAccessibleName(tr("mini.subtitles"))
+        self.sub_btn.setMaximumWidth(44)
+        self.sub_btn.clicked.connect(self.sub_clicked)
+        layout.addWidget(self.sub_btn)
+
     def set_theme(self, theme: str) -> None:
         """Recolore les icônes au changement de thème."""
         self._theme = theme
         t = tokens(theme)
         self.reopen_btn.setIcon(ui_icons.icon("play", 16, t["text"]))
         self.info_btn.setIcon(ui_icons.icon("info", 16, t["text"]))
+
+    def set_dl_info(self, text: str) -> None:
+        """Infos téléchargement affichées dans la barre (ex. '42% · ↓3,0 Mo/s · 12 peers')."""
+        self.dl_label.setText(text)
+
+    def set_subtitle_state(self, lang: str) -> None:
+        """Bouton CC : affiche la langue active ('FR') ou 'CC' si aucune."""
+        self.sub_btn.setText(lang.upper() if lang else "CC")
 
     def set_reopen_enabled(self, enabled: bool) -> None:
         """Réouvrir le lecteur n'a de sens que si la session daemon est vivante
