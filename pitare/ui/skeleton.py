@@ -11,7 +11,7 @@ from PySide6.QtCore import Property, QPropertyAnimation, QRectF, QSize, Qt, QTim
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPalette
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QWidget
 
-from .card_grid import GAP
+from .card_grid import GAP, card_height, grid_metrics
 from .thumbnails import CARD_SIZE
 
 
@@ -24,13 +24,24 @@ class ShimmerCard(QWidget):
         from . import motion
         from .tokens import MOTION
 
-        if motion.animations_enabled():  # offscreen / reduce_motion -> pas d'anim
-            self._anim = QPropertyAnimation(self, b"phase", self)
-            self._anim.setDuration(MOTION["shimmer"])  # 1.5-2 s (recherche 2026)
-            self._anim.setStartValue(0.0)
-            self._anim.setEndValue(1.0)
-            self._anim.setLoopCount(-1)  # boucle infinie
+        self._motion = motion
+        self._motion_dur = MOTION["shimmer"]
+        # l'anim ne démarre que sur set_animating(True) (visibilité pilotée par SkeletonGrid)
+
+    def set_animating(self, on: bool) -> None:
+        """Démarre/arrête la boucle shimmer (appelé selon la visibilité de la grille)."""
+        if not self._motion.animations_enabled():  # offscreen / reduce_motion -> pas d'anim
+            return
+        if on and (self._anim is None or self._anim.state() != QPropertyAnimation.State.Running):
+            if self._anim is None:
+                self._anim = QPropertyAnimation(self, b"phase", self)
+                self._anim.setDuration(self._motion_dur)  # 1.5-2 s (recherche 2026)
+                self._anim.setStartValue(0.0)
+                self._anim.setEndValue(1.0)
+                self._anim.setLoopCount(-1)  # boucle infinie
             self._anim.start()
+        elif not on and self._anim is not None:
+            self._anim.stop()
 
     def _get_phase(self) -> float:
         return self._phase
@@ -74,13 +85,14 @@ def skeleton_row(n: int = 8, parent=None) -> QWidget:
 
 class SkeletonGrid(QWidget):
     """Grille de skeletons qui épouse la CardGrid réelle de l'onglet : mêmes colonnes
-    (même calcul que CardGrid._reflow) et taille de carte = grid.card_size(), sur `rows`
+    et même taille de carte (grid_metrics partagé avec CardGrid._reflow), sur `rows`
     rangées. Recalculée au resize/show pour suivre la largeur de la fenêtre."""
 
     def __init__(self, grid, rows: int = 2, parent=None) -> None:
         super().__init__(parent)
         self._grid = grid
         self._rows = rows
+        self._cols = 0
         self._lay = QGridLayout(self)
         self._lay.setContentsMargins(0, 0, 0, 0)
         self._lay.setSpacing(GAP)
@@ -89,17 +101,28 @@ class SkeletonGrid(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._refill()
+        # après le reflow de la CardGrid (même cycle de resize : le skeleton est
+        # ajouté avant la grille dans le layout, son event arrive en premier)
+        QTimer.singleShot(0, self._refill)
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
         self._refill()
         QTimer.singleShot(0, self._refill)  # après le 1er layout (largeur connue)
+        for c in self._cards:
+            c.set_animating(True)  # shimmer uniquement tant que la grille est visible
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        for c in self._cards:
+            c.set_animating(False)  # plus d'animations en boucle hors chargement
 
     def _refill(self) -> None:
-        card = self._grid.card_size()
-        avail = max(1, self.width())
-        cols = max(1, avail // (card.width() + GAP))
+        # même calcul que la CardGrid réelle (grid_metrics partagé sur la même
+        # largeur utile) : mêmes colonnes et même taille de carte
+        cols, card_w = grid_metrics(self._grid.available_width())
+        self._cols = cols
+        card = QSize(card_w, card_height(card_w))
         n = cols * self._rows
         if len(self._cards) == n and self._cards and self._cards[0].size() == card:
             return
@@ -109,5 +132,6 @@ class SkeletonGrid(QWidget):
         self._cards = []
         for i in range(n):
             c = ShimmerCard(card, self)
+            c.set_animating(self.isVisible())
             self._cards.append(c)
             self._lay.addWidget(c, i // cols, i % cols)

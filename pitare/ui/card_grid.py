@@ -34,6 +34,19 @@ def card_height(card_w: int) -> int:
     return round(card_w * 267 / 200)
 
 
+def grid_metrics(avail: int) -> tuple[int, int]:
+    """Calcul unique partagé CardGrid/SkeletonGrid : (colonnes, largeur de carte).
+
+    cols = min(avail // (CARD_MIN_W+GAP), ceil(avail / (CARD_MAX_W+GAP))) puis
+    card_w = (avail - (cols-1)*GAP) // cols, clampée [CARD_MIN_W, CARD_MAX_W].
+    """
+    cols = max(1, avail // (CARD_MIN_W + GAP))
+    cols = min(cols, max(1, -(-avail // (CARD_MAX_W + GAP))))  # card <= MAX
+    card_w = (avail - (cols - 1) * GAP) // cols
+    card_w = max(CARD_MIN_W, min(CARD_MAX_W, card_w))
+    return cols, card_w
+
+
 class CardItem(QListWidgetItem):
     """QListWidgetItem d'une CardGrid : setIcon rafraîchit aussi la QLabel Card associée.
 
@@ -405,15 +418,24 @@ class CardGrid(QScrollArea):
         cols ne peut que diminuer quand la scrollbar apparaît, le reflow converge."""
         return max(1, self.viewport().width())
 
+    def available_width(self) -> int:
+        """Largeur utile courante (API publique : SkeletonGrid s'aligne dessus)."""
+        return self._available_width()
+
+    def grid_columns(self) -> int:
+        """Nombre de colonnes courant (API publique : SkeletonGrid s'aligne dessus)."""
+        return self._columns
+
+    def refresh_layout(self) -> None:
+        """API publique : recalcule colonnes/cartes après un changement d'items."""
+        self._reflow()
+
     def _reflow(self):
         if not self._items:
             return
         avail = self._available_width()
         if self._grid_mode:
-            cols = max(1, avail // (CARD_MIN_W + GAP))
-            cols = min(cols, max(1, -(-avail // (CARD_MAX_W + GAP))))  # card <= MAX
-            card_w = (avail - (cols - 1) * GAP) // cols
-            card_w = max(CARD_MIN_W, min(CARD_MAX_W, card_w))
+            cols, card_w = grid_metrics(avail)
             size = QSize(card_w, card_height(card_w))
         else:
             cols = len(self._items)

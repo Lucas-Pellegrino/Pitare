@@ -4,7 +4,7 @@ import os
 import time
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -284,7 +284,8 @@ def test_default_list_is_recent_releases(app, catalogue):
 
 
 def test_skeleton_grid_matches_card_grid(app, tmp_path, monkeypatch):
-    """Les skeletons épousent la grille réelle : cartes à grid.card_size(), 2 rangées."""
+    """Les skeletons épousent la grille réelle : mêmes colonnes et cartes à
+    grid.card_size() une fois la grille chargée (grid_metrics partagé)."""
     from pitare.ui.skeleton import ShimmerCard
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     w = CatalogueWidget(FakeClient())
@@ -292,9 +293,44 @@ def test_skeleton_grid_matches_card_grid(app, tmp_path, monkeypatch):
     assert w.skeletons.isVisibleTo(w)
     cards = w.skeletons.findChildren(ShimmerCard)
     assert cards, "skeletons présents pendant le chargement"
-    assert all(c.size() == w.grid.card_size() for c in cards)
     _wait_loaded(w)
     assert not w.skeletons.isVisibleTo(w)
+    w.show()
+    QTest.qWait(80)
+    w.skeletons.setVisible(True)  # refill au show sur la largeur réelle de la grille
+    QTest.qWait(30)
+    from pitare.ui.card_grid import grid_metrics
+
+    exp_cols, exp_card_w = grid_metrics(w.grid.available_width())
+    cards = w.skeletons.findChildren(ShimmerCard)
+    assert cards
+    assert w.skeletons._cols == exp_cols
+    assert all(c.size() == QSize(exp_card_w, round(exp_card_w * 267 / 200)) for c in cards)
+    w.stop(); w.close(); w.deleteLater()
+
+
+def test_skeleton_grid_uses_same_column_count_as_card_grid(app, tmp_path, monkeypatch):
+    """Q2/B2 : les skeletons suivent le même calcul de colonnes que la CardGrid
+    réelle à chaque largeur (fonction partagée grid_metrics), pas un calcul dérivé."""
+    monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
+    w = CatalogueWidget(FakeClient())
+    w.ensure_loaded()
+    w.show()
+    _wait_loaded(w)
+    from pitare.ui.card_grid import grid_metrics
+    from pitare.ui.skeleton import ShimmerCard
+
+    for width in (900, 1280, 1600, 1920):
+        w.resize(width, 800)
+        QTest.qWait(60)
+        w.skeletons.setVisible(True)   # refill au show
+        QTest.qWait(30)
+        exp_cols, exp_card_w = grid_metrics(w.grid.available_width())
+        assert w.skeletons._cols == exp_cols == w.grid._columns, (
+            f"width={width}: skeletons {w.skeletons._cols} cols, attendu {exp_cols}")
+        cards = w.skeletons.findChildren(ShimmerCard)
+        assert cards and all(c.width() == exp_card_w for c in cards), f"width={width}"
+        w.skeletons.setVisible(False)
     w.stop(); w.close(); w.deleteLater()
 
 

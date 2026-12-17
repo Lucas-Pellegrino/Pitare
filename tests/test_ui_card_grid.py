@@ -45,6 +45,17 @@ def _rows(grid):
     return [sorted(v, key=lambda r: r.x()) for _k, v in sorted(rows.items())]
 
 
+@pytest.mark.parametrize("avail,expected_cols", [(1280, 5), (1600, 6), (1920, 7), (700, 3), (300, 1)])
+def test_grid_metrics_shared_column_count(avail, expected_cols):
+    """grid_metrics() est le calcul unique partagé CardGrid/SkeletonGrid :
+    colonnes = min(avail // (MIN+GAP), ceil(avail // (MAX+GAP))), card clampée."""
+    from pitare.ui.card_grid import grid_metrics
+
+    cols, card_w = grid_metrics(avail)
+    assert cols == expected_cols
+    assert CARD_MIN_W <= card_w <= CARD_MAX_W
+
+
 def test_card_item_seticon_sur_item_brut_rafraichit_la_card(app):
     """Régression 2026-12-14 : les sites tiennent l'item BRUT et recomposent via
     item.setIcon (rendu initial, vignette arrivée, rethème, refit). Sans le lien

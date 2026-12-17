@@ -844,7 +844,7 @@ class CatalogueWidget(QWidget):
         self.list_filter.setEnabled(self._worker is None)
         # la grille etait masquée pendant le chargement (page skeletons) : reflow maintenant
         # que les items existent pour recalculer card_size et corriger les sizeHint
-        self.grid._reflow()
+        self.grid.refresh_layout()
         # auto-load (C3) : page filtrée vide mais le serveur a encore des résultats ->
         # on charge la page serveur suivante (son handler _on_server_page re-rendra)
         if not shown and self.server_page > 0 and can_load_more:
