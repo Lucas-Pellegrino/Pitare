@@ -357,6 +357,18 @@ class CatalogueWidget(QWidget):
         self.grid.card_size_changed.connect(self._refit_cards)
         self.grid.clicked.connect(self._on_open)
         self.grid.itemActivated.connect(self._on_open)  # Entrée clavier
+        # skeletons shimmer pendant le chargement, AU-DESSUS de la grille (meme pattern
+        # que search_tab / anime_tab) : la grille reste visible -> card_size jamais périmée
+        from .skeleton import skeleton_row
+        self.skeletons = QWidget()
+        sklay = QVBoxLayout(self.skeletons)
+        sklay.setContentsMargins(0, 0, 0, 0)
+        sklay.setSpacing(16)
+        sklay.addWidget(skeleton_row(10))
+        sklay.addWidget(skeleton_row(10))
+        sklay.addStretch(1)
+        self.skeletons.setVisible(False)
+        llayout.addWidget(self.skeletons)
         llayout.addWidget(self.grid, 1)
 
         # pagination compacte dans la barre du haut, à droite (2026-12-13) :
@@ -383,16 +395,6 @@ class CatalogueWidget(QWidget):
         bar.addWidget(self.next_btn)
         self.content_page = left
         self.stack.addWidget(self.content_page)
-        # page skeletons shimmer pendant le chargement (meme pattern que search_tab)
-        from .skeleton import skeleton_row
-        self.skel_page = QWidget()
-        sklay = QVBoxLayout(self.skel_page)
-        sklay.setContentsMargins(0, 0, 0, 0)
-        sklay.setSpacing(16)
-        sklay.addWidget(skeleton_row(10))
-        sklay.addWidget(skeleton_row(10))
-        sklay.addStretch(1)
-        self.stack.addWidget(self.skel_page)
         # pas de reload() ici : le chargement est lazy (ensure_loaded à l'ouverture de l'onglet)
         self._genre_worker: _ListWorker | None = None
         self._start_genres()  # genres /api/{kind}/genres en arriere-plan (cache par kind)
@@ -624,7 +626,7 @@ class CatalogueWidget(QWidget):
             self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
             self._thumb_items.clear()
             self.count_label.setText(tr("catalog.loading"))
-            self.stack.setCurrentWidget(self.skel_page)  # skeletons tant que pas charge
+            self.skeletons.setVisible(True)  # skeletons tant que pas charge
         self.list_filter.setEnabled(False)
         worker = _ListWorker(fn)
         worker.done.connect(lambda result, first=first: self._on_server_page(result, first))
@@ -816,7 +818,7 @@ class CatalogueWidget(QWidget):
                                   hover=hover, meta=card_meta(r), **card_flags(r)))
 
     def _render_page(self) -> None:
-        self.stack.setCurrentWidget(self.content_page)  # resultats recus/erreur -> plus de skeletons
+        self.skeletons.setVisible(False)  # resultats recus/erreur -> plus de skeletons
         items = self._filtered()
         pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
         self.page = min(self.page, pages - 1)
@@ -846,6 +848,9 @@ class CatalogueWidget(QWidget):
             self.count_label.setText(tr("catalog.count").format(n=len(items)))
         self._update_chips()  # chips des filtres actifs, au même endroit que count_label
         self.list_filter.setEnabled(self._worker is None)
+        # la grille etait masquée pendant le chargement (page skeletons) : reflow maintenant
+        # que les items existent pour recalculer card_size et corriger les sizeHint
+        self.grid._reflow()
         # auto-load (C3) : page filtrée vide mais le serveur a encore des résultats ->
         # on charge la page serveur suivante (son handler _on_server_page re-rendra)
         if not shown and self.server_page > 0 and can_load_more:

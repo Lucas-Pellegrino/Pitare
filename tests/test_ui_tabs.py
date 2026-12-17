@@ -392,7 +392,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
     from pitare.ui.catalogue import CatalogueWidget
 
     routes = [
-        ("/api/movies/lists/popular", {"items": [
+        ("/api/movies/lists/now_playing", {"items": [
             {"type": "movie", "tmdb_id": 603, "title": "The Matrix", "year": 1999, "rating": 8.7},
         ]}),
         matrix_streams_route(),
@@ -422,7 +422,7 @@ def test_catalogue_lists_grid_and_drill_down(app):
     tab._on_open()
     assert len(opened) == 1 and opened[0].title == "The Matrix"
     # maintenant une serie : onglet Séries dédié (kind shows)
-    routes.insert(0, ("/api/shows/lists/popular", {"items": [
+    routes.insert(0, ("/api/shows/lists/on_the_air", {"items": [
         {"type": "show", "tmdb_id": 1399, "title": "Game of Thrones", "year": 2011},
     ]}))
     tab_series = CatalogueWidget(client, "shows")
@@ -466,8 +466,8 @@ def test_main_window_builds_with_tabs(app):
         ("/api/providers", []),
         ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
-        ("/api/movies/lists/popular", {"items": []}),
-        ("/api/shows/lists/popular", {"items": []}),
+        ("/api/movies/lists/now_playing", {"items": []}),
+        ("/api/shows/lists/on_the_air", {"items": []}),
         matrix_streams_route(),
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))
@@ -752,7 +752,7 @@ def test_play_failure_does_not_auto_fallback(app, monkeypatch):
         ("/api/providers", []),
         ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
-        ("/api/movies/lists/popular", {"items": []}),
+        ("/api/movies/lists/now_playing", {"items": []}),
         ("/api/playback/s1", {"id": "s1", "state": "ready", "buffer_progress": 100.0}),
     ]))
 
@@ -813,7 +813,7 @@ def test_play_overlay_shows_live_stats(app):
         ("/api/providers", []),
         ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
-        ("/api/movies/lists/popular", {"items": []}),
+        ("/api/movies/lists/now_playing", {"items": []}),
         ("/api/playback/s1", {"id": "s1", "state": "ready", "buffer_progress": 100.0}),
     ]))
 
@@ -1072,8 +1072,8 @@ def _make_main_window():
         ("/api/providers", []),
         ("/api/torrents", {"torrents": []}),
         ("/api/search", {"items": []}),
-        ("/api/movies/lists/popular", {"items": []}),
-        ("/api/shows/lists/popular", {"items": []}),
+        ("/api/movies/lists/now_playing", {"items": []}),
+        ("/api/shows/lists/on_the_air", {"items": []}),
         matrix_streams_route(),
     ]))
     window = MainWindow(load_settings(), client, Player("mpv"))

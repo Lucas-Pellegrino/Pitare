@@ -283,16 +283,16 @@ def test_default_list_is_recent_releases(app, catalogue):
     assert catalogue.list_filter.currentText() == tr("catalog.list.movies.now_playing")
 
 
-def test_skeleton_page_shown_while_loading(app, tmp_path, monkeypatch):
-    """Pendant le 1er chargement, le stack affiche la page skeletons ; a reception
-    de la page, il revient sur la page contenu."""
+def test_skeletons_shown_while_loading(app, tmp_path, monkeypatch):
+    """Pendant le 1er chargement, les skeletons s'affichent au-dessus de la grille ;
+    a reception de la page, ils disparaissent."""
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     client = FakeClient()
     w = CatalogueWidget(client)
     w.ensure_loaded()
-    assert w.stack.currentWidget() is w.skel_page  # chargement en cours -> skeletons
+    assert w.skeletons.isVisibleTo(w)  # chargement en cours -> skeletons
     _wait_loaded(w)
-    assert w.stack.currentWidget() is w.content_page
+    assert not w.skeletons.isVisibleTo(w)
     w.stop(); w.close(); w.deleteLater()
 
 
@@ -325,8 +325,8 @@ def test_next_page_fetches_next_server_page(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     page1 = [TorrentResult(title=f"M{i}", uri="", media_type="movie") for i in range(100)]
     page2 = [TorrentResult(title=f"N{i}", uri="", media_type="movie") for i in range(50)]
-    client = FakeClient(pages={("movies", "popular", 1): page1,
-                              ("movies", "popular", 2): page2})
+    client = FakeClient(pages={("movies", "now_playing", 1): page1,
+                              ("movies", "now_playing", 2): page2})
     w = CatalogueWidget(client)
     w.ensure_loaded()
     _wait_loaded(w)
@@ -370,7 +370,9 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     _wait_genres(w)  # combo genre peuplee (worker genres, non bloqué)
     first = w._worker
     assert first is not None and first.isRunning()
-    w.list_filter.setCurrentIndex(1)  # "trending" : déclenche reload() pendant que worker 1 tourne
+    from pitare.ui.catalogue import LISTS_BY_KIND
+    idx = next(i for i, (_, n) in enumerate(LISTS_BY_KIND["movies"]) if n == "trending")
+    w.list_filter.setCurrentIndex(idx)  # "trending" : déclenche reload() pendant que worker 1 tourne
     QTest.qWait(100)
     assert w._worker is not None and w._worker is not first  # un NOUVEAU worker a été lancé
     assert first in w._graveyard or first.cancelled  # l'ancien a été annulé proprement
@@ -423,7 +425,7 @@ def test_year_filter_is_client_side(app, catalogue):
     _wait_loaded(catalogue)
     assert _titles(catalogue) == ["Alpha"]  # year 2020
     last = catalogue.client.log[-1]
-    assert last[0] == "list" and last[2] == "popular" and last[2] != "by_genre"
+    assert last[0] == "list" and last[2] == "now_playing" and last[2] != "by_genre"
 
 
 RESULTS_WL = [
@@ -483,7 +485,7 @@ def test_on_server_page_uses_total_pages_for_exhaustion(app, tmp_path, monkeypat
     heuristique len(results) < limit."""
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     page1 = [TorrentResult(title=f"M{i}", uri="", media_type="movie") for i in range(100)]
-    client = FakeClient(pages={("movies", "popular", 1): page1}, total_pages=5)
+    client = FakeClient(pages={("movies", "now_playing", 1): page1}, total_pages=5)
     w = CatalogueWidget(client)
     w.ensure_loaded()
     _wait_loaded(w)
@@ -501,7 +503,7 @@ def test_render_auto_loads_next_server_page_when_filtered_page_empty(app, tmp_pa
     """C3 : si la page filtrée courante est vide et que le serveur a encore des
     résultats (total_pages), _render_page auto-charge la page serveur suivante."""
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
-    pages = {("movies", "popular", p): [
+    pages = {("movies", "now_playing", p): [
         TorrentResult(title=f"p{p}_{i}", uri="", media_type="movie", extra={"rating": 5.0})
         for i in range(100)] for p in range(1, 6)}
     client = FakeClient(pages=pages, total_pages=5)
@@ -602,7 +604,7 @@ def test_no_advanced_filter_keeps_current_behavior(app, catalogue):
     assert not catalogue.advanced_panel.isVisible()
     assert all(c[0] != "discover" for c in catalogue.client.log)
     last = catalogue.client.log[-1]
-    assert last[0] == "list" and last[2] == "popular"
+    assert last[0] == "list" and last[2] == "now_playing"
 
 
 def test_advanced_year_range_maps_to_date_params(app, tmp_path, monkeypatch):
@@ -721,7 +723,7 @@ def test_grid_wraps_items_to_next_row(app, tmp_path, monkeypatch):
     monkeypatch.setattr("pitare.ui.catalogue.default_config_dir", lambda: tmp_path)
     items = [TorrentResult(title=f"Item {i}", uri="", media_type="movie", extra={"year": 2000 + i})
              for i in range(10)]
-    client = FakeClient(pages={("movies", "popular", 1): items})
+    client = FakeClient(pages={("movies", "now_playing", 1): items})
     w = CatalogueWidget(client)
     w.ensure_loaded()
     _wait_loaded(w)

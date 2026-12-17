@@ -101,7 +101,7 @@ def test_ui_anime_tab_filters_mapped_to_graphql_args(app, browse_calls, tmp_path
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(w)
+    _anilist(w)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     # on bloque les signaux : un seul reload une fois tous les filtres regles
     for widget in (w.format_filter, w.year_filter, w.rating_filter, w.tag_filter):
@@ -130,7 +130,7 @@ def test_ui_anime_tab_search_passes_text(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(w)
+    _anilist(w)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     w.search_edit.setText("naruto")
     w._on_search()
@@ -145,7 +145,7 @@ def test_ui_anime_tab_genres_loaded(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(w)
+    _anilist(w)  # retour AniList : genres AniList (noms)
     labels = [lbl for lbl, _v in w.genre_picker.genres()]
     assert "Action" in labels and "Drama" in labels
     w.stop()
@@ -247,7 +247,7 @@ def test_ui_anime_tab_year_combo_selects_exact_year(app, browse_calls, tmp_path)
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(w)
+    _anilist(w)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     idx = w.year_filter.findText("2024")
     assert idx >= 0
@@ -262,7 +262,7 @@ def test_ui_anime_tab_tag_filter_debounced(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(w)
+    _anilist(w)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     w.tag_filter.setText("isekai")
     assert browse_calls == []
@@ -280,7 +280,7 @@ def test_ui_anime_tab_reset_tag_single_reload(app, browse_calls, tmp_path):
     from PySide6.QtTest import QTest
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(w)
+    _anilist(w)  # retour AniList
     w.tag_filter.setText("isekai")
     w._filter_timer.stop()  # desamorce le debounce reel
     w._filter_timer.timeout.emit()  # simule le debounce ecoule -> 1 appel avec le tag
@@ -364,7 +364,8 @@ def test_reload_during_running_worker_restarts_with_latest_state(app, tmp_path, 
     monkeypatch.setattr(at, "browse_anime_page", fake_browse_page)
     monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
 
-    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)  # __init__ lance reload() -> worker 1 bloqué
+    w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
+    w.list_filter.setCurrentIndex(_list_index("anime.list.popular"))  # source AniList -> worker 1 bloqué sur gate
     QTest.qWait(100)
     first = w._worker
     assert first is not None and first.isRunning()
@@ -394,7 +395,7 @@ def test_next_page_fetches_anilist_page_2_when_client_page_exhausted(app, browse
     monkeypatch.setattr(at, "browse_anime_page", fake_browse_page)
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(tab)
+    _anilist(tab)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     tab.entries = _entries(24)  # PAGE_SIZE=24 : la page client 0 est pleine
     tab.page = 0
@@ -512,7 +513,7 @@ def test_reload_replaces_entries_no_duplicates_when_first_page(app, tmp_path, mo
     monkeypatch.setattr(at, "genre_collection", lambda **k: ["Action", "Drama"])
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    assert _wait_worker(tab)
+    _anilist(tab)  # retour AniList
     tab.entries = _entries(5)  # ancienne grille simulee : 5 entrees deja presentes
     tab._render_page()
     tab.format_filter.setCurrentIndex(1)  # changement de filtre -> reload() (first=True)
@@ -530,7 +531,7 @@ def test_year_combo_maps_decade_to_start_date_range(app, browse_calls, tmp_path)
     import pitare.ui.anime_tab as at
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(tab)
+    _anilist(tab)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     idx = tab.year_filter.findText("2020s")
     assert idx >= 0
@@ -549,7 +550,7 @@ def test_year_combo_exact_year_maps_to_seasonYear(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(tab)
+    _anilist(tab)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     idx = tab.year_filter.findText("2024")
     assert idx >= 0
@@ -568,7 +569,7 @@ def test_multi_genre_include_and_exclude(app, browse_calls, tmp_path):
     import pitare.ui.anime_tab as at
 
     tab = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    _wait_worker(tab)
+    _anilist(tab)  # retour AniList : ces tests testent les filtres AniList
     browse_calls.clear()
     tab._set_checked_genres(["Action", "Aventure"], exclude=False)
     assert _wait_worker(tab)
@@ -608,7 +609,7 @@ def test_filter_chips_appear_when_filter_active_and_reset(app, browse_calls, tmp
     import pitare.ui.anime_tab as at
 
     w = at.AnimeTab(FakeClient(), cache_dir=tmp_path)
-    assert _wait_worker(w)
+    _anilist(w)  # retour AniList : aucun preset de tri actif
     assert w.chips.isHidden() or w.chips.count() == 0  # aucun filtre actif
     w.format_filter.setCurrentIndex(w.format_filter.findData("TV"))
     assert _wait_worker(w)
@@ -755,6 +756,12 @@ def _list_index(key):
     return [i for i, (k, _s, _p) in enumerate(at.LISTS) if k == key][0]
 
 
+def _anilist(w):
+    """Passe la combo liste sur AniList 'popular' (le defaut est tmdb_recent)."""
+    w.list_filter.setCurrentIndex(_list_index("anime.list.popular"))
+    _wait_worker(w)
+
+
 def test_default_list_is_tmdb_recent(app, browse_calls, tmp_path):
     """Onglet animes : la liste par defaut est la source TMDB 'sorties recentes'."""
     import pitare.ui.anime_tab as at
@@ -807,7 +814,7 @@ def test_tmdb_source_disables_anilist_filters_and_back(app, browse_calls, tmp_pa
 
     w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
     _wait_worker(w)
-    assert w.search_edit.isEnabled() and w.format_filter.isEnabled()  # AniList par défaut
+    assert not w.search_edit.isEnabled() and not w.format_filter.isEnabled()  # TMDB (tmdb_recent) par défaut
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
     _wait_worker(w)
     assert not w.search_edit.isEnabled()
@@ -844,6 +851,7 @@ def test_tmdb_entries_disabled_when_daemon_too_old(app, browse_calls, tmp_path, 
     client = FakeTmdbClient(caps={})  # daemon sans patch 0004 -> 404 -> {}
     w = at.AnimeTab(client, cache_dir=tmp_path)
     _wait_worker(w)  # caps reçues
+    client.discover_calls.clear()  # le 1er chargement (tmdb_recent, caps pas encore reçues) a pu fetcher
     model = w.list_filter.model()
     for key in ("anime.list.tmdb_recent", "anime.list.tmdb_popular",
                 "anime.list.tmdb_top", "anime.list.tmdb_movies"):
@@ -1035,7 +1043,7 @@ def test_tmdb_recent_falls_back_to_popularity_without_patch_0005(app, browse_cal
     w = at.AnimeTab(client, cache_dir=tmp_path)
     _wait_worker(w)
     assert w._tmdb_last_air is False
-    w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_recent"))
+    w.reload()  # tmdb_recent est déjà la liste par défaut (index 0) : rechargement forcé
     _wait_worker(w)
     assert client.discover_calls[-1]["params"]["sort_by"] == "popularity.desc"
     assert w.sort_filter.findData("last_air_date.desc") == -1  # option masquée
@@ -1097,7 +1105,7 @@ def test_sort_combo_repopulated_per_source(app, browse_calls, tmp_path):
 
     w = at.AnimeTab(FakeTmdbClient(), cache_dir=tmp_path)
     _wait_worker(w)
-    assert w.sort_filter.findData("POPULARITY_DESC") >= 0  # AniList au départ
+    assert w.sort_filter.findData("popularity.desc") >= 0  # TMDB (tmdb_recent) au départ
     w.list_filter.setCurrentIndex(_list_index("anime.list.tmdb_popular"))
     _wait_worker(w)
     assert w.sort_filter.findData("popularity.desc") >= 0  # TMDB

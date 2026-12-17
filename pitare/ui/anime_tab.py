@@ -393,6 +393,18 @@ class AnimeTab(QWidget):
         bar.addWidget(self.next_btn)
 
         self._genre_worker: _FetchWorker | None = None
+        # la liste par defaut (tmdb_recent) a un preset de tri : synchronise la combo
+        # tri et l'etat des filtres AVANT le 1er chargement (defaut TMDB, pas AniList)
+        _key, _src, _preset = self._current_list()
+        self._repopulate_sort(_src)
+        _psort = (_preset.get("params") or {}).get("sort")
+        if _src == "tmdb" and _psort:
+            _i = self.sort_filter.findData(_psort)
+            if _i >= 0:
+                self.sort_filter.blockSignals(True)
+                self.sort_filter.setCurrentIndex(_i)
+                self.sort_filter.blockSignals(False)
+        self._update_source_ui()
         self.reload()
         self._start_genres()
         self.ensure_discover_caps()  # le daemon démarre APRÈS la MainWindow : le 1er fetch peut échouer
