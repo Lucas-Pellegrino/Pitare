@@ -35,6 +35,23 @@ def normalize_media_type(media_type: str) -> str:
     return MEDIA_TYPE_ALIASES.get(mt, mt or "movie")
 
 
+def parse_work_key(work_key: str) -> tuple[str | None, int, int]:
+    """Décompose une work_key en (media_type, tmdb_id, anilist_id).
+
+    "tmdb:movie:<id>" -> ("movie", id, 0) ; "tmdb:tv:<id>" -> ("tv", id, 0) ;
+    "anilist:<id>" -> ("anime", 0, id) ; "local:<uri>" ou format inconnu -> (None, 0, 0).
+    """
+    parts = str(work_key or "").split(":")
+    try:
+        if len(parts) == 3 and parts[0] == "tmdb" and parts[1] in ("movie", "tv"):
+            return parts[1], int(parts[2]), 0
+        if len(parts) == 2 and parts[0] == "anilist":
+            return "anime", 0, int(parts[1])
+    except ValueError:
+        pass
+    return None, 0, 0
+
+
 def make_media_key(media_type: str, tmdb_id: int, anilist_id: int = 0) -> str | None:
     """Cle d'oeuvre a partir du type de media et des ids externes."""
     media_type = normalize_media_type(media_type)

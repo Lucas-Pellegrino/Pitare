@@ -189,6 +189,32 @@ def test_open_history_work_detail_uses_show_branch(app, window, monkeypatch):
     assert opened[0].extra["tmdb_id"] == 42
 
 
+def test_open_work_detail_parses_work_key_when_metadata_incomplete(app, window, monkeypatch):
+    """Une œuvre ancienne/incomplète (work_key + last_title seuls, sans tmdb_id/kind
+    renseignés) doit s'ouvrir avec le titre lisible et l'id parsé depuis work_key —
+    pas le titre technique 'tmdb:tv:42' ni tmdb_id=0."""
+    opened = []
+    monkeypatch.setattr(window, "_show_detail", opened.append)
+    window._open_work_detail({"work_key": "tmdb:tv:42", "last_title": "GoT"})
+    assert len(opened) == 1
+    r = opened[0]
+    assert r.title == "GoT"
+    assert r.media_type == "tv"
+    assert r.extra["tmdb_id"] == 42
+
+
+def test_open_work_detail_parses_anilist_work_key(app, window, monkeypatch):
+    """work_key 'anilist:<id>' sans métadonnées : media_type anime + anilist_id parsé."""
+    opened = []
+    monkeypatch.setattr(window, "_show_detail", opened.append)
+    window._open_work_detail({"work_key": "anilist:99", "last_title": "Anime X"})
+    assert len(opened) == 1
+    r = opened[0]
+    assert r.title == "Anime X"
+    assert r.media_type == "anime"
+    assert r.extra["anilist_id"] == 99
+
+
 def test_ctrl_section_shortcuts_leave_detail(app, window):
     """Ctrl+L/D/H vont à leur section même quand une fiche détail est affichée
     (avant : AttributeError sur setCurrentRow, la fiche restait à l'écran)."""

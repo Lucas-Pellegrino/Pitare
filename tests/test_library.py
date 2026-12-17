@@ -103,6 +103,17 @@ def test_make_media_key():
     assert make_media_key("torrent", 0, 0) is None
 
 
+def test_parse_work_key():
+    from pitare.library import parse_work_key
+
+    assert parse_work_key("tmdb:movie:550") == ("movie", 550, 0)
+    assert parse_work_key("tmdb:tv:1399") == ("tv", 1399, 0)
+    assert parse_work_key("anilist:21") == ("anime", 0, 21)
+    assert parse_work_key("local:magnet:?xt=urn:btih:abc") == (None, 0, 0)
+    assert parse_work_key("") == (None, 0, 0)
+    assert parse_work_key("tmdb:tv:abc") == (None, 0, 0)  # id non numérique -> ignoré
+
+
 def test_work_favorite_tracking_roundtrip(tmp_path):
     path = tmp_path / "library.json"
     lib = Library(path)

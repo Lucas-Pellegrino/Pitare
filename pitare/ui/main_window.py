@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from ..config import Settings, default_config_dir, save_settings
 from ..daemon.client import DaemonError, ElementumClient, TorrentResult
 from ..i18n import set_language, tr
-from ..library import Library, normalize_media_type, work_key_of
+from ..library import Library, normalize_media_type, parse_work_key, work_key_of
 from ..media import format_size, video_files
 from ..player import Player, PlayerError
 from ..subtitles import download_subtitle, resolve_languages, subtitle_search_name
@@ -509,13 +509,30 @@ class MainWindow(QMainWindow):
         self._switch_stack(6)
 
     def _open_work_detail(self, work: dict) -> None:
-        """Ouvre la fiche média d'une œuvre de la bibliothèque."""
+        """Ouvre la fiche média d'une œuvre de la bibliothèque.
+
+        Une œuvre peut être incomplète (work_key + last_title seuls, ex. entrée
+        ancienne enregistrée sans métadonnées) : l'identité est alors parsée
+        depuis work_key, et le titre lisible vient de last_title (jamais la clé
+        technique 'tmdb:tv:42')."""
+        key_kind, key_tmdb, key_anilist = parse_work_key(str(work.get("work_key") or ""))
+        try:
+            tmdb_id = int(work.get("tmdb_id") or 0)
+        except (TypeError, ValueError):
+            tmdb_id = 0
+        try:
+            anilist_id = int(work.get("anilist_id") or 0)
+        except (TypeError, ValueError):
+            anilist_id = 0
+        tmdb_id = tmdb_id or key_tmdb
+        anilist_id = anilist_id or key_anilist
+        kind = normalize_media_type(work.get("kind") or key_kind or ("anime" if anilist_id else "movie"))
         result = TorrentResult(
-            title=work.get("title") or work.get("work_key") or "",
+            title=work.get("title") or work.get("last_title") or work.get("work_key") or "",
             uri=work.get("last_uri") or "",
-            media_type=work.get("kind") or "movie",
-            extra={"tmdb_id": work.get("tmdb_id") or 0,
-                   "anilist_id": work.get("anilist_id") or 0,
+            media_type=kind,
+            extra={"tmdb_id": tmdb_id,
+                   "anilist_id": anilist_id,
                    "poster": work.get("poster") or "",
                    "overview": work.get("overview") or "",
                    "local": True},
