@@ -9,6 +9,7 @@ soient toujours d'accord sur le port. La sortie du daemon est journalisee.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -136,6 +137,49 @@ class DaemonManager:
             return False
         return bool(info) and info.get("patches_digest") == expected
 
+    def _clear_stale_lockfile(self) -> None:
+        """Supprime un .lockfile dont le PID n'est plus vivant.
+
+        Apres un arrêt brutal (kill, crash, smoke du rebuild), Elementum laisse
+        un .lockfile avec un PID mort : son ensureSingleInstance tente alors
+        d'ouvrir ce process, échoue (« OpenProcess: Access is denied ») et le
+        daemon sort immédiatement sans écouter. On retire ce lock avant de
+        relancer. Un lock avec un PID vivant est conservé (daemon déjà lancé).
+        """
+        if self.work_dir is None:
+            return
+        lock = self.work_dir / ".lockfile"
+        try:
+            raw = lock.read_text(encoding="ascii", errors="ignore").strip()
+        except OSError:
+            return  # pas de lock -> rien à faire
+        if raw.isdigit() and (int(raw) == os.getpid() or self._pid_alive(int(raw))):
+            return  # daemon (ou nous-même) vivant : on garde le lock
+        try:
+            lock.unlink()
+            log.info("lockfile stale supprimé (%r) : %s", raw, lock)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _pid_alive(pid: int) -> bool:
+        if sys.platform.startswith("win"):
+            try:
+                out = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     f"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; "
+                     "if ($p) { Write-Output 'alive' }"],
+                    capture_output=True, text=True, timeout=10,
+                ).stdout
+                return "alive" in out
+            except Exception:
+                return True  # doute -> on garde le lock (sûr)
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
     def _port_daemon_pid_path(self) -> tuple[int, str] | None:
         """(pid, chemin du binaire) du process qui écoute sur le port du client (Windows)."""
         if not sys.platform.startswith("win"):
@@ -197,6 +241,7 @@ class DaemonManager:
         try:
             if self.work_dir is not None:
                 self.work_dir.mkdir(parents=True, exist_ok=True)
+                self._clear_stale_lockfile()  # lock d'un arrêt brutal -> sinon le daemon sort sans écouter
                 self._log_file = open(self.work_dir / "elementum.log", "ab")
                 stdout = self._log_file
             else:

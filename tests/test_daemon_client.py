@@ -1550,3 +1550,43 @@ def test_anime_tmdb_params_no_origins_no_pool():
 
     assert "anime_pool" not in anime_tmdb_params(origins=[])
     assert "anime_pool" not in anime_tmdb_params(origins=None)
+
+
+def test_daemon_manager_clears_stale_lockfile(tmp_path):
+    """.lockfile avec un PID mort (kill/crash) : supprimé avant de relancer le daemon."""
+    from pitare.daemon.manager import DaemonManager
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    work = tmp_path / "daemon"
+    work.mkdir()
+    lock = work / ".lockfile"
+    lock.write_text("999999999")  # PID inexistant
+    m = DaemonManager(c, "elementum", work_dir=work)
+    m._clear_stale_lockfile()
+    assert not lock.exists()
+
+
+def test_daemon_manager_keeps_lockfile_of_living_pid(tmp_path):
+    """.lockfile avec un PID vivant (le process courant) : conservé."""
+    import os
+    from pitare.daemon.manager import DaemonManager
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    work = tmp_path / "daemon"
+    work.mkdir()
+    lock = work / ".lockfile"
+    lock.write_text(str(os.getpid()))
+    m = DaemonManager(c, "elementum", work_dir=work)
+    m._clear_stale_lockfile()
+    assert lock.exists()
+
+
+def test_daemon_manager_clears_garbage_lockfile(tmp_path):
+    """.lockfile illisible (pas un PID) : supprimé, il bloquerait ensureSingleInstance."""
+    from pitare.daemon.manager import DaemonManager
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    work = tmp_path / "daemon"
+    work.mkdir()
+    lock = work / ".lockfile"
+    lock.write_text("not-a-pid")
+    m = DaemonManager(c, "elementum", work_dir=work)
+    m._clear_stale_lockfile()
+    assert not lock.exists()
