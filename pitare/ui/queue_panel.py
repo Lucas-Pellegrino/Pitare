@@ -39,7 +39,7 @@ class QueuePanel(QFrame):
         layout.setContentsMargins(12, 8, 12, 8)
         layout.setSpacing(8)
 
-        title = QLabel(tr("mini.queue"))
+        title = QLabel(tr("queue.title"))
         title.setObjectName("sectionLabel")
         layout.addWidget(title)
 

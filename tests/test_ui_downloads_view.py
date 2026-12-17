@@ -221,3 +221,103 @@ def test_progress_header_not_truncated(app):
         f"cellule progression comprimée: sectionSize({col})={header.sectionSize(col)} < {cell_need}"
     )
     view.deleteLater()
+
+
+
+# --- Lecture en cours (has_player) : état, actions, panneau détail, file d'attente ---
+
+PLAYING_TORRENT = {
+    "name": "Movie 2021", "info_hash": "c" * 40, "has_player": True,
+    "progress": 0.4, "download_rate": 2048, "upload_rate": 512,
+    "size_bytes": 2000, "state": "downloading", "peers": 12, "seeds": 54,
+}
+PLAIN_TORRENT = {
+    "name": "Other", "info_hash": "d" * 40, "has_player": False,
+    "progress": 0.2, "download_rate": 1024, "upload_rate": 0,
+    "size_bytes": 1000, "state": "downloading",
+}
+
+
+def _view_with_torrents(app, torrents):
+    client = ElementumClient(session=FakeSession([("/api/torrents", {"torrents": torrents})]))
+    view = DownloadsView(client)
+    view._on_status_done({"torrents": torrents})
+    return view
+
+
+def test_playing_torrent_gets_playing_state_label(app):
+    from pitare.i18n import tr
+    view = _view_with_torrents(app, [PLAYING_TORRENT, PLAIN_TORRENT])
+    playing_text = view.table.item(0, 5).text()
+    plain_text = view.table.item(1, 5).text()
+    assert playing_text == tr("downloads.state.playing")
+    assert playing_text != plain_text
+    view.deleteLater()
+
+
+def test_playback_actions_only_on_playing_row(app):
+    view = _view_with_torrents(app, [PLAYING_TORRENT, PLAIN_TORRENT])
+    view.table.setCurrentCell(0, 0)  # ligne has_player
+    assert view.reopen_btn.isEnabled() and view.kill_btn.isEnabled() and view.stop_btn.isEnabled()
+    view.table.setCurrentCell(1, 0)  # ligne sans lecteur
+    assert not view.reopen_btn.isEnabled() and not view.kill_btn.isEnabled() and not view.stop_btn.isEnabled()
+    view.deleteLater()
+
+
+def test_playback_actions_emit_signals_with_info_hash(app):
+    view = _view_with_torrents(app, [PLAYING_TORRENT])
+    view.table.setCurrentCell(0, 0)
+    got = {}
+    view.reopen_playback.connect(lambda h: got.setdefault("reopen", h))
+    view.kill_player.connect(lambda h: got.setdefault("kill", h))
+    view.stop_playback.connect(lambda h: got.setdefault("stop", h))
+    view.reopen_btn.click()
+    view.kill_btn.click()
+    view.stop_btn.click()
+    assert got == {"reopen": "c" * 40, "kill": "c" * 40, "stop": "c" * 40}
+    view.deleteLater()
+
+
+def test_detail_panel_filled_by_update_playback_detail(app):
+    view = _view_with_torrents(app, [PLAYING_TORRENT])
+    view.table.setCurrentCell(0, 0)
+    session = {"buffer_progress": 42.5, "download_rate": 3 * 1024 * 1024, "peers": 12, "seeds": 54, "state": "ready"}
+    view.update_playback_detail(session, pos=125.0, dur=250.0, sub_state="FR")
+    assert view.detail_panel.isVisibleTo(view)
+    assert "2:05" in view.detail_pos_label.text() and "4:10" in view.detail_pos_label.text()
+    assert "42" in view.detail_buffer_label.text()
+    assert "12" in view.detail_peers_label.text() and "54" in view.detail_peers_label.text()
+    assert "FR" in view.detail_sub_label.text()
+    view.deleteLater()
+
+
+def test_detail_panel_hidden_without_playing_selection(app):
+    view = _view_with_torrents(app, [PLAIN_TORRENT])
+    view.table.setCurrentCell(0, 0)
+    view.update_playback_detail({}, pos=0, dur=0, sub_state="")
+    assert not view.detail_panel.isVisibleTo(view)
+    view.deleteLater()
+
+
+def test_pick_subtitles_button_emits_info_hash(app):
+    view = _view_with_torrents(app, [PLAYING_TORRENT])
+    view.table.setCurrentCell(0, 0)
+    got = []
+    view.pick_subtitles.connect(got.append)
+    view.pick_subtitles_btn.click()
+    assert got == ["c" * 40]
+    view.deleteLater()
+
+
+def test_queue_panel_integrated_in_view(app):
+    from pitare.ui.queue_panel import QueuePanel
+    view = _view_with_torrents(app, [])
+    assert isinstance(view.queue_panel, QueuePanel)
+    got = []
+    view.queue_play_at.connect(got.append)
+    view.set_queue_titles(["Ep 1", "Ep 2"])
+    assert view.queue_panel.list.count() == 2
+    view.queue_panel.list.setCurrentRow(1)
+    view.queue_panel._on_play()
+    assert got == [1]
+    view.deleteLater()
