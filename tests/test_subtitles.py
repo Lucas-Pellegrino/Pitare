@@ -130,3 +130,43 @@ def test_resolve_languages_dialog_choice_then_fallback():
 def test_resolve_languages_no_dialog_uses_settings():
     assert resolve_languages(None, "fr", "en") == ["fr", "en"]
     assert resolve_languages(None, "fr", "fr") == ["fr"]
+
+
+def test_search_subtitles_computes_score_when_zero(monkeypatch, tmp_path):
+    """list_subtitles ne calcule PAS le score (reste à 0) : search_subtitles doit
+    le calculer via subliminal.compute_score(sub, video) avant de trier."""
+    import pitare.subtitles as S
+
+    class ZeroSub(FakeSub):
+        def __init__(self, lang, sid):
+            super().__init__(lang, 0, sid=sid)
+
+    subs = [ZeroSub("fr", "a"), ZeroSub("en", "b"), ZeroSub("fr", "c")]
+    scores = {"a": 40, "b": 95, "c": 88}
+
+    def fake_list_subtitles(videos, languages, **kw):
+        video = next(iter(videos))
+        return {video: list(subs)}
+
+    def fake_compute_score(sub, video, **kw):
+        return scores[sub.id]
+
+    monkeypatch.setattr("subliminal.core.list_subtitles", fake_list_subtitles)
+    monkeypatch.setattr("subliminal.compute_score", fake_compute_score)
+    out = S.search_subtitles("Some.Movie.2021.1080p", ["fr", "en"], tmp_path)
+    assert [s.id for s in out] == ["b", "c", "a"]  # trié par score calculé
+    assert [s.score for s in out] == [95, 88, 40]
+
+
+def test_search_subtitles_keeps_existing_score(monkeypatch, tmp_path):
+    """Si le provider fournit déjà un score, on ne le recalcule pas."""
+    import pitare.subtitles as S
+
+    def boom(sub, video, **kw):
+        raise AssertionError("compute_score ne doit pas être appelé")
+
+    monkeypatch.setattr("subliminal.core.list_subtitles",
+                        lambda videos, languages, **kw: {next(iter(videos)): [FakeSub("fr", 77)]})
+    monkeypatch.setattr("subliminal.compute_score", boom)
+    out = S.search_subtitles("X.2021", ["fr"], tmp_path)
+    assert out[0].score == 77

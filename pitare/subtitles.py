@@ -111,7 +111,7 @@ def search_subtitles(
     """
     try:
         import subliminal
-        from subliminal import Video
+        from subliminal import Video, compute_score
         from subliminal.core import list_subtitles
     except ImportError:
         log.warning("subliminal non installe : sous-titres desactives")
@@ -156,6 +156,14 @@ def search_subtitles(
             log.warning("sub: list_subtitles echoue pour %r: %s", name or video_name, exc)
             continue
         raw = list(result.get(video) or [])
+        # list_subtitles ne calcule PAS le score (reste à 0) : on le calcule ici
+        # via compute_score(sub, video), comme download_best_subtitles en interne.
+        for _s in raw:
+            if not getattr(_s, "score", 0):
+                try:
+                    _s.score = compute_score(_s, video)
+                except Exception as exc:
+                    log.debug("sub: compute_score echoue pour id=%s: %s", getattr(_s, "id", None), exc)
         log.info("sub: %d candidat(s) brut(s) en %.1fs pour %r",
                  len(raw), _time.monotonic() - _t0, name or video_name)
         if raw:

@@ -19,12 +19,13 @@ from ..i18n import tr
 
 
 def candidate_label(sub) -> str:
-    """Ligne lisible d'un candidat : 'FR · opensubtitles · score 88 · HI'."""
+    """Ligne lisible d'un candidat : 'FR · opensubtitles · score 88 · Dune.2021.1080p.WEB-DL · HI'."""
     lang = getattr(getattr(sub, "language", None), "alpha2", "?").upper()
     provider = getattr(sub, "provider_name", "") or "?"
     score = getattr(sub, "score", 0) or 0
+    release = " · ".join(str(r) for r in (getattr(sub, "release_info", None) or []))
     hi = " · HI" if getattr(sub, "hearing_impaired", False) else ""
-    return f"{lang} · {provider} · {tr('subtitle.pick.score')}{score}{hi}"
+    return f"{lang} · {provider} · {tr('subtitle.pick.score')}{score}" + (f" · {release}" if release else "") + hi
 
 
 class SubtitlePickerDialog(QDialog):

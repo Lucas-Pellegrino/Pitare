@@ -12,7 +12,7 @@ from pitare.ui.subtitle_dialog import SubtitlePickerDialog
 
 
 class FakeSub:
-    def __init__(self, lang, score, provider="opensubtitles", hi=False, sid="1"):
+    def __init__(self, lang, score, provider="opensubtitles", hi=False, sid="1", release=None):
         from babelfish import Language
 
         self.language = Language.fromietf(lang)
@@ -20,6 +20,7 @@ class FakeSub:
         self.provider_name = provider
         self.hearing_impaired = hi
         self.id = sid
+        self.release_info = release or []
 
 
 @pytest.fixture(scope="module")
@@ -81,3 +82,8 @@ def test_picker_empty_candidates_only_none_option(app):
     assert dlg.list.item(0).data(Qt.ItemDataRole.UserRole) is None
     chosen, _ = dlg.selected()
     assert chosen is None
+
+
+def test_picker_row_text_shows_release_info(app):
+    dlg = SubtitlePickerDialog([FakeSub("fr", 88, release=["Dune.2021.1080p.WEB-DL"])])
+    assert "DUNE.2021.1080P.WEB-DL" in dlg.list.item(0).text().upper()
