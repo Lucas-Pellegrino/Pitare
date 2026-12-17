@@ -1520,3 +1520,33 @@ def test_sort_episode_streams_ranma_e34_capture_regression():
     uris = [r.uri for r in out]
     assert "j1" not in uris and "j2" not in uris and "j3" not in uris
     assert uris[0] == "g1"
+
+
+def test_anime_tmdb_params_defaults():
+    from pitare.daemon.client import anime_tmdb_params
+
+    p = anime_tmdb_params()
+    assert p == {"with_genres": "16", "with_keywords": "210024", "sort_by": "popularity.desc"}
+    assert "vote_count.gte" not in p  # plus de filtre sur le nombre de votes (2026-12-14)
+
+
+def test_anime_tmdb_params_air_days_and_origins():
+    import datetime
+
+    from pitare.daemon.client import anime_tmdb_params
+
+    today = datetime.date.today()
+    p = anime_tmdb_params(air_days=30, sort="vote_average.desc", origins=["fr", "CN"])
+    assert p["air_date.gte"] == str(today - datetime.timedelta(days=30))
+    assert p["air_date.lte"] == str(today)
+    assert "vote_count.gte" not in p
+    assert p["sort_by"] == "vote_average.desc"
+    assert p["with_keywords"] == "210024"
+    assert p["anime_pool"] == "FR,CN"  # pool OR : keyword 210024 OR (genre 16 + origines)
+
+
+def test_anime_tmdb_params_no_origins_no_pool():
+    from pitare.daemon.client import anime_tmdb_params
+
+    assert "anime_pool" not in anime_tmdb_params(origins=[])
+    assert "anime_pool" not in anime_tmdb_params(origins=None)

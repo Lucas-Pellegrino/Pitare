@@ -7,6 +7,7 @@ elgatito/elementum) : /api/system/info, /api/search (TMDB), /api/movies/{id}/str
 
 from __future__ import annotations
 
+import datetime
 import ipaddress
 import json
 import re
@@ -542,6 +543,32 @@ class MediaPage:
     limit: int = 0
     total_pages: int = 0
     total_results: int = 0
+
+
+# TMDB : combo qui isole les animés (mesuré 2026-12-13 : discover/tv genres=16 + kw=210024
+# -> 4444 séries 100 % original_language=ja ; genre 16 seul -> pollué par Simpsons & co).
+ANIME_TMDB_GENRE = "16"        # genre TMDB Animation
+ANIME_TMDB_KEYWORD = "210024"  # keyword TMDB « anime »
+
+
+def anime_tmdb_params(air_days: int = 0, sort: str = "popularity.desc", origins: list | None = None) -> dict:
+    """Params /api/{movies,shows}/discover pour isoler les animés TMDB. `with_keywords=210024`
+    (keyword « anime » = productions japonaises) ; `anime_pool=<codes pays>` (patch daemon 0006)
+    élargit en OR : genre 16 (Animation) + with_origin_country=<codes> — un daemon plus ancien
+    ignore anime_pool silencieusement (retombe sur le keyword seul, détecté via
+    ElementumClient.discover_params). `air_days` filtre sur la date du dernier épisode diffusé
+    (air_date.gte/lte = last_air_date côté TMDB, patch 0004). Aucun vote_count.gte : les listes
+    TMDB anime ne filtrent plus sur le nombre de votes (2026-12-14)."""
+    params = {"with_genres": ANIME_TMDB_GENRE, "with_keywords": ANIME_TMDB_KEYWORD, "sort_by": sort}
+    if origins:
+        codes = ",".join(str(o).upper() for o in origins if o)
+        if codes:
+            params["anime_pool"] = codes
+    if air_days:
+        today = datetime.date.today()
+        params["air_date.gte"] = str(today - datetime.timedelta(days=air_days))
+        params["air_date.lte"] = str(today)
+    return params
 
 
 class ElementumClient:
