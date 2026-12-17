@@ -43,6 +43,7 @@ class Settings:
     window_geometry: str = ""  # saveGeometry en base64 (taille/position de la fenetre)
     sidebar_collapsed: bool = False  # sidebar en rail d'icônes (R12)
     recent_actions: list = field(default_factory=list)  # command palette : dernières actions [action, arg]
+    recent_searches: list = field(default_factory=list)  # dernières requêtes de recherche (déjà dédup, max 8)
     win11_mica: bool = True  # Mica DWM (fond fenêtre translucide, actif seulement en win32 réel Win11)
     win11_frameless: bool = True  # titlebar custom + fenêtre frameless sur Windows (redémarrage requis)
     # Origines d'animation ajoutées au pool « anime » des listes TMDB (patch daemon 0006 :
@@ -174,3 +175,21 @@ def save_settings(settings: Settings, path: Path | None = None) -> Path:
     tmp.write_text(json.dumps(asdict(settings), indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)  # atomique : jamais de settings.json tronqué
     return path
+
+
+RECENT_SEARCHES_MAX = 8
+
+
+def record_search(settings: Settings, query: str, path: Path | None = None) -> None:
+    """Enregistre une requête de recherche dans settings.recent_searches.
+
+    Dédup (la requête remonte en tête), plafond RECENT_SEARCHES_MAX, persistance
+    immédiate si `path` est fourni. Les requêtes vides/blanches sont ignorées.
+    """
+    q = (query or "").strip()
+    if not q:
+        return
+    recents = [q] + [r for r in (settings.recent_searches or []) if r != q]
+    settings.recent_searches = recents[:RECENT_SEARCHES_MAX]
+    if path is not None:
+        save_settings(settings, path)

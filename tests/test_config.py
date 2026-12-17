@@ -169,3 +169,41 @@ def test_text_scale_bad_type_falls_back_to_default(tmp_path):
     p = tmp_path / "settings.json"
     p.write_text(json.dumps({"text_scale": "abc"}), encoding="utf-8")
     assert load_settings(p).text_scale == 100
+
+
+def test_recent_searches_default_empty():
+    from pitare.config import Settings
+    assert Settings().recent_searches == []
+
+
+def test_recent_searches_roundtrip(tmp_path):
+    from pitare.config import Settings, load_settings, save_settings
+    path = tmp_path / "settings.json"
+    s = Settings(recent_searches=["big buck bunny", "debian"])
+    save_settings(s, path)
+    assert load_settings(path).recent_searches == ["big buck bunny", "debian"]
+
+
+def test_record_search_dedup_cap_and_persist(tmp_path):
+    from pitare.config import Settings, load_settings, record_search
+    path = tmp_path / "settings.json"
+    s = Settings()
+    for q in ["a", "b", "c", "a", "d"]:
+        record_search(s, q, path)
+    # dédup : "a" remonté en tête, pas de doublon ; ordre = dernier d'abord
+    assert s.recent_searches == ["d", "a", "c", "b"]
+    # persistance
+    assert load_settings(path).recent_searches == ["d", "a", "c", "b"]
+    # plafond à 8
+    for i in range(20):
+        record_search(s, f"q{i}", path)
+    assert len(s.recent_searches) == 8
+    assert s.recent_searches[0] == "q19"
+
+
+def test_record_search_ignores_blank(tmp_path):
+    from pitare.config import Settings, record_search
+    s = Settings()
+    record_search(s, "   ", tmp_path / "s.json")
+    record_search(s, "", tmp_path / "s.json")
+    assert s.recent_searches == []
