@@ -20,7 +20,7 @@ class FakeSub:
         self.provider_name = provider
         self.hearing_impaired = hi
         self.id = sid
-        self.release_info = release or []
+        self.info = (release[0] if release else "")
 
 
 @pytest.fixture(scope="module")

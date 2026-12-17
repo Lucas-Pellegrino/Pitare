@@ -23,7 +23,8 @@ def candidate_label(sub) -> str:
     lang = getattr(getattr(sub, "language", None), "alpha2", "?").upper()
     provider = getattr(sub, "provider_name", "") or "?"
     score = getattr(sub, "score", 0) or 0
-    release = " · ".join(str(r) for r in (getattr(sub, "release_info", None) or []))
+    # subliminal 2.8 : plus de release_info ; sub.info = movie_release_name ou filename
+    release = str(getattr(sub, "info", "") or "")
     hi = " · HI" if getattr(sub, "hearing_impaired", False) else ""
     return f"{lang} · {provider} · {tr('subtitle.pick.score')}{score}" + (f" · {release}" if release else "") + hi
 
