@@ -121,6 +121,7 @@ class AnimeTab(QWidget):
         self._origins: list[str] = ["FR"]  # pool anime TMDB (patch 0006) ; maj via set_origins
         self._caps_received = False  # caps reçues au moins une fois (même si daemon vieux)
         self._tmdb_page_num = 1      # dernière page TMDB chargée (per_page = PAGE_SIZE)
+        self._error_message = ""     # message d'erreur affiché tant qu'aucun reload n'a réussi
         self.destroyed.connect(self.stop)  # jamais de QThread detruit en vol (abort du process)
         self.destroyed.connect(self.loader.stop)  # stoppe aussi les fetchs de vignettes en vol
 
@@ -373,7 +374,8 @@ class AnimeTab(QWidget):
             # daemon trop ancien (pas de patch 0004) : aucune liste TMDB possible -> état erreur
             self._on_failed(tr("anime.tmdb.unavailable"))
             return
-        self.reload()
+        if self._caps_received:
+            self.reload()
 
     def set_origins(self, origins) -> None:
         """Origines d'animation du pool TMDB (settings.anime_tmdb_origins, patch daemon 0006).
@@ -558,8 +560,13 @@ class AnimeTab(QWidget):
     def reload(self) -> None:
         if self._worker is not None:
             self._release_worker()  # en cours -> annulé ; fini mais signal pas traité -> libéré ; on relance dans les deux cas
+        self._error_message = ""
         self.page = 0
         self._tmdb_page_num = 1  # on repart de la page 1 discover (per_page = PAGE_SIZE)
+        # daemon détecté comme trop ancien (caps reçues, pas de patch 0004) : pas de fetch, état erreur
+        if self._caps_received and not self._tmdb_discover:
+            self._on_failed(tr("anime.tmdb.unavailable"))
+            return
         self.grid.clear()  # m17 : pas d'ancienne grille pendant le chargement
         self._thumb_items.clear()
         self.count_label.setText(tr("anime.loading"))
@@ -604,6 +611,7 @@ class AnimeTab(QWidget):
     def _on_failed(self, message: str) -> None:
         self._release_worker()
         self.entries = []
+        self._error_message = message
         self.count_label.setText(tr("anime.error").format(exc=message))
         self.retry_btn.setVisible(True)  # proposer de reessayer
         self._render_page()
@@ -643,10 +651,14 @@ class AnimeTab(QWidget):
         self.page_label.setText(tr("pager.page_short").format(cur=self.page + 1, total=pages))
         self.prev_btn.setEnabled(self.page > 0)
         self.next_btn.setEnabled(self.page < pages - 1 or self._has_more)  # page suivante côté serveur
-        count = tr("anime.count").format(n=len(items))
-        if self._total > len(items):
-            count = f"{count} / {self._total}"
-        self.count_label.setText(count)
+        if self._error_message:
+            # l'erreur persiste jusqu'au prochain reload réussi (ne pas l'écraser par le compteur)
+            self.count_label.setText(tr("anime.error").format(exc=self._error_message))
+        else:
+            count = tr("anime.count").format(n=len(items))
+            if self._total > len(items):
+                count = f"{count} / {self._total}"
+            self.count_label.setText(count)
         self._update_chips()  # chips des filtres actifs, au même endroit que count_label
 
     def _prev_page(self) -> None:

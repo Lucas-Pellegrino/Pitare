@@ -37,8 +37,6 @@ def test_work_key_of():
 
     r = TorrentResult(title="M", uri="magnet:?xt=urn:btih:603", media_type="movie", extra={"tmdb_id": 603})
     assert work_key_of(r) == "tmdb:movie:603"
-    a = TorrentResult(title="N", uri="magnet:?xt=urn:btih:a", media_type="anime", extra={"anilist_id": 21})
-    assert work_key_of(a) == "anilist:21"
     raw = TorrentResult(title="T", uri="magnet:?xt=urn:btih:raw", media_type="torrent", extra={})
     assert work_key_of(raw) == "local:magnet:?xt=urn:btih:raw"
 
@@ -53,12 +51,13 @@ def test_work_key_of_show_serie_episode_sont_du_tv():
         assert work_key_of(r) == "tmdb:tv:42", mt
 
 
-def test_work_key_of_anime_politique():
-    """Anime : AniList prioritaire, sinon fiche TMDB en tmdb:tv (jamais tmdb:movie)."""
+def test_work_key_of_anime_est_du_tv():
+    """Depuis 2026-12-17 (suppression d'AniList) : un anime est une série côté TMDB
+    (alias anime->tv), la clé est tmdb:tv:<id> quand on a le tmdb_id, jamais anilist:."""
     from pitare.daemon.client import TorrentResult
 
     both = TorrentResult(title="A", uri="", media_type="anime", extra={"anilist_id": 21, "tmdb_id": 204084})
-    assert work_key_of(both) == "anilist:21"
+    assert work_key_of(both) == "tmdb:tv:204084"
     tmdb_only = TorrentResult(title="A", uri="", media_type="show", extra={"tmdb_id": 204084})
     assert work_key_of(tmdb_only) == "tmdb:tv:204084"
     none = TorrentResult(title="A", uri="magnet:?xt=urn:btih:z", media_type="anime", extra={})
@@ -96,11 +95,11 @@ def test_record_play_extra_duration_persisted(tmp_path):
 
 
 def test_make_media_key():
-    assert make_media_key("movie", 550, 0) == "tmdb:movie:550"
-    assert make_media_key("tv", 1399, 0) == "tmdb:tv:1399"
-    assert make_media_key("episode", 1399, 0) == "tmdb:tv:1399"
-    assert make_media_key("anime", 0, 21) == "anilist:21"
-    assert make_media_key("torrent", 0, 0) is None
+    assert make_media_key("movie", 550) == "tmdb:movie:550"
+    assert make_media_key("tv", 1399) == "tmdb:tv:1399"
+    assert make_media_key("episode", 1399) == "tmdb:tv:1399"
+    assert make_media_key("anime", 204084) == "tmdb:tv:204084"  # anime = série côté TMDB
+    assert make_media_key("torrent", 0) is None
 
 
 def test_parse_work_key():
@@ -244,8 +243,7 @@ def test_set_tmdb_id_persisted(tmp_path):
     from pitare.library import Library, make_media_key
 
     lib = Library(tmp_path / "lib.json")
-    key = make_media_key("tv", 0, 21)  # anime AniList sans tmdb
-    assert key == "anilist:21"
+    key = make_media_key("tv", 20)
     lib.set_tmdb_id(key, 20)
     assert lib.work(key)["tmdb_id"] == 20
     lib2 = Library(tmp_path / "lib.json")

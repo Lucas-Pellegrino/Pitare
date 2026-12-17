@@ -51,10 +51,10 @@ def test_alt_titles_for_dedupes_skips_primary_and_missing():
     from pitare.episode_queries import alt_titles_for
 
     # sources dans l'ordre, clés d'une source dans l'ordre fixe, primary exclu
-    assert alt_titles_for("Naruto", {"title_english": "Naruto EN", "original_title": "Naruto"},
-                         {"original_title": "ナルト", "title_english": "Naruto EN"}) == ["Naruto EN", "ナルト"]
+    assert alt_titles_for("Naruto", {"original_name": "Naruto EN", "original_title": "Naruto"},
+                         {"original_title": "ナルト", "original_name": "Naruto EN"}) == ["Naruto EN", "ナルト"]
     assert alt_titles_for("", None, {"original_name": "X"}) == ["X"]
-    assert alt_titles_for("Naruto", {"title_english": "Naruto"}) == []  # == primary -> exclu
+    assert alt_titles_for("Naruto", {"original_name": "Naruto"}) == []  # == primary -> exclu
     assert alt_titles_for("Naruto", {}) == []
 
 

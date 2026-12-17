@@ -97,9 +97,9 @@ def test_placeholder_deterministe(app):
 
 
 def test_allowed_thumb_url_whitelist():
-    """Seuls les hottes connus (TMDB, AniList) en HTTPS sont telecharges."""
+    """Seul l'hôte TMDB en HTTPS est téléchargeable (AniList retiré 2026-12-17)."""
     assert allowed_thumb_url("https://image.tmdb.org/t/p/w342/abc.jpg")
-    assert allowed_thumb_url("https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/x.jpg")
+    assert not allowed_thumb_url("https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/x.jpg")  # AniList plus autorisé
     assert not allowed_thumb_url("http://image.tmdb.org/t/p/w342/abc.jpg")  # pas de HTTP
     assert not allowed_thumb_url("https://evil.example.com/x.jpg")  # hote inconnu
     assert not allowed_thumb_url("https://image.tmdb.org.evil.com/x.jpg")  # sous-domaine malveillant
