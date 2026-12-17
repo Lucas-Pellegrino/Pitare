@@ -661,6 +661,29 @@ def test_back_to_streams_restores_current_episode(app, tmp_path, monkeypatch):
     page.deleteLater()
 
 
+def test_person_card_double_activation_opens_media_once(app, tmp_path, monkeypatch):
+    """Double activation rapide d'une carte de filmographie (clicked + itemActivated
+    du même double-clic) ne doit empiler qu'un seul média : débounce par carte."""
+    from PySide6.QtCore import Qt
+
+    from pitare.ui.card_grid import CardItem
+
+    monkeypatch.setattr("pitare.ui.media_detail_page.default_config_dir", lambda: tmp_path)
+    page = MediaDetailPage(client=StubClient())
+    r = TorrentResult(title="Film B", uri="magnet:b", media_type="movie", extra={"tmdb_id": 2})
+    item = CardItem()
+    item.setData(Qt.ItemDataRole.UserRole, r)
+    page.person_grid.addItem(item)
+    page.person_grid.setCurrentRow(0)
+    opened = []
+    monkeypatch.setattr(page, "show_media", lambda res, **k: opened.append(res))
+    page._on_person_card_clicked()
+    page._on_person_card_clicked()  # 2e signal du double-clic, à < 500 ms
+    assert len(opened) == 1, f"double ouverture: {len(opened)} médias empilés"
+    page.close()
+    page.deleteLater()
+
+
 def test_late_thumbnail_of_previous_media_is_ignored(app, tmp_path, monkeypatch):
     """Une vignette qui arrive APRÈS le changement de fiche (clé d'une autre fiche)
     ne doit pas écraser le poster/backdrop de la fiche courante."""

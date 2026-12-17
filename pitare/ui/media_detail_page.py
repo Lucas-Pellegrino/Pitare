@@ -14,6 +14,7 @@ de la pile de navigation.
 from __future__ import annotations
 
 import threading
+import time
 from typing import Callable
 
 from PySide6.QtCore import QSize, Qt, QThread, Signal
@@ -118,6 +119,7 @@ class MediaDetailPage(QWidget):
         self._detail_media = None  # média pour lequel le fetch détail en vol a été lancé
         self.streams: list[TorrentResult] = []
         self.current_episode: tuple[int, int] | None = None  # (saison, episode) ouvert
+        self._last_open: dict[int, float] = {}  # debounce par carte (id résultat -> timestamp)
         self.library = None  # Library renseignée par MainWindow (boutons favori/suivi)
         self.loader = ThumbnailLoader(default_config_dir() / "thumbs")
         self.loader.loaded.connect(self._on_thumbnail)
@@ -477,12 +479,24 @@ class MediaDetailPage(QWidget):
             "credits": self.client.person_credits(int(tmdb_id)),
         })
 
+    def _claim_open(self, key: int, delay: float = 0.5) -> bool:
+        """Debounce : un double-clic émet 2-3 signaux (clicked x2 + activated) -> 1 ouverture."""
+        now = time.monotonic()
+        if now - self._last_open.get(key, 0.0) < delay:
+            return False
+        self._last_open[key] = now
+        return True
+
     def _on_person_card_clicked(self) -> None:
         item = self.person_grid.currentItem()
         if item is None:
             return
         r = item.data(Qt.ItemDataRole.UserRole)
         if isinstance(r, TorrentResult):
+            # débounce PAR CARTE : deux activations rapprochées de la même carte n'ouvrent
+            # qu'une fiche, mais deux cartes différentes restent ouvrables à 500 ms d'intervalle
+            if not self._claim_open(id(r)):
+                return
             # la fiche ouverte depuis la filmographie conserve le chemin qui y mène
             self.show_media(r, preserve_history=True)
 
