@@ -514,6 +514,7 @@ class AnimeTab(QWidget):
             self.list_filter.blockSignals(True)
             self.list_filter.setCurrentIndex(self._first_enabled_list_index())
             self.list_filter.blockSignals(False)
+            self._start_genres()  # genres de la source de repli (AniList), comme _on_list_changed
             self.reload()
 
     def _tmdb_on_widgets(self) -> list:

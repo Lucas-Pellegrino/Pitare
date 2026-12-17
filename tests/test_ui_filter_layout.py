@@ -134,7 +134,9 @@ class FakeClient:
 def _wait_workers(w, timeout=5.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        pending = [wk for wk in (w._worker, getattr(w, "_genre_worker", None)) if wk is not None and wk.isRunning()]
+        pending = [wk for wk in (w._worker, getattr(w, "_genre_worker", None),
+                                  getattr(w, "_caps_worker", None))
+                   if wk is not None and wk.isRunning()]
         if not pending:
             break
         for wk in pending:
@@ -206,8 +208,23 @@ def test_catalogue_advanced_panel_pairs_indivisible(app, catalogue):
 
 
 class FakeAnimeClient:
+    """Contrat client complet de l'onglet anime : sans caps discover (daemon
+    factice -> {}), l'onglet retombe sur la source AniList (genre_collection
+    monkeypatchée) — les genres TMDB restent donc hors du chemin testé."""
+
     def search(self, q, t):
         return []
+
+    def discover_params(self):
+        return {}
+
+    def genres(self, kind):
+        return []
+
+    def discover_page(self, kind, params, page=1, limit=100):
+        from pitare.daemon.client import MediaPage
+
+        return MediaPage(items=[], page=page, limit=limit, total_pages=0, total_results=0)
 
 
 @pytest.fixture

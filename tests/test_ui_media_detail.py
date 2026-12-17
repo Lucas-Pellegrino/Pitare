@@ -427,10 +427,11 @@ def test_action_icon_buttons_compact_square_with_tooltips(app, tmp_path, monkeyp
     for b in icon_buttons:
         assert b.toolTip() != ""
         assert b.maximumWidth() <= 44
-        assert b.width() <= 48
-        assert b.width() == b.height()  # carre
-    # aucun bouton de la ligne ne s'etire au-dela de sa taille naturelle
-    for b in (page.back_btn, *icon_buttons, page.trailer_btn):
+        # taille fixe carrée : assertion exacte (la comparaison au sizeHint dépend
+        # de l'état du style et échoue selon l'ordre des tests en suite complète)
+        assert (b.width(), b.height()) == (36, 36)
+    # les boutons texte (retour, bande-annonce) ne s'étirent pas au-delà de leur taille naturelle
+    for b in (page.back_btn, page.trailer_btn):
         if b.isHidden():
             continue
         assert b.width() <= b.sizeHint().width() + 2
