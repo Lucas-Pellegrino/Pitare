@@ -444,11 +444,9 @@ def main() -> int:
     pump(app, 30)
     window.grab().save(str(OUT / "09-search-panel.png"))
 
-    # 10: mini-lecteur en lecture
+    # 10: mini-barre de lecture (3 boutons : réouvrir/kill/infos)
     window.mini.show_track("Big Buck Bunny (2008)")
-    window.mini.set_progress(0.42)
-    window.mini.set_time(83, 1234)
-    window.mini.set_playing(True)
+    window.mini.set_reopen_enabled(True)
     pump(app, 10)
     window.grab().save(str(OUT / "10-mini-player.png"))
     window.mini.setVisible(False)

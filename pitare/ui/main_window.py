@@ -1241,7 +1241,7 @@ class MainWindow(QMainWindow):
 
     def _show_playback_in_downloads(self) -> None:
         """Bascule sur la vue téléchargements et sélectionne la ligne du média en cours."""
-        self._switch_stack(3)  # index de self.downloads dans le QStackedWidget
+        self._switch_stack(self.stack.indexOf(self.downloads))
         self.downloads.refresh()
         if self.current is not None:
             info_hash = str(self.current.extra.get("info_hash") or "")
