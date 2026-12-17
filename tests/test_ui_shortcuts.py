@@ -405,7 +405,9 @@ def test_next_episode_falls_back_to_multi_query(app, window, monkeypatch):
     window.client = SpyClient()
     played = []
     monkeypatch.setattr(window, "_play", lambda r, **k: played.append(r))
-    window.library.set_tracking("tmdb:tv:1", True, title="Naruto", kind="tv", tmdb_id=1)
+    _w = window.library.work("tmdb:tv:1")
+    _w.update({"title": "Naruto", "kind": "tv", "tmdb_id": 1})
+    window.library.save()
     for ep in range(1, 13):  # saison 1 entièrement vue -> prochain = S02E01
         window.library.mark_episode_watched("tmdb:tv:1", 1, ep)
     window.library.mark_episode_watched("tmdb:tv:1", 2, 1)
@@ -494,7 +496,9 @@ def test_next_episode_fallback_sends_alt_titles(app, window, monkeypatch):
             return [TorrentResult(title="Fallback", uri="magnet:?fb")]
 
     window.client = SpyClient()
-    window.library.set_tracking("tmdb:tv:9", True, title="Naruto", kind="tv", tmdb_id=9)
+    _w = window.library.work("tmdb:tv:9")
+    _w.update({"title": "Naruto", "kind": "tv", "tmdb_id": 9})
+    window.library.save()
     window.library.mark_episode_watched("tmdb:tv:9", 1, 1)  # prochain = S01E02
     work = window.library.work("tmdb:tv:9")
     window._play_next_episode(work)
