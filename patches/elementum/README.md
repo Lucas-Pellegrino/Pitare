@@ -154,6 +154,66 @@ cgo + libtorrent) — la compilation de référence reste la CI (`daemon-windows
 Au premier run CI : vérifier que le job `daemon-tests` passe et smoke-test
 `POST /api/playback` avec un magnet dont le fichier est un .exe → attendre `state=error`.
 
+## 0011-resume-prebuffer.patch
+
+**Quoi (constat 2026-12-18) :** sur Behemoth FLUX à 28,3 %, la reprise demandait la
+pièce 331 hors du prébuffer initial. Les attentes daemon mesurées incluaient la pièce
+335 pendant 9,800139 s ; pendant cette attente, les captures `window` sont restées
+strictement identiques pendant 6,593 s tandis que `time-pos` avançait puis se figeait.
+Le prébuffer upstream commençait toujours à l'offset 0 : la reprise pouvait donc
+démarrer hors de la zone prioritaire. Ce patch transmet la position de reprise au
+daemon et prébufferise autour de la cible, sans prétendre supprimer une famine réseau.
+
+**Contrat API :**
+- `start_percent` optionnel, nombre dans `[0,100]` ; absent ou `0` = comportement
+  historique (`off=0`, `length=startBufferSize`) ; hors bornes = HTTP 400.
+- Le même pourcentage est résolu une seule fois côté application, envoyé au daemon et
+  utilisé par mpv. Pour une reprise supportée, mpv démarre en pause et l'application
+  attend au moins 30 s de cache sans underrun (timeout 120 s). VLC et la lecture à 0 %
+  conservent leur comportement.
+
+**Range de prébuffer :** dans `bittorrent/prebuffer.go`, le helper pur calcule
+`target = clamp(floor(file.Size * start_percent / 100), 0, file.Size)`,
+`pre_roll = min(startBufferSize, max(4 * pieceLength, floor(file.Size / 100)))`,
+`off = max(0, target - pre_roll)` et
+`length = min(startBufferSize + pre_roll, file.Size - off)`.
+`Torrent.Buffer` reste un wrapper compatible appelant `BufferAt(..., nil)` ; Up Next
+conserve donc l'ancien comportement. Les offsets réellement observés à 24,8 % et
+28,3 % sont couverts par les tests.
+
+**Compromis :** la plage initiale peut atteindre `startBufferSize + pre_roll`, soit
+jusqu'à 2× le buffer demandé, bornée par la taille du fichier ; la gestion mémoire
+existante peut l'ajuster. C'est un prébuffer ciblé, pas une garantie de disponibilité
+des pièces ni une correction des seeds/du réseau.
+
+**Fichiers touchés :**
+- `api/json/api.gen.go`, `api/json/openapi.yaml` : binding et schéma `start_percent`.
+- `api/json/playback.go` : validation avant les autres contrôles et propagation dans
+  `bittorrent.PlayerParams`.
+- `api/json/playback_test.go` : validation et binding JSON (à exécuter en CI).
+- `bittorrent/player.go` : `StartPercent` et appel initial `BufferAt`.
+- `bittorrent/prebuffer.go`, `bittorrent/prebuffer_test.go` : helper pur et tests des
+  défauts, des reprises 24,8/28,3/100 %, du clamp et des offsets observés.
+- `bittorrent/torrent.go` : wrapper `Buffer`, nouveau `BufferAt` et utilisation du range.
+
+**Vérifications locales :**
+- Helper pur seul, en file-list sans imports Elementum/cgo : rouge puis vert
+  (`resume-go-red.log`, `resume-go-green-after-typefix.log`) ; même test vert sur la
+  copie après application cumulative (`resume-apply-check-final.log`).
+- Application réelle cumulative 0001→0011 sur une seconde copie pristine, marqueurs
+  `StartPercent`/`BufferAt` présents, `git status --porcelain vendor/elementum` vide.
+  Le patch est en LF, conformément à `.gitattributes` (`*.patch text eol=lf`).
+- Reproduction minimale du typage Go rouge puis verte après correction du retour de
+  `validateStartPercent` en `*failure` (`resume-type-red.log`, `resume-type-green.log`).
+- Python : `py_compile` et `git diff --check` OK ; gates focalisés
+  `resume-focused-a.log` = 184 passed, `resume-focused-b.log` = 42 passed, 4 skipped
+  (226 passed, 4 skipped au total). Warnings Qt/deprecation préexistants.
+
+**Limites :** aucun `go test` des packages Elementum, aucun build du daemon et aucun
+test d'intégration Go n'ont tourné localement (règle cgo/libtorrent du repo). Les jobs
+CI `daemon-tests` et `daemon-windows` doivent passer, puis une preuve live reste
+nécessaire pour valider le prébuffer, la pause mpv et les frames après déblocage.
+
 ## Suivre les mises à jour upstream (procédure)
 
 ```bash

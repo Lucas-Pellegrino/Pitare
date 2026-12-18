@@ -1,0 +1,283 @@
+From 30d6e91d3fb629f9b1ffab461a32bad60b8fed97 Mon Sep 17 00:00:00 2001
+From: Pitare Patch <patch@localhost>
+Date: Fri, 18 Dec 2026 16:35:46 +0100
+Subject: [PATCH] resume prebuffer
+
+---
+ api/json/api.gen.go          |  3 ++
+ api/json/openapi.yaml        |  6 ++++
+ api/json/playback.go         | 14 +++++++++
+ api/json/playback_test.go    | 29 +++++++++++++++++
+ bittorrent/player.go         |  3 +-
+ bittorrent/prebuffer.go      | 32 +++++++++++++++++++
+ bittorrent/prebuffer_test.go | 61 ++++++++++++++++++++++++++++++++++++
+ bittorrent/torrent.go        |  8 ++++-
+ 8 files changed, 154 insertions(+), 2 deletions(-)
+ create mode 100644 bittorrent/prebuffer.go
+ create mode 100644 bittorrent/prebuffer_test.go
+
+diff --git a/api/json/api.gen.go b/api/json/api.gen.go
+index b4a5dad..bd4d025 100644
+--- a/api/json/api.gen.go
++++ b/api/json/api.gen.go
+@@ -929,6 +929,9 @@ type PlaybackRequest struct {
+ 	// Season Required when `type` is `episode`.
+ 	Season *int `json:"season,omitempty"`
+ 
++	// StartPercent Position de reprise en pourcentage, utilisée pour le prébuffer initial.
++	StartPercent *float64 `json:"start_percent,omitempty"`
++
+ 	// TmdbId Movie id, or the show id for an episode.
+ 	//
+ 	// Example: 603
+diff --git a/api/json/openapi.yaml b/api/json/openapi.yaml
+index 50a97e6..014a475 100644
+--- a/api/json/openapi.yaml
++++ b/api/json/openapi.yaml
+@@ -1486,6 +1486,12 @@ components:
+           type: integer
+           minimum: 0
+           description: Torrent file index, from `PlaybackSession.files` in `choosing_file`.
++        start_percent:
++          type: number
++          format: double
++          minimum: 0
++          maximum: 100
++          description: Position de reprise en pourcentage, utilisée pour le prébuffer initial.
+     PlaybackType:
+       type: string
+       enum: [movie, episode]
+diff --git a/api/json/playback.go b/api/json/playback.go
+index 911af44..044dda0 100644
+--- a/api/json/playback.go
++++ b/api/json/playback.go
+@@ -78,6 +78,16 @@ var (
+ 	reaper sync.Once
+ )
+ 
++func validateStartPercent(percent *float64) *failure {
++	if percent == nil {
++		return nil
++	}
++	if *percent < 0 || *percent > 100 {
++		return bad("start_percent must be between 0 and 100")
++	}
++	return nil
++}
++
+ // CreatePlayback validates the uri, stops the active session and starts buffering in the background.
+ func (Server) CreatePlayback(c *gin.Context) {
+ 	b := body[PlaybackRequest](c)
+@@ -85,6 +95,9 @@ func (Server) CreatePlayback(c *gin.Context) {
+ 		return
+ 	}
+ 	f := checkParams(nil, nil, b.Type)
++	if err := validateStartPercent(b.StartPercent); err != nil {
++		f = err
++	}
+ 	switch {
+ 	case f != nil:
+ 	case b.TmdbId < 1 || (b.FileIndex != nil && *b.FileIndex < 0):
+@@ -101,6 +114,7 @@ func (Server) CreatePlayback(c *gin.Context) {
+ 	params := bittorrent.PlayerParams{
+ 		External: true, ContentType: string(b.Type), TMDBId: b.TmdbId,
+ 		OriginalIndex: -1, FileIndex: -1, NextOriginalIndex: -1, NextFileIndex: -1, MinSize: -1, KodiPosition: -1,
++		StartPercent: b.StartPercent,
+ 	}
+ 	cacheKey := strconv.Itoa(b.TmdbId)
+ 	if b.Type == PlaybackTypeEpisode {
+diff --git a/api/json/playback_test.go b/api/json/playback_test.go
+index e6b9ebd..7087efd 100644
+--- a/api/json/playback_test.go
++++ b/api/json/playback_test.go
+@@ -150,6 +150,35 @@ func TestCreatePlaybackBadRequest(t *testing.T) {
+ 	}
+ }
+ 
++func startPercentPtr(v float64) *float64 { return &v }
++
++func TestValidateStartPercent(t *testing.T) {
++	for _, value := range []float64{-0.1, 100.1} {
++		if err := validateStartPercent(startPercentPtr(value)); err == nil {
++			t.Errorf("validateStartPercent(%v) = nil, want error", value)
++		}
++	}
++	for _, value := range []float64{0, 24.8, 100} {
++		if err := validateStartPercent(startPercentPtr(value)); err != nil {
++			t.Errorf("validateStartPercent(%v) = %v, want nil", value, err)
++		}
++	}
++	if err := validateStartPercent(nil); err != nil {
++		t.Errorf("validateStartPercent(nil) = %v, want nil", err)
++	}
++}
++
++func TestPlaybackRequestStartPercentBinding(t *testing.T) {
++	var request PlaybackRequest
++	err := json.Unmarshal([]byte(`{"uri":"magnet:?xt=1","type":"movie","tmdb_id":1,"start_percent":24.8}`), &request)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if request.StartPercent == nil || *request.StartPercent != 24.8 {
++		t.Fatalf("StartPercent = %v, want 24.8", request.StartPercent)
++	}
++}
++
+ func TestSettle(t *testing.T) {
+ 	file := &bittorrent.File{Index: 3, Path: "a.mkv"}
+ 	files := []PlaybackFile{{Index: 1, Name: "a.mkv", SizeBytes: 1}, {Index: 3, Name: "b.mkv", SizeBytes: 2}}
+diff --git a/bittorrent/player.go b/bittorrent/player.go
+index b301260..ec48d60 100644
+--- a/bittorrent/player.go
++++ b/bittorrent/player.go
+@@ -108,6 +108,7 @@ type PlayerParams struct {
+ 	Background        bool
+ 	UpNextOff         bool
+ 	KodiPosition      int
++	StartPercent      *float64
+ 	WatchedProgress   float64
+ 	WatchedTime       float64
+ 	VideoDuration     float64
+@@ -480,7 +481,7 @@ func (btp *Player) processMetadata() error {
+ 	log.Info("Setting piece priorities")
+ 
+ 	if !btp.p.Background {
+-		go btp.t.Buffer(btp.chosenFile, btp.p.ResumeHash == "")
++		go btp.t.BufferAt(btp.chosenFile, btp.p.ResumeHash == "", btp.p.StartPercent)
+ 	}
+ 
+ 	return nil
+diff --git a/bittorrent/prebuffer.go b/bittorrent/prebuffer.go
+new file mode 100644
+index 0000000..bdceb6e
+--- /dev/null
++++ b/bittorrent/prebuffer.go
+@@ -0,0 +1,32 @@
++package bittorrent
++
++func prebufferRange(fileSize, pieceLength, startBufferSize int64, startPercent *float64) (off, length int64) {
++	if startPercent == nil || *startPercent <= 0 {
++		return 0, startBufferSize
++	}
++
++	target := int64(float64(fileSize) * *startPercent / 100)
++	if target < 0 {
++		target = 0
++	} else if target > fileSize {
++		target = fileSize
++	}
++
++	preRoll := fileSize / 100
++	if minimum := 4 * pieceLength; preRoll < minimum {
++		preRoll = minimum
++	}
++	if preRoll > startBufferSize {
++		preRoll = startBufferSize
++	}
++
++	off = target - preRoll
++	if off < 0 {
++		off = 0
++	}
++	length = startBufferSize + preRoll
++	if remaining := fileSize - off; length > remaining {
++		length = remaining
++	}
++	return off, length
++}
+diff --git a/bittorrent/prebuffer_test.go b/bittorrent/prebuffer_test.go
+new file mode 100644
+index 0000000..d6183fe
+--- /dev/null
++++ b/bittorrent/prebuffer_test.go
+@@ -0,0 +1,61 @@
++package bittorrent
++
++import "testing"
++
++func floatPtr(v float64) *float64 { return &v }
++
++func TestPrebufferRangeDefaults(t *testing.T) {
++	for _, percent := range []*float64{nil, floatPtr(0)} {
++		off, length := prebufferRange(1_768_877_848, 4_194_304, 104_857_600, percent)
++		if off != 0 || length != 104_857_600 {
++			t.Fatalf("default off/length = %d/%d", off, length)
++		}
++	}
++}
++
++func TestPrebufferRangeObservedResumes(t *testing.T) {
++	const size = int64(1_768_877_848)
++	const piece = int64(4_194_304)
++	const buffer = int64(104_857_600)
++	for _, tc := range []struct {
++		percent float64
++		off     int64
++		length  int64
++	}{
++		{24.8, 420_992_928, 122_546_378},
++		{28.3, 482_903_652, 122_546_378},
++		{100, 1_751_189_070, 17_688_778},
++	} {
++		off, length := prebufferRange(size, piece, buffer, floatPtr(tc.percent))
++		if off != tc.off || length != tc.length {
++			t.Errorf("percent %.1f: got %d/%d, want %d/%d",
++				tc.percent, off, length, tc.off, tc.length)
++		}
++	}
++}
++
++func TestPrebufferRangeClampsSmallFile(t *testing.T) {
++	off, length := prebufferRange(1_000, 100, 800, floatPtr(10))
++	if off != 0 || length != 1_000 {
++		t.Fatalf("got %d/%d, want 0/1000", off, length)
++	}
++}
++
++func TestPrebufferRangeCoversObservedSeekOffsets(t *testing.T) {
++	const size = int64(1_768_877_848)
++	const piece = int64(4_194_304)
++	const buffer = int64(104_857_600)
++	for _, tc := range []struct {
++		percent float64
++		actual  int64
++	}{
++		{24.8, 430_332_735},
++		{28.3, 500_386_785},
++	} {
++		off, length := prebufferRange(size, piece, buffer, floatPtr(tc.percent))
++		if tc.actual < off || tc.actual >= off+length {
++			t.Errorf("percent %.1f: actual offset %d outside [%d,%d)",
++				tc.percent, tc.actual, off, off+length)
++		}
++	}
++}
+diff --git a/bittorrent/torrent.go b/bittorrent/torrent.go
+index 6eff877..e5179e4 100644
+--- a/bittorrent/torrent.go
++++ b/bittorrent/torrent.go
+@@ -357,6 +357,11 @@ func (t *Torrent) bufferFinishedEvent() {
+ // another for a piece of file from the end (probably to get codec descriptors and so on)
+ // We set it as post-buffer and include in required buffer pieces array.
+ func (t *Torrent) Buffer(file *File, isStartup bool) {
++	t.BufferAt(file, isStartup, nil)
++}
++
++// BufferAt defines buffer pieces around an optional resume percentage.
++func (t *Torrent) BufferAt(file *File, isStartup bool, startPercent *float64) {
+ 	if file == nil || t.Closer.IsSet() {
+ 		t.bufferFinishedEvent()
+ 		return
+@@ -367,7 +372,8 @@ func (t *Torrent) Buffer(file *File, isStartup bool) {
+ 	t.startBufferTicker()
+ 
+ 	startBufferSize := t.Service.GetBufferSize()
+-	preBufferStart, preBufferEnd, preBufferOffset, preBufferSize := t.getBufferSize(file.Offset, 0, startBufferSize)
++	off, length := prebufferRange(file.Size, t.pieceLength, startBufferSize, startPercent)
++	preBufferStart, preBufferEnd, preBufferOffset, preBufferSize := t.getBufferSize(file.Offset, off, length)
+ 	postBufferStart, postBufferEnd, postBufferOffset, postBufferSize := t.getBufferSize(file.Offset, file.Size-int64(config.Get().EndBufferSize), int64(config.Get().EndBufferSize))
+ 
+ 	// TODO: Remove this piece of buffer adjustment?
+-- 
+2.56.1.windows.2
+
