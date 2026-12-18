@@ -53,6 +53,9 @@ from .tokens import tokens
 
 log = logging.getLogger("pitare")
 
+RESUME_PREHEAT_CACHE_SECONDS = 30.0
+RESUME_PREHEAT_TIMEOUT_SECONDS = 120.0
+
 
 def resume_percent(library, uri: str) -> float | None:
     """Pourcentage de reprise d'une lecture, ou None. Uniquement une lecture en cours
@@ -107,6 +110,8 @@ class MainWindow(QMainWindow):
         self._poll_worker = None  # PollWorker en cours (playback)
         self._last_poll_error: str | None = None  # déduplique les erreurs transitoires
         self._last_playback_log = 0.0  # borne les traces live à une toutes les ~6 s
+        self._preheat_sid: str | None = None
+        self._preheat_deadline = 0.0
         self._health_worker = None  # PollWorker en cours (santé daemon)
         set_language(settings.language)
 
@@ -797,6 +802,7 @@ class MainWindow(QMainWindow):
             log.info("play: echec tardif ignore (gen %s != %s) : %s", gen, self._play_generation, message)
             return  # worker annulé/remplacé entre-temps : événement tardif ignoré
         log.warning("play: echec (gen %s) : %s", gen, message)
+        self._clear_resume_preheat()
         if self._play_worker is not None:
             self._play_worker = None
         self._hide_busy()
@@ -843,6 +849,7 @@ class MainWindow(QMainWindow):
         self._start_play_worker(result, start_percent, ask_sub=ask_sub and self.settings.ask_subtitle_language)
 
     def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None, ask_sub: bool = True) -> None:
+        self._clear_resume_preheat()
         if start_percent is None:
             start_percent = resume_percent(self.library, result.uri)
         tmdb_id = result.extra.get("tmdb_id") or 0
@@ -1011,9 +1018,11 @@ class MainWindow(QMainWindow):
             return
         self.session_id = session.get("id")
         log.info("play: session daemon %s prete, lancement du lecteur pour %r", session.get("id"), result.title)
+        preheat = self._resume_preheat_enabled(start_percent)
+        play_kwargs = {"start_paused": True} if preheat else {}
         try:
             self.player.play(stream_url, sub_path, start_percent,
-                             subtitle_lang=self.settings.subtitle_language)
+                             subtitle_lang=self.settings.subtitle_language, **play_kwargs)
             if sub_path is None and self._sub_thread is not None and self._sub_thread.is_alive():
                 # le .srt est encore en telechargement : poll toutes les 500 ms et
                 # on l'ajoute a chaud (sub-add) des qu'il est pret
@@ -1029,7 +1038,6 @@ class MainWindow(QMainWindow):
         # mpv peut demarrer puis mourir aussitot (URL refusee, pas
         # d'affichage, hwdec casse...) : sans ce controle, aucun message.
         QTimer.singleShot(3000, lambda: self._check_player_alive(result.title))
-        self._hide_busy()
         self.current = result
         self._auto_next_fired = False
         self._watched_marked = False
@@ -1043,9 +1051,81 @@ class MainWindow(QMainWindow):
         self._mini_thumb_key = f"poster:{tmdb_id}" if tmdb_id else f"mini:{result.title}"
         self._mini_thumbs.request(self._mini_thumb_key, poster_url, result.title)
         self.mini.set_reopen_enabled(False)  # lecteur vivant : bouton réouvrir inutile
-        self.statusBar().showMessage(f"Lecture : {result.title}")
-        self.notify(tr("toast.play_started").format(title=result.title), "success")
+        if preheat:
+            self._begin_resume_preheat(self.session_id)
+        else:
+            self._hide_busy()
+            self.statusBar().showMessage(f"Lecture : {result.title}")
+            self.notify(tr("toast.play_started").format(title=result.title), "success")
         self._status_timer.start()
+
+    def _clear_resume_preheat(self) -> None:
+        self._preheat_sid = None
+        self._preheat_deadline = 0.0
+
+    def _resume_preheat_enabled(self, start_percent) -> bool:
+        return bool(start_percent and start_percent > 0
+                    and getattr(self.player, "supports_resume_preheat", False))
+
+    def _begin_resume_preheat(self, sid: str) -> None:
+        self._preheat_sid = sid
+        self._preheat_deadline = time.monotonic() + RESUME_PREHEAT_TIMEOUT_SECONDS
+        self._show_busy(tr("play.preheating").format(
+            title=self.current.title if self.current else "", cache="?",
+            remaining=int(RESUME_PREHEAT_TIMEOUT_SECONDS)))
+        log.info("play: preheat debut sid=%s", sid)
+
+    def _poll_resume_preheat(self, sid: str, diagnostics: dict) -> None:
+        if sid != self._preheat_sid:
+            return
+        cache = diagnostics.get("cache_seconds")
+        underrun = diagnostics.get("underrun")
+        if (isinstance(cache, (int, float))
+                and cache >= RESUME_PREHEAT_CACHE_SECONDS and underrun is False):
+            self._finish_resume_preheat()
+            return
+        now = time.monotonic()
+        if now >= self._preheat_deadline:
+            self._fail_resume_preheat(tr("play.preheat_timeout"))
+            return
+        remaining = max(0, int(self._preheat_deadline - now))
+        cache_txt = f"{cache:.1f}s" if isinstance(cache, (int, float)) else "?"
+        self._show_busy(tr("play.preheating").format(
+            title=self.current.title if self.current else "",
+            cache=cache_txt, remaining=remaining))
+        if now - self._last_playback_log >= 6.0:
+            self._last_playback_log = now
+            log.info("play: preheat sid=%s cache=%s underrun=%s remaining=%s",
+                     sid, cache_txt, underrun, remaining)
+
+    def _finish_resume_preheat(self) -> None:
+        sid = self._preheat_sid
+        try:
+            self.player.pause(False)
+        except PlayerError as exc:
+            self._fail_resume_preheat(str(exc))
+            return
+        self._clear_resume_preheat()
+        self._hide_busy()
+        if self.current is not None:
+            self.statusBar().showMessage(f"Lecture : {self.current.title}")
+            self.notify(tr("toast.play_started").format(title=self.current.title), "success")
+        log.info("play: preheat termine sid=%s", sid)
+
+    def _fail_resume_preheat(self, message: str) -> None:
+        sid = self._preheat_sid or self.session_id
+        self._clear_resume_preheat()
+        if sid:
+            try:
+                self.client.stop_playback(sid)
+            except DaemonError:
+                pass
+        self.session_id = None
+        self._status_timer.stop()
+        self.player.stop()
+        self.mini.set_reopen_enabled(False)
+        self._hide_busy()
+        warn(self, tr("player.error_title"), message)
 
     def _poll_status(self) -> None:
         """Poll playback en arrière-plan : jamais d'appel réseau/joueur bloquant dans le thread UI."""
@@ -1067,7 +1147,7 @@ class MainWindow(QMainWindow):
                 dur = float(self.player.get_property("duration") or 0)
             except PlayerError:
                 pos = dur = 0.0
-            diagnostics = {"cache_seconds": None, "paused_for_cache": None}
+            diagnostics = {"cache_seconds": None, "paused_for_cache": None, "underrun": None}
             for key, prop, converter in (
                 ("cache_seconds", "demuxer-cache-duration", float),
                 ("paused_for_cache", "paused-for-cache", bool),
@@ -1078,6 +1158,12 @@ class MainWindow(QMainWindow):
                         diagnostics[key] = converter(value)
                 except (PlayerError, TypeError, ValueError):
                     pass  # propriété absente (VLC) ou mpv en cours de fermeture
+            try:
+                state = self.player.get_property("demuxer-cache-state")
+                if isinstance(state, dict):
+                    diagnostics["underrun"] = state.get("underrun")
+            except (PlayerError, TypeError, ValueError):
+                pass
             return sid, session, pos, dur, diagnostics
 
         from .workers import PollWorker, bind_worker
@@ -1091,12 +1177,14 @@ class MainWindow(QMainWindow):
     def _on_playback_poll_error(self, exc: Exception, sid: str | None = None) -> None:
         """Traite les erreurs du keepalive sans les avaler ni spammer le log."""
         if not self.session_id:
+            self._clear_resume_preheat()
             return
         if sid is not None and sid != self.session_id:
             log.debug("play: erreur poll perimee ignoree (session %s != %s)", sid, self.session_id)
             return
         if getattr(exc, "status", None) == 404:
             log.warning("play: session %s expiree cote daemon — etat local nettoye", self.session_id)
+            self._clear_resume_preheat()
             self.session_id = None
             self._status_timer.stop()
             self.mini.set_reopen_enabled(False)
@@ -1109,8 +1197,10 @@ class MainWindow(QMainWindow):
 
     def _on_poll_done(self, payload) -> None:
         if not self.session_id:
+            self._clear_resume_preheat()
             return
         diagnostics = {}
+        sid = self.session_id
         if len(payload) in (4, 5):
             sid, session, pos, dur = payload[:4]
             if len(payload) == 5:
@@ -1126,6 +1216,7 @@ class MainWindow(QMainWindow):
             return
         self._last_poll_error = None
         if not self.player.is_playing():
+            self._clear_resume_preheat()
             code = getattr(self.player, "exit_code", lambda: None)()
             if code is not None and code != 0:
                 # Mort anormale : inutile de conserver/poller cette session.
@@ -1142,6 +1233,9 @@ class MainWindow(QMainWindow):
                 log.info("play: lecteur ferme (exit=%s) — session %s conservee pour reouverture",
                          code, self.session_id)
             self.mini.set_reopen_enabled(True)
+            return
+        if self._preheat_sid is not None:
+            self._poll_resume_preheat(sid, diagnostics)
             return
         now = time.monotonic()
         if now - self._last_playback_log >= 6.0:
@@ -1306,6 +1400,7 @@ class MainWindow(QMainWindow):
 
     def _on_stop(self, _info_hash: str | None = None) -> None:
         """Arrêt complet : stop_playback côté daemon + kill du lecteur + mini masquée."""
+        self._clear_resume_preheat()
         self._status_timer.stop()
         if self._sub_timer is not None:
             self._sub_timer.stop()
@@ -1347,17 +1442,23 @@ class MainWindow(QMainWindow):
         if not stream_url:
             self.notify(tr("play.no_stream_body"), "error")
             return
+        self._clear_resume_preheat()
         start_percent = resume_percent(self.library, self.current.uri)
+        preheat = self._resume_preheat_enabled(start_percent)
+        play_kwargs = {"start_paused": True} if preheat else {}
         try:
             self.player.play(stream_url, self._sub_path, start_percent,
-                             subtitle_lang=self.settings.subtitle_language)
+                             subtitle_lang=self.settings.subtitle_language, **play_kwargs)
         except PlayerError as exc:
             warn(self, tr("player.error_title"), str(exc))
             return
         self.mini.set_reopen_enabled(False)
         self.mini.show_track(self.current.title)
+        if preheat:
+            self._begin_resume_preheat(self.session_id)
         self._status_timer.start()
-        self.notify(tr("toast.play_started").format(title=self.current.title), "success")
+        if not preheat:
+            self.notify(tr("toast.play_started").format(title=self.current.title), "success")
 
     def _kill_player(self, _info_hash: str | None = None) -> None:
         """Ferme UNIQUEMENT le lecteur externe : la session daemon reste vivante,
@@ -1365,6 +1466,7 @@ class MainWindow(QMainWindow):
         comme keepalive, sinon le reaper daemon supprime la session après 60 s."""
         log.info("play: fermeture volontaire du lecteur — session %s conservee", self.session_id)
         self.player.stop()
+        self._clear_resume_preheat()
         if self.session_id:
             self._status_timer.start()
         self.mini.set_reopen_enabled(bool(self.session_id))

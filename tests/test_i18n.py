@@ -135,3 +135,11 @@ def test_count_filtered_plural_agrees_in_french():
     assert txt == "1 shown of 500 loaded"
 
     set_language("fr")
+
+
+def test_resume_preheat_messages_exist_in_french_and_english():
+    for lang in ("fr", "en"):
+        i18n.set_language(lang)
+        assert i18n.tr("play.preheating") != "play.preheating"
+        assert i18n.tr("play.preheat_timeout") != "play.preheat_timeout"
+    i18n.set_language("fr")

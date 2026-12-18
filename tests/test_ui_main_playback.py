@@ -71,10 +71,17 @@ class FakePlayer:
         self.stopped = 0
         self._alive = True
         self._exit = 0
+        self.start_paused_flags = []
+        self.pause_calls = []
+        self.supports_resume_preheat = False
 
-    def play(self, url, sub=None, start_percent=None, subtitle_lang=None):
+    def play(self, url, sub=None, start_percent=None, subtitle_lang=None, start_paused=False):
         self.played.append((url, sub, start_percent))
+        self.start_paused_flags.append(start_paused)
         self._alive = True
+
+    def pause(self, value=True):
+        self.pause_calls.append(value)
 
     def stop(self):
         self.stopped += 1
@@ -501,7 +508,8 @@ def test_poll_status_collects_cache_diagnostics_in_worker(window, monkeypatch):
     seen = []
     monkeypatch.setattr(window, "_on_poll_done", lambda payload: seen.append(payload))
     properties = {"time-pos": 12.0, "duration": 100.0,
-                  "demuxer-cache-duration": 4.5, "paused-for-cache": True}
+                  "demuxer-cache-duration": 4.5, "paused-for-cache": True,
+                  "demuxer-cache-state": {"underrun": False}}
     monkeypatch.setattr(window._fake_player, "get_property", lambda name: properties.get(name))
     window.session_id = "abc"
     window._poll_status()
@@ -515,7 +523,7 @@ def test_poll_status_collects_cache_diagnostics_in_worker(window, monkeypatch):
     sid, session, pos, dur, diagnostics = payload
     assert sid == "abc"
     assert (pos, dur) == (12.0, 100.0)
-    assert diagnostics == {"cache_seconds": 4.5, "paused_for_cache": True}
+    assert diagnostics == {"cache_seconds": 4.5, "paused_for_cache": True, "underrun": False}
 
 
 def test_poll_done_logs_cache_diagnostics(window, caplog):
@@ -557,3 +565,112 @@ def test_start_play_worker_resolves_resume_once_for_post_and_player(window, monk
         QTest.qWait(20)
     assert seen["post"] == 24.8
     assert seen["done"][5] == 24.8  # start_percent transmis au callback player
+
+
+def _arm_preheat(window, cache, underrun, deadline=None):
+    import time
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._preheat_sid = "abc"
+    window._preheat_deadline = deadline if deadline is not None else time.monotonic() + 120
+    window._fake_player._alive = True
+    window._fake_player.supports_resume_preheat = True
+    return ("abc", {"state": "ready", "buffer_progress": 100}, 439.0, 1772.0,
+            {"cache_seconds": cache, "paused_for_cache": underrun, "underrun": underrun})
+
+
+def test_preheat_waits_and_never_records_progress(window, monkeypatch):
+    records = []
+    monkeypatch.setattr(window.library, "record_play", lambda *a, **k: records.append((a, k)))
+    payload = _arm_preheat(window, cache=5.0, underrun=True)
+    window._on_poll_done(payload)
+    assert window._fake_player.pause_calls == []
+    assert window._preheat_sid == "abc"
+    assert records == []
+
+
+def test_preheat_unpauses_only_at_valid_threshold(window, monkeypatch):
+    from pitare.i18n import tr
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+    payload = _arm_preheat(window, cache=30.0, underrun=False)
+    window._on_poll_done(payload)
+    assert window._fake_player.pause_calls == [False]
+    assert window._preheat_sid is None
+    expected = tr("toast.play_started").format(title=window.current.title)
+    assert any(msg == expected for msg, _ in notified)
+
+
+def test_preheat_underrun_blocks_even_with_large_cache(window):
+    payload = _arm_preheat(window, cache=50.0, underrun=True)
+    window._on_poll_done(payload)
+    assert window._fake_player.pause_calls == []
+    assert window._preheat_sid == "abc"
+
+
+def test_preheat_timeout_cleans_session_without_progress(window, monkeypatch):
+    import time
+    from pitare.i18n import tr
+    records = []
+    warnings = []
+    monkeypatch.setattr(window.library, "record_play", lambda *a, **k: records.append((a, k)))
+    monkeypatch.setattr("pitare.ui.main_window.warn", lambda *args: warnings.append(args))
+    payload = _arm_preheat(window, cache=0.0, underrun=True,
+                           deadline=time.monotonic() - 1)
+    window._on_poll_done(payload)
+    assert window.session_id is None
+    assert window._preheat_sid is None
+    assert window._fake_client.stopped_sessions == ["abc"]
+    assert window._fake_player.stopped == 1
+    assert records == []
+    assert any(tr("play.preheat_timeout") in str(args) for args in warnings)
+
+
+def test_resume_launch_defers_started_toast(window, monkeypatch):
+    from pitare.i18n import tr
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+    window._fake_player.supports_resume_preheat = True
+    session = {"id": "abc", "state": "ready", "stream_url": "http://127.0.0.1/s"}
+    window._on_play_done(window._play_generation, None, _current(window), session,
+                         None, 24.8, None)
+    assert window._fake_player.start_paused_flags[-1] is True
+    assert getattr(window, "_preheat_sid", None) == "abc"
+    expected = tr("toast.play_started").format(title=window.current.title)
+    assert all(msg != expected for msg, _ in notified)
+
+
+def test_vlc_resume_launch_keeps_current_behavior(window, monkeypatch):
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+    window._fake_player.supports_resume_preheat = False
+    session = {"id": "abc", "state": "ready", "stream_url": "http://127.0.0.1/s"}
+    window._on_play_done(window._play_generation, None, _current(window), session,
+                         None, 24.8, None)
+    assert window._fake_player.start_paused_flags[-1] is False
+    assert getattr(window, "_preheat_sid", None) is None
+
+
+def test_preheat_stale_sid_does_not_unpause(window):
+    payload = _arm_preheat(window, cache=50.0, underrun=False)
+    payload = ("old", *payload[1:])
+    window.session_id = "new"
+    window._preheat_sid = "new"
+    window._on_poll_done(payload)
+    assert window._fake_player.pause_calls == []
+    assert window._preheat_sid == "new"
+
+
+def test_reopen_resume_starts_preheat(window, monkeypatch):
+    from pitare.i18n import tr
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+    monkeypatch.setattr("pitare.ui.main_window.resume_percent", lambda library, uri: 24.8)
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._fake_player.supports_resume_preheat = True
+    window._reopen_player()
+    assert window._fake_player.start_paused_flags[-1] is True
+    assert getattr(window, "_preheat_sid", None) == "abc"
+    expected = tr("toast.play_started").format(title=window.current.title)
+    assert all(msg != expected for msg, _ in notified)
