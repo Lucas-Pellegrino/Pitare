@@ -1592,6 +1592,51 @@ def test_daemon_manager_clears_garbage_lockfile(tmp_path):
     assert not lock.exists()
 
 
+def test_daemon_manager_stop_clears_lockfile_of_killed_daemon(tmp_path):
+    """Après TerminateProcess, stop() doit retirer le lock laissé par le daemon tué."""
+    from pitare.daemon.manager import DaemonManager
+
+    class FakeProcess:
+        def __init__(self):
+            self.terminated = False
+
+        def poll(self):
+            return 0 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return 0
+
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    work = tmp_path / "daemon"
+    work.mkdir()
+    lock = work / ".lockfile"
+    lock.write_text("999999999")  # PID du daemon maintenant mort
+    m = DaemonManager(c, "elementum", work_dir=work)
+    process = FakeProcess()
+    m._process = process
+    m.stop()
+    assert process.terminated
+    assert not lock.exists(), "lockfile stale laissé après un stop() normal sous Windows"
+
+
+def test_daemon_manager_stop_keeps_lockfile_of_living_external_daemon(tmp_path):
+    """Un daemon externe vivant (non possédé par ce manager) ne doit pas perdre son lock."""
+    import os
+    from pitare.daemon.manager import DaemonManager
+
+    c = ElementumClient(port=65220, session=FakeSession(lambda *a, **k: make_response({})))
+    work = tmp_path / "daemon"
+    work.mkdir()
+    lock = work / ".lockfile"
+    lock.write_text(str(os.getpid()))
+    m = DaemonManager(c, "elementum", work_dir=work)
+    m.stop()
+    assert lock.exists()
+
+
 def test_pid_alive_sans_sous_processus(monkeypatch):
     """Windows : _pid_alive ne doit lancer AUCUN sous-processus.
 

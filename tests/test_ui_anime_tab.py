@@ -338,6 +338,80 @@ def test_ensure_discover_caps_retries_after_failed_first_fetch(app, tmp_path):
     _teardown(w)
 
 
+def test_caps_failure_preserves_last_air_sort_until_retry(app, tmp_path):
+    """Daemon absent au 1er fetch caps : ne pas dégrader le tri en popularity.desc.
+
+    Régression constatée dans pitare.log : le failed() appelait _on_discover_caps({}),
+    qui retirait last_air_date.desc ; le retry réussissait ensuite en popularity.desc.
+    """
+    from pitare.daemon.client import DaemonError
+
+    client = FakeTmdbClient()
+    calls = {"n": 0}
+    real = client.discover_params
+
+    def flaky():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise DaemonError("daemon injoignable")
+        return real()
+
+    client.discover_params = flaky
+    w = _make_tab(client, tmp_path)
+    assert w.sort_filter.findData("last_air_date.desc") >= 0, "option de tri perdue après un simple daemon absent"
+    client.discover_calls.clear()
+    w.ensure_discover_caps()
+    assert _wait_worker(w)
+    assert calls["n"] == 2
+    assert client.discover_calls[-1]["params"]["sort_by"] == "last_air_date.desc"
+    _teardown(w)
+
+
+def test_caps_failure_keeps_error_state_and_sort(app, tmp_path):
+    """Une erreur HTTP du daemon reste visible, sans être interprétée comme « daemon ancien »."""
+    from pitare.daemon.client import DaemonError
+
+    client = FakeTmdbClient()
+
+    def broken():
+        raise DaemonError("erreur daemon (500)", status=500)
+
+    client.discover_params = broken
+    w = _make_tab(client, tmp_path)
+    assert w._error_message, "erreur caps masquée"
+    assert w.retry_btn.isVisibleTo(w)
+    assert w.sort_filter.findData("last_air_date.desc") >= 0
+    _teardown(w)
+
+
+def test_ensure_genres_retries_after_failed_first_fetch(app, tmp_path):
+    """Le retry daemon-ready doit aussi recharger les genres anime, pas seulement les caps."""
+    from pitare.daemon.client import DaemonError
+
+    client = FakeTmdbClient()
+    calls = {"n": 0}
+    real = client.genres
+
+    def flaky(kind):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise DaemonError("daemon injoignable")
+        return real(kind)
+
+    client.genres = flaky
+    w = _make_tab(client, tmp_path)
+    assert w.genre_picker.genres() == []
+    assert callable(getattr(w, "ensure_genres", None)), "AnimeTab.ensure_genres manquant"
+    w.ensure_genres()
+    assert _wait_worker(w)
+    assert ("Action", 28) in w.genre_picker.genres()
+    assert calls["n"] == 2
+    w.ensure_genres()  # idempotent une fois le picker peuplé
+    assert _wait_worker(w)
+    assert calls["n"] == 2
+    _teardown(w)
+
+
 def test_genres_loaded_tmdb_ids(app, tmp_path):
     """Les genres chargés via client.genres(kind) alimentent le picker (id en UserRole)."""
     w = _make_tab(FakeTmdbClient(), tmp_path)

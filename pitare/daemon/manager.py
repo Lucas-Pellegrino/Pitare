@@ -291,6 +291,10 @@ class DaemonManager:
             except Exception:
                 pass
             self._log_file = None
+        # Windows terminate() = TerminateProcess : aucun defer Go ne supprime le
+        # .lockfile. On le retire ici après la mort du process ; un daemon externe
+        # vivant garde son lock grâce au garde-fou _pid_alive.
+        self._clear_stale_lockfile()
 
 
 def wait_for_daemon(client: ElementumClient, timeout: float = 15.0) -> None:

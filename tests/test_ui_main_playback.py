@@ -291,6 +291,18 @@ def test_choosing_file_picker_loggue(window, monkeypatch, caplog):
     assert any("picker" in m for m in msgs), "picker non logué"
 
 
+def test_on_daemon_ready_retries_anime_genres_and_caps(window, monkeypatch):
+    """daemon-ready doit réparer les deux fetchs anime échoués au démarrage."""
+    calls = []
+    monkeypatch.setattr(window.anime_tab, "ensure_genres", lambda: calls.append("genres"), raising=False)
+    monkeypatch.setattr(window.anime_tab, "ensure_discover_caps", lambda: calls.append("caps"))
+    monkeypatch.setattr(window.films, "ensure_genres", lambda: None)
+    monkeypatch.setattr(window.series, "ensure_genres", lambda: None)
+    monkeypatch.setattr(window.search_tab, "_load_media_genres", lambda: None)
+    window._on_daemon_ready()
+    assert calls == ["genres", "caps"]
+
+
 def test_poll_done_lecteur_mort_anormal_nettoie_session(window, caplog):
     """P2 : lecteur mort anormalement (exit != 0) → session nettoyée + WARNING, fin du poll."""
     import logging

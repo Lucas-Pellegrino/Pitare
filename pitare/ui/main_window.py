@@ -683,6 +683,7 @@ class MainWindow(QMainWindow):
         daemon absent)."""
         for tab in (self.films, self.series):
             tab.ensure_genres()
+        self.anime_tab.ensure_genres()
         self.anime_tab.ensure_discover_caps()
         self.search_tab._load_media_genres()
 

@@ -316,6 +316,18 @@ class AnimeTab(QWidget):
         bind_worker(self, "_genre_worker", worker)  # ref gardée jusqu'au 'finished' réel
         worker.start()
 
+    def ensure_genres(self) -> None:
+        """Retente les genres si le fetch du __init__ a échoué (daemon absent).
+
+        Idempotent : picker déjà peuplé ou worker en cours -> no-op.
+        """
+        if self.genre_picker.genres():
+            return
+        wk = self._genre_worker
+        if wk is not None and wk.isRunning():
+            return
+        self._start_genres()
+
     def _on_genres(self, genres: list) -> None:
         items = []
         for g in genres:
@@ -335,7 +347,10 @@ class AnimeTab(QWidget):
 
         worker = _FetchWorker(lambda: self.client.discover_params())
         worker.done.connect(self._on_discover_caps)
-        worker.failed.connect(lambda msg: self._on_discover_caps({}))  # daemon ancien/indispo
+        # Erreur de fetch : afficher l'erreur sans appeler _on_discover_caps({}),
+        # qui dégraderait le tri en « daemon ancien ». ensure_discover_caps()
+        # retentera à daemon-ready ; un vrai 404 passe par done({}).
+        worker.failed.connect(self._on_failed)
         bind_worker(self, "_caps_worker", worker)
         worker.start()
 
