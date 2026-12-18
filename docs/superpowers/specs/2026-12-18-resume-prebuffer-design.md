@@ -1,9 +1,9 @@
 # Spec — prébuffer de reprise et préchargement mpv
 
 - Date : 2026-12-18
-- Statut : proposition pour revue utilisateur
+- Statut : validée par l’utilisateur le 2026-12-18
 - Approche retenue : **B — prébuffer daemon ciblé + démarrage mpv en pause**
-- Contraintes : `vendor/elementum` pristine, aucun build/test daemon local, aucun push sans accord explicite
+- Contraintes : `vendor/elementum` pristine, aucun build/test des packages daemon en local (helper pur isolé accepté), aucun push sans accord explicite
 
 ## 1. Constat et preuve
 
@@ -29,7 +29,7 @@ Leur contribution respective n’est pas isolée. Le correctif ne promet pas de 
 ## 3. Non-objectifs
 
 - Ne pas modifier `vendor/elementum` dans le repo Pitare.
-- Ne pas compiler ni tester le daemon localement ; tests Go et build en CI.
+- Ne pas builder ou tester les packages du daemon localement. Seul le helper arithmétique isolé peut être testé avec `go test prebuffer.go prebuffer_test.go` en file-list, sans imports Elementum/cgo ; intégration et build en CI.
 - Ne pas changer le réglage `buffer_size` (20 par défaut, 100 pour l’expérimentation actuelle).
 - Ne pas changer le comportement de lecture à 0 %.
 - Ne pas ajouter de préchargement spécifique à VLC.
@@ -63,7 +63,7 @@ start_percent:
 
 ## 6. Calcul du prébuffer daemon
 
-Conserver `Torrent.Buffer` comme wrapper compatible et ajouter un chemin `BufferAt` recevant `*float64`.
+Conserver `Torrent.Buffer` comme wrapper compatible et ajouter un chemin `BufferAt` recevant `*float64`. Le calcul est isolé dans le helper pur `prebufferRange(fileSize, pieceLength, startBufferSize, startPercent)`, sans imports Elementum/cgo.
 
 Pour `start_percent > 0` :
 
@@ -149,7 +149,8 @@ Daemon, uniquement dans `patches/elementum/0011-resume-prebuffer.patch` :
 - `api/json/playback_test.go`
 - `bittorrent/player.go`
 - `bittorrent/torrent.go`
-- `bittorrent/torrent_test.go`
+- `bittorrent/prebuffer.go`
+- `bittorrent/prebuffer_test.go`
 
 Documentation et identité de build :
 
@@ -171,12 +172,10 @@ Documentation et identité de build :
 - fallback VLC et lecture à 0 % inchangés ;
 - parité fr/en.
 
-### Tests Go en CI
+### Tests Go
 
-- calcul du range pour absent, 0, 24,8, 28,3 et 100 %, avec clamping début/fin ;
-- validation 400 hors `[0,100]` ;
-- compatibilité du wrapper `Torrent.Buffer` existant ;
-- génération OpenAPI à jour (`go generate` puis diff vide).
+- En local, uniquement en file-list pure : calcul du range pour absent, 0, 24,8, 28,3 et 100 %, avec clamping début/fin, sans imports Elementum/cgo.
+- En CI : validation 400 hors `[0,100]`, compatibilité du wrapper `Torrent.Buffer` existant, tests d’intégration et génération OpenAPI à jour (`go generate` puis diff vide).
 
 ### Patch et build
 
@@ -195,6 +194,6 @@ Sur le même Behemoth à 24,8 % puis 28,3 % :
 - mpv reste en pause jusqu’au cache seuil ;
 - les captures `window` bougent après déblocage ;
 - aucune progression n’est écrite pendant l’attente ;
-- un réseau trop lent produit le timeout explicite plutôt qu’un freeze muet.
+- le timeout est vérifié par un test déterministe à deadline courte ; en live, tout timeout naturel est consigné sans coupure du réseau utilisateur.
 
 Le témoin The Man with the Bag à 0 % doit conserver son comportement actuel.
