@@ -67,3 +67,14 @@ def test_vlc_rc_commands():
         p.seek(42.5)
         p.set_volume(50)
     assert sent == ["pause", "seek 42.5%", "volume 256"]
+def test_vlc_exit_code_matches_process_state():
+    p = VlcPlayer("vlc", rc_port=4212)
+    assert callable(getattr(p, "exit_code", None)), "VlcPlayer.exit_code manquant"
+    assert p.exit_code() is None
+    p._process = mock.Mock()
+    p._process.poll.return_value = 2
+    assert p.exit_code() == 2
+    p._process.poll.return_value = 0
+    assert p.exit_code() == 0
+    p._process = None
+    assert p.exit_code() is None

@@ -104,6 +104,7 @@ class MainWindow(QMainWindow):
         self._watched_marked = False  # épisode marqué vu une seule fois par lecture
         self._auto_next_worker: _PlayWorker | None = None  # reference pour eviter un thread orphelin
         self._poll_worker = None  # PollWorker en cours (playback)
+        self._last_poll_error: str | None = None  # déduplique les erreurs transitoires
         self._health_worker = None  # PollWorker en cours (santé daemon)
         set_language(settings.language)
 
@@ -1053,36 +1054,79 @@ class MainWindow(QMainWindow):
         sid = self.session_id
 
         def fn():
-            session = self.client.playback_status(sid, fast=True)
+            try:
+                session = self.client.playback_status(sid, fast=True)
+            except DaemonError as exc:
+                # Retour typé + sid par done : failed() ne porte que str et perdrait
+                # le status HTTP ; le sid évite de purger une session plus récente.
+                return sid, exc, 0.0, 0.0
             try:
                 pos = float(self.player.get_property("time-pos") or 0)
                 dur = float(self.player.get_property("duration") or 0)
             except PlayerError:
                 pos = dur = 0.0
-            return session, pos, dur
+            return sid, session, pos, dur
 
         from .workers import PollWorker, bind_worker
 
         w = PollWorker(fn)
         bind_worker(self, '_poll_worker', w)  # ref libérée au 'finished' réel
         w.done.connect(self._on_poll_done)
-        w.failed.connect(lambda _msg: None)
+        w.failed.connect(lambda msg, sid=sid: self._on_playback_poll_error(RuntimeError(msg), sid=sid))
         w.start()
+
+    def _on_playback_poll_error(self, exc: Exception, sid: str | None = None) -> None:
+        """Traite les erreurs du keepalive sans les avaler ni spammer le log."""
+        if not self.session_id:
+            return
+        if sid is not None and sid != self.session_id:
+            log.debug("play: erreur poll perimee ignoree (session %s != %s)", sid, self.session_id)
+            return
+        if getattr(exc, "status", None) == 404:
+            log.warning("play: session %s expiree cote daemon — etat local nettoye", self.session_id)
+            self.session_id = None
+            self._status_timer.stop()
+            self.mini.set_reopen_enabled(False)
+            self.notify(tr("play.session_expired"), "error")
+            return
+        message = str(exc)
+        if message != self._last_poll_error:
+            log.warning("play: poll status echoue pour %s: %s", self.session_id, message)
+            self._last_poll_error = message
 
     def _on_poll_done(self, payload) -> None:
         if not self.session_id:
             return
+        if len(payload) == 4:
+            sid, session, pos, dur = payload
+            if sid != self.session_id:
+                log.debug("play: poll perime ignore (session %s != %s)", sid, self.session_id)
+                return
+        else:
+            # Format historique à 3 éléments pour les appelants directs existants.
+            session, pos, dur = payload
+        if isinstance(session, DaemonError):
+            self._on_playback_poll_error(session)
+            return
+        self._last_poll_error = None
         if not self.player.is_playing():
             code = getattr(self.player, "exit_code", lambda: None)()
-            if code:
-                # mort anormale du lecteur : la session daemon est morte avec lui,
-                # continuer à la poller ne sert à rien (constat 2026-12-18 : 18 min
-                # de poll d'une session dont mpv était mort depuis le début)
+            if code is not None and code != 0:
+                # Mort anormale : inutile de conserver/poller cette session.
                 log.warning("play: lecteur mort (exit=%s) — session %s abandonnee, arret du poll",
                             code, self.session_id)
                 self.session_id = None
+                self._status_timer.stop()
+                self.mini.set_reopen_enabled(False)
                 return
-        session, pos, dur = payload
+            # Quit propre (0) ou stop() volontaire (None) : session conservée pour
+            # « réouvrir ». Ne jamais tomber dans record_play ci-dessous : pos/dur
+            # sont à 0 et le buffer daemon à 100 % produirait un ratio 1.0 fictif.
+            if not self.mini.reopen_btn.isEnabled():
+                log.info("play: lecteur ferme (exit=%s) — session %s conservee pour reouverture",
+                         code, self.session_id)
+            self.mini.set_reopen_enabled(True)
+            return
         percent = float(session.get("buffer_progress", 0) or 0)
         if self.current is not None:
             self.downloads.update_playback_detail(session, pos, dur, self._sub_state_label())
@@ -1253,10 +1297,20 @@ class MainWindow(QMainWindow):
         après un kill), à la position de reprise connue."""
         if not self.session_id or self.current is None:
             return
+        log.info("play: reouverture demandee (session %s)", self.session_id)
         try:
             session = self.client.playback_status(self.session_id, fast=True)
-        except DaemonError:
-            session = {}
+        except DaemonError as exc:
+            if getattr(exc, "status", None) == 404:
+                log.warning("play: session %s expiree cote daemon — etat local nettoye", self.session_id)
+                self.session_id = None
+                self._status_timer.stop()
+                self.mini.set_reopen_enabled(False)
+                self.notify(tr("play.session_expired"), "error")
+            else:
+                log.warning("play: status de reouverture impossible pour %s: %s", self.session_id, exc)
+                self.notify(tr("play.no_stream_body"), "error")
+            return
         stream_url = session.get("stream_url")
         if not stream_url:
             self.notify(tr("play.no_stream_body"), "error")
@@ -1275,9 +1329,12 @@ class MainWindow(QMainWindow):
 
     def _kill_player(self, _info_hash: str | None = None) -> None:
         """Ferme UNIQUEMENT le lecteur externe : la session daemon reste vivante,
-        le stream reste bufferisé et le lecteur peut être réouvert."""
-        self._status_timer.stop()
+        le stream reste bufferisé et le lecteur peut être réouvert. Le poll continue
+        comme keepalive, sinon le reaper daemon supprime la session après 60 s."""
+        log.info("play: fermeture volontaire du lecteur — session %s conservee", self.session_id)
         self.player.stop()
+        if self.session_id:
+            self._status_timer.start()
         self.mini.set_reopen_enabled(bool(self.session_id))
         self.statusBar().showMessage(tr("play.player_closed"))
         self.notify(tr("toast.player_closed"), "info")

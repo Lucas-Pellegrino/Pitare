@@ -136,6 +136,61 @@ def test_reopen_player_relaunches_on_session_stream_url(window):
     assert window.mini.reopen_btn.isEnabled() is False
 
 
+def test_kill_player_keeps_status_timer_as_session_keepalive(window):
+    """Fermer mpv ne doit pas laisser le reaper daemon supprimer la session sous 60 s."""
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._status_timer.start()
+    window._kill_player()
+    assert window._status_timer.isActive(), "le poll keepalive est arrêté alors que la session doit rester réouvrable"
+    assert window.session_id == "abc"
+
+
+def test_reopen_player_session_reaped_cleans_local_state(window, monkeypatch):
+    """404 du daemon : ne pas relancer mpv sur une URL morte et purger l'état local."""
+    from pitare.daemon.client import DaemonError
+    from pitare.i18n import tr
+
+    window.session_id = "abc"
+    window.current = _current(window)
+    window.mini.set_reopen_enabled(True)
+    window._status_timer.start()
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+
+    def gone(session_id, fast=False):
+        raise DaemonError("session not found", status=404)
+
+    monkeypatch.setattr(window._fake_client, "playback_status", gone)
+    before = len(window._fake_player.played)
+    window._reopen_player()
+    assert len(window._fake_player.played) == before
+    assert window.session_id is None
+    assert not window.mini.reopen_btn.isEnabled()
+    assert not window._status_timer.isActive()
+    assert (tr("play.session_expired"), "error") in notified
+
+
+def test_reopen_player_other_daemon_error_keeps_session(window, monkeypatch):
+    """Une erreur transitoire autre que 404 ne doit pas purger une session peut-être vivante."""
+    from pitare.daemon.client import DaemonError
+    from pitare.i18n import tr
+
+    window.session_id = "abc"
+    window.current = _current(window)
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+
+    def unavailable(session_id, fast=False):
+        raise DaemonError("erreur daemon (500)", status=500)
+
+    monkeypatch.setattr(window._fake_client, "playback_status", unavailable)
+    window._reopen_player()
+    assert window.session_id == "abc"
+    assert not window._fake_player.played
+    assert (tr("play.no_stream_body"), "error") in notified
+
+
 def test_on_stop_stops_daemon_and_player(window):
     window.session_id = "abc"
     window.current = _current(window)
@@ -307,12 +362,104 @@ def test_poll_done_lecteur_mort_anormal_nettoie_session(window, caplog):
     """P2 : lecteur mort anormalement (exit != 0) → session nettoyée + WARNING, fin du poll."""
     import logging
     window.session_id = "sess-dead"
+    window._status_timer.start()
     window._fake_player._alive = False
     window._fake_player._exit = 2
     with caplog.at_level(logging.WARNING, logger="pitare"):
         window._on_poll_done(({"id": "sess-dead", "state": "ready"}, 0.0, 0.0))
     assert window.session_id is None, "session morte toujours pollée"
+    assert not window._status_timer.isActive()
     assert any("lecteur mort" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("exit_code", [0, None])
+def test_poll_done_player_dead_ne_enregistre_pas_de_progression(window, monkeypatch, exit_code):
+    """mpv mort/fermé : keepalive possible, mais jamais de ratio déduit du buffer."""
+    window.session_id = "sess-ok"
+    window.current = _current(window)
+    window._fake_player._alive = False
+    window._fake_player._exit = exit_code
+    records = []
+    monkeypatch.setattr(window.library, "record_play", lambda *a, **k: records.append((a, k)))
+    window._on_poll_done(({"id": "sess-ok", "state": "ready", "buffer_progress": 100}, 0.0, 0.0))
+    assert window.session_id == "sess-ok"
+    assert records == [], "une progression a été enregistrée alors que mpv est mort"
+    assert window.mini.reopen_btn.isEnabled() is True
+
+
+def test_poll_status_404_purge_session(window, monkeypatch):
+    """Un 404 pendant le keepalive doit purger la session sans attendre un clic Réouvrir."""
+    import time
+    from PySide6.QtTest import QTest
+    from pitare.daemon.client import DaemonError
+    from pitare.i18n import tr
+
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._status_timer.start()
+    window.mini.set_reopen_enabled(True)
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+
+    def gone(session_id, fast=False):
+        raise DaemonError("session not found", status=404)
+
+    monkeypatch.setattr(window._fake_client, "playback_status", gone)
+    window._poll_status()
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and window.session_id is not None:
+        QTest.qWait(20)
+    assert window.session_id is None
+    assert not window._status_timer.isActive()
+    assert not window.mini.reopen_btn.isEnabled()
+    assert (tr("play.session_expired"), "error") in notified
+
+
+def test_poll_stale_404_ne_purge_pas_la_nouvelle_session(window, monkeypatch):
+    """Un 404 tardif de la session A ne doit jamais purger la session B."""
+    import threading
+    from PySide6.QtTest import QTest
+    from pitare.daemon.client import DaemonError
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def slow_gone(session_id, fast=False):
+        started.set()
+        release.wait(2)
+        raise DaemonError("session not found", status=404)
+
+    monkeypatch.setattr(window._fake_client, "playback_status", slow_gone)
+    notified = []
+    monkeypatch.setattr(window, "notify", lambda msg, kind="info": notified.append((msg, kind)))
+    window.session_id = "session-A"
+    window.current = _current(window)
+    window._poll_status()
+    assert started.wait(1), "le worker de la session A n'a pas démarré"
+    window.session_id = "session-B"
+    window._status_timer.start()
+    window.mini.set_reopen_enabled(True)
+    release.set()
+    QTest.qWait(250)
+    assert window.session_id == "session-B"
+    assert window._status_timer.isActive()
+    assert window.mini.reopen_btn.isEnabled()
+    assert notified == []
+
+
+def test_poll_errors_are_logged_once_per_unique_message(window, caplog):
+    """Une erreur transitoire reste visible sans spammer le log toutes les 2 s."""
+    import logging
+    from pitare.daemon.client import DaemonError
+
+    window.session_id = "abc"
+    assert callable(getattr(window, "_on_playback_poll_error", None))
+    with caplog.at_level(logging.WARNING, logger="pitare"):
+        window._on_playback_poll_error(DaemonError("erreur daemon (500)", status=500))
+        window._on_playback_poll_error(DaemonError("erreur daemon (500)", status=500))
+    assert window.session_id == "abc"
+    messages = [r.getMessage() for r in caplog.records if "poll status" in r.getMessage()]
+    assert len(messages) == 1
 
 
 def test_poll_done_quit_normal_conserve_session(window):

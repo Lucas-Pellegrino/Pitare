@@ -19,6 +19,8 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 
+IPC_TIMEOUT_MS = 3000  # même borne que le socket Unix (3 s)
+
 
 class PlayerError(Exception):
     pass
@@ -160,35 +162,106 @@ class Player:
             raise PlayerError(f"commande mpv echouee: {exc}") from exc
 
     def _send_win(self, payload: str) -> dict:
-        """Envoie une commande JSON sur le named pipe mpv (\\\\.\\pipe\\...) via ctypes."""
+        """Commande JSON sur le named pipe mpv, avec timeout sur chaque I/O.
+
+        Un handle synchrone peut rester bloqué indéfiniment dans ReadFile/WriteFile
+        si mpv ne répond plus (constat reproductible 2026-12-18). Le mode overlapped
+        permet WaitForSingleObject + CancelIoEx, comme le settimeout(3) du chemin Unix.
+        """
         import ctypes
         from ctypes import wintypes
 
-        kernel32 = ctypes.windll.kernel32
+        class OVERLAPPED(ctypes.Structure):
+            _fields_ = [
+                ("Internal", ctypes.c_size_t),
+                ("InternalHigh", ctypes.c_size_t),
+                ("Offset", wintypes.DWORD),
+                ("OffsetHigh", wintypes.DWORD),
+                ("hEvent", wintypes.HANDLE),
+            ]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.WaitNamedPipeW.restype = wintypes.BOOL
+        kernel32.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
         kernel32.CreateFileW.restype = wintypes.HANDLE
         kernel32.CreateFileW.argtypes = [
             wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
             wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
         ]
+        kernel32.CreateEventW.restype = wintypes.HANDLE
+        kernel32.CreateEventW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.CancelIoEx.restype = wintypes.BOOL
+        kernel32.CancelIoEx.argtypes = [wintypes.HANDLE, ctypes.POINTER(OVERLAPPED)]
+        kernel32.GetOverlappedResult.restype = wintypes.BOOL
+        kernel32.GetOverlappedResult.argtypes = [
+            wintypes.HANDLE, ctypes.POINTER(OVERLAPPED),
+            ctypes.POINTER(wintypes.DWORD), wintypes.BOOL,
+        ]
         kernel32.WriteFile.restype = wintypes.BOOL
-        kernel32.WriteFile.argtypes = [wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        kernel32.WriteFile.argtypes = [
+            wintypes.HANDLE, wintypes.LPCVOID, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(OVERLAPPED),
+        ]
         kernel32.ReadFile.restype = wintypes.BOOL
-        kernel32.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, wintypes.LPVOID, wintypes.LPVOID]
+        kernel32.ReadFile.argtypes = [
+            wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(OVERLAPPED),
+        ]
         kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 
-        handle = kernel32.CreateFileW(self.ipc_path, 0x80000000 | 0x40000000, 0, None, 3, 0, None)
+        if not kernel32.WaitNamedPipeW(self.ipc_path, IPC_TIMEOUT_MS):
+            err = ctypes.get_last_error()
+            if err == 121:  # ERROR_SEM_TIMEOUT
+                raise PlayerError(f"mpv IPC timeout après {IPC_TIMEOUT_MS} ms (pipe {self.ipc_path})")
+            raise PlayerError(f"mpv IPC indisponible (pipe {self.ipc_path}, erreur {err})")
+        # GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING, FILE_FLAG_OVERLAPPED.
+        handle = kernel32.CreateFileW(
+            self.ipc_path, 0x80000000 | 0x40000000, 0, None, 3, 0x40000000, None,
+        )
         if handle in (None, 0, ctypes.c_void_p(-1).value):
-            raise PlayerError(f"mpv IPC indisponible (pipe {self.ipc_path})")
+            raise PlayerError(f"mpv IPC indisponible (pipe {self.ipc_path}, erreur {ctypes.get_last_error()})")
+
+        def run_io(func, buffer, size: int, label: str) -> int:
+            event = kernel32.CreateEventW(None, True, False, None)
+            if not event:
+                raise PlayerError(f"{label} sur le pipe mpv: CreateEventW erreur {ctypes.get_last_error()}")
+            overlapped = OVERLAPPED()
+            overlapped.hEvent = event
+            done = wintypes.DWORD(0)
+            try:
+                ok = func(handle, buffer, size, ctypes.byref(done), ctypes.byref(overlapped))
+                if not ok:
+                    err = ctypes.get_last_error()
+                    if err != 997:  # ERROR_IO_PENDING
+                        raise PlayerError(f"{label} sur le pipe mpv echouee (erreur {err})")
+                    wait = kernel32.WaitForSingleObject(event, IPC_TIMEOUT_MS)
+                    if wait != 0:  # WAIT_OBJECT_0
+                        # L'OVERLAPPED doit rester valide jusqu'à la fin réelle de l'I/O.
+                        kernel32.CancelIoEx(handle, ctypes.byref(overlapped))
+                        kernel32.GetOverlappedResult(
+                            handle, ctypes.byref(overlapped), ctypes.byref(done), True,
+                        )
+                        if wait == 258:  # WAIT_TIMEOUT
+                            raise PlayerError(f"{label} sur le pipe mpv: timeout après {IPC_TIMEOUT_MS} ms")
+                        raise PlayerError(f"{label} sur le pipe mpv echouee (wait={wait})")
+                # Requis aussi quand func retourne TRUE inline : le compteur direct
+                # n'est pas fiable pour une I/O overlapped (doc Microsoft ReadFile/WriteFile).
+                if not kernel32.GetOverlappedResult(
+                    handle, ctypes.byref(overlapped), ctypes.byref(done), False,
+                ):
+                    raise PlayerError(f"{label} sur le pipe mpv echouee (erreur {ctypes.get_last_error()})")
+                return done.value
+            finally:
+                kernel32.CloseHandle(event)
+
         try:
             data = payload.encode()
-            written = wintypes.DWORD(0)
-            if not kernel32.WriteFile(handle, data, len(data), ctypes.byref(written), None):
-                raise PlayerError("ecriture sur le pipe mpv echouee")
+            run_io(kernel32.WriteFile, data, len(data), "ecriture")
             buf = ctypes.create_string_buffer(65536)
-            read = wintypes.DWORD(0)
-            if not kernel32.ReadFile(handle, buf, len(buf), ctypes.byref(read), None):
-                raise PlayerError("lecture sur le pipe mpv echouee")
-            raw = buf.raw[: read.value]
+            read = run_io(kernel32.ReadFile, buf, len(buf), "lecture")
+            raw = buf.raw[:read]
         finally:
             kernel32.CloseHandle(handle)
         line = raw.split(b"\n")[0] if raw else b""
@@ -317,6 +390,12 @@ class VlcPlayer:
 
     def is_playing(self) -> bool:
         return self._process is not None and self._process.poll() is None
+
+    def exit_code(self) -> int | None:
+        """Code de retour VLC si le process est déjà arrêté, None sinon."""
+        if self._process is None:
+            return None
+        return self._process.poll()
 
     def stop(self) -> None:
         if self._process is not None and self._process.poll() is None:
