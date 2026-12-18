@@ -1,0 +1,65 @@
+diff --git a/api/json/playback.go b/api/json/playback.go
+index 2fa511c..911af44 100644
+--- a/api/json/playback.go
++++ b/api/json/playback.go
+@@ -177,6 +177,18 @@ func run(sess *session, reused *bittorrent.Torrent) {
+ func (sess *session) settle(err error, file *bittorrent.File, files []PlaybackFile, resume *float64) {
+ 	switch {
+ 	case err == nil && file != nil:
++		// Garde-fou : ne jamais servir un fichier non vidéo comme stream
++		// (constat 2026-12-18 Pitare : un .exe renommé en film a été envoyé à mpv).
++		// Fail-open si le nom est indéterminable (Path et Name vides).
++		name := file.Path
++		if name == "" {
++			name = file.Name
++		}
++		if name != "" && !bittorrent.IsVideoFileName(name) {
++			log.Warningf("Playback session %s refused: non-video file %q", sess.id, name)
++			sess.state = PlaybackStateError
++			return
++		}
+ 		sess.state, sess.file, sess.resume = PlaybackStateReady, file, resume
+ 	case errors.Is(err, bittorrent.ErrChooseFile) && len(files) > 0:
+ 		sess.state, sess.files = PlaybackStateChoosingFile, files
+diff --git a/bittorrent/torrent.go b/bittorrent/torrent.go
+index 3886c07..6eff877 100644
+--- a/bittorrent/torrent.go
++++ b/bittorrent/torrent.go
+@@ -1710,6 +1710,20 @@ func (t *Torrent) GetCandidateFileForIndex(idx int) *CandidateFile {
+ 	return nil
+ }
+ 
++// videoFileExtensions lists the container extensions accepted for playback.
++// Non-video files (executables, archives...) must never be offered as streams
++// (constat 2026-12-18 Pitare : un .exe renommé en film a été servi à mpv).
++var videoFileExtensions = map[string]bool{
++	".mkv": true, ".mp4": true, ".avi": true, ".m4v": true, ".ts": true,
++	".wmv": true, ".flv": true, ".webm": true, ".mpg": true, ".mpeg": true,
++	".mov": true, ".ogm": true, ".m2ts": true,
++}
++
++// IsVideoFileName reports whether name looks like a playable video container.
++func IsVideoFileName(name string) bool {
++	return videoFileExtensions[strings.ToLower(filepath.Ext(name))]
++}
++
+ // GetCandidateFiles returns all the files for selecting by user
+ func (t *Torrent) GetCandidateFiles(btp *Player) ([]*CandidateFile, int, error) {
+ 	biggestFile := 0
+@@ -1776,6 +1790,16 @@ func (t *Torrent) GetCandidateFiles(btp *Player) ([]*CandidateFile, int, error)
+ 		}
+ 	}
+ 
++	// Ne jamais offrir de fichiers non vidéo (exécutables, archives...) comme
++	// candidats de lecture : on filtre la liste par extension (même constat).
++	filtered := candidateFiles[:0]
++	for _, i := range candidateFiles {
++		if IsVideoFileName(filepath.Base(files[i].Path)) {
++			filtered = append(filtered, i)
++		}
++	}
++	candidateFiles = filtered
++
+ 	if isBluRay {
+ 		candidateFiles = []int{}
+ 		dirs := map[string]int{}

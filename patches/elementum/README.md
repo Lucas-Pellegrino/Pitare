@@ -124,6 +124,36 @@ silencieusement au côté keyword).
 **Tests :** `discover_test.go` (dates bissextiles, `without_genres`, pool partiel -> 502),
 `build_info_test.go`. Tournés en CI par le job `daemon-tests` (`make test` sur vendor patché).
 
+## 0010-playback-video-extensions.patch
+
+**Quoi (constat 2026-12-18, session de test Pitare) :** un torrent piégé contenant un
+`.exe` renommé en film (« Behemoth! 2026 1080p HD h264- ETHEL.exe ») a été accepté en
+lecture : session `resolving -> buffering -> ready` directe (torrent mono-fichier, auto-
+sélection sur `biggestFile` sans filtre d'extension), et mpv a reçu 17 Mo de données
+exécutables avant de refuser (« Failed to recognize file format », exit=2). Le daemon ne
+filtrait les candidats que par **taille** (`GetCandidateFiles`, `torrent.go`), jamais par
+extension, et le statut `ready` n'expose pas le nom de fichier — l'app ne peut donc pas
+valider côté client.
+
+**Fichiers touchés :**
+- `bittorrent/torrent.go` : nouveau `IsVideoFileName(name)` + map `videoFileExtensions`
+  (.mkv .mp4 .avi .m4v .ts .wmv .flv .webm .mpg .mpeg .mov .ogm .m2ts — aligné sur
+  `VIDEO_EXT` de `pitare/media.py`) ; filtre de `candidateFiles` par extension après la
+  boucle principale (avant la branche Blu-ray, qui reconstruit sa propre liste .m2ts).
+  La détection RAR et le regex `skipFileRegex` sont préservés (filtre appliqué en fin de
+  boucle, pas dans la boucle).
+- `api/json/playback.go` : garde-fou dans `settle()` — la transition vers `ready` est
+  refusée (`PlaybackStateError` + log Warningf + `p.Close()` par `run()`) si le fichier
+  choisi a une extension non vidéo. Fail-open si `Path` et `Name` sont tous deux vides
+  (nom indéterminable). Couvre le chemin auto-sélection (`biggestFile`) que le filtre de
+  candidats ne couvre pas.
+
+**Vérifications locales :** `gofmt -e` OK sur les deux fichiers patchés ; `git apply --check
+--directory=vendor/elementum` OK sur vendor pristine. **Non compilé en local** (règle repo :
+cgo + libtorrent) — la compilation de référence reste la CI (`daemon-windows` + `daemon-tests`).
+Au premier run CI : vérifier que le job `daemon-tests` passe et smoke-test
+`POST /api/playback` avec un magnet dont le fichier est un .exe → attendre `state=error`.
+
 ## Suivre les mises à jour upstream (procédure)
 
 ```bash
