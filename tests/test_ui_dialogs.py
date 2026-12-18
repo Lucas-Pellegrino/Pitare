@@ -49,3 +49,18 @@ def test_sidebar_scrollbar_appears_when_window_too_short(app):
     QTest.qWait(20)
     assert sb.list.verticalScrollBar().maximum() > 0  # la scrollbar apparait
     sb.close()
+
+
+def test_warn_loggue_en_mode_normal(monkeypatch, caplog):
+    """P3 : warn() trace le dialogue dans pitare.log même hors offscreen (avant : aucune trace)."""
+    import logging
+    import pitare.ui.dialogs as dlg
+
+    monkeypatch.setattr(dlg, "_offscreen", lambda: False)
+    shown = []
+    monkeypatch.setattr(dlg.QMessageBox, "warning", lambda *a: shown.append(a))
+    with caplog.at_level(logging.WARNING, logger="pitare"):
+        dlg.warn(None, "Titre test", "Texte test")
+    assert shown, "QMessageBox.warning non appelé"
+    assert any("dialogue affiche" in r.getMessage() and "Texte test" in r.getMessage()
+               for r in caplog.records), "dialogue non tracé dans les logs"

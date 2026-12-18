@@ -26,8 +26,9 @@ def _offscreen() -> bool:
 
 
 def warn(parent, title: str, text: str) -> None:
-    """QMessageBox.warning, sans jamais bloquer/avorter en offscreen."""
+    """QMessageBox.warning, tracé dans pitare.log, sans jamais bloquer/avorter en offscreen."""
     if _offscreen():
         log.warning("dialogue non affiche (offscreen): %s: %s", title, text)
         return
+    log.warning("dialogue affiche: %s: %s", title, text)
     QMessageBox.warning(parent, title, text)

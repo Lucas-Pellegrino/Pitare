@@ -970,16 +970,34 @@ class MainWindow(QMainWindow):
             videos = video_files(
                 [{"name": f.get("name", ""), "size": f.get("size_bytes", 0), "index": f.get("index")} for f in files]
             )
+            log.info("play: choosing_file pour %r : %d fichier(s) dont %d video(s)",
+                     result.title, len(files), len(videos))
+            if len(videos) == 1:
+                # une seule vidéo : auto-sélection au lieu d'un faux « no stream »
+                log.info("play: auto-selection du fichier unique %r (index %s)",
+                         videos[0].get("name"), videos[0].get("index"))
+                self._show_busy(tr("play.loading").format(title=result.title))
+                self._start_play_worker(result, start_percent, file_index=videos[0].get("index"))
+                return
             if len(videos) > 1:
                 from .episode_dialog import EpisodeDialog
 
+                log.info("play: picker de fichiers affiche pour %r (%d videos)", result.title, len(videos))
                 dialog = EpisodeDialog(result.title, videos, self)
                 if not dialog.exec():
+                    log.info("play: picker annule pour %r", result.title)
                     self._hide_busy()
                     return
+                log.info("play: fichier choisi (index %s) pour %r", dialog.selected_index, result.title)
                 self._show_busy(tr("play.loading").format(title=result.title))
                 self._start_play_worker(result, start_percent, file_index=dialog.selected_index)
                 return
+            # 0 vidéo : message explicite au lieu du fall-through muet vers « no stream »
+            log.warning("play: choosing_file sans video pour %r (%d fichier(s) non video)",
+                        result.title, len(files))
+            self._hide_busy()
+            warn(self, tr("play.no_stream_title"), tr("play.no_video_body"))
+            return
         stream_url = session.get("stream_url")
         if not stream_url:
             self._hide_busy()
@@ -1053,6 +1071,16 @@ class MainWindow(QMainWindow):
     def _on_poll_done(self, payload) -> None:
         if not self.session_id:
             return
+        if not self.player.is_playing():
+            code = getattr(self.player, "exit_code", lambda: None)()
+            if code:
+                # mort anormale du lecteur : la session daemon est morte avec lui,
+                # continuer à la poller ne sert à rien (constat 2026-12-18 : 18 min
+                # de poll d'une session dont mpv était mort depuis le début)
+                log.warning("play: lecteur mort (exit=%s) — session %s abandonnee, arret du poll",
+                            code, self.session_id)
+                self.session_id = None
+                return
         session, pos, dur = payload
         percent = float(session.get("buffer_progress", 0) or 0)
         if self.current is not None:

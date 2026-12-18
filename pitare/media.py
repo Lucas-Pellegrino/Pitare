@@ -1,6 +1,7 @@
 """Utilitaires media purs (sans Qt) : filtrage des fichiers video d'un torrent."""
 
-VIDEO_EXT = (".mkv", ".mp4", ".avi", ".m4v", ".ts", ".wmv", ".flv", ".webm")
+VIDEO_EXT = (".mkv", ".mp4", ".avi", ".m4v", ".ts", ".wmv", ".flv", ".webm",
+             ".mpg", ".mpeg", ".mov", ".ogm", ".m2ts")  # aligné sur le patch daemon 0010
 
 
 def video_files(files: list[dict]) -> list[dict]:

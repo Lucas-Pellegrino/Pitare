@@ -70,6 +70,12 @@ class FakePlayer:
             return self.paused
         return 0
 
+    def is_playing(self):
+        return not self.stopped
+
+    def exit_code(self):
+        return 0
+
     def set_volume(self, v):
         pass
 

@@ -70,6 +70,7 @@ class FakePlayer:
         self.played = []
         self.stopped = 0
         self._alive = True
+        self._exit = 0
 
     def play(self, url, sub=None, start_percent=None, subtitle_lang=None):
         self.played.append((url, sub, start_percent))
@@ -81,6 +82,9 @@ class FakePlayer:
 
     def is_playing(self):
         return self._alive
+
+    def exit_code(self):
+        return self._exit
 
     def get_property(self, name):
         return 0
@@ -238,3 +242,71 @@ def test_play_done_perime_loggue_remplacement(window, caplog):
         window._on_play_done(window._play_generation + 1, None, _current(window), {"id": "x"}, None, None, None)
     assert any("remplac" in r.getMessage() or "tardif" in r.getMessage() or "annul" in r.getMessage()
                for r in caplog.records)
+
+
+def test_choosing_file_une_seule_video_auto_selectionne(window, monkeypatch):
+    """P1 : choosing_file avec 1 seule vidéo → auto-sélection (pas de faux « no stream »)."""
+    calls = []
+    monkeypatch.setattr(window, "_start_play_worker", lambda *a, **k: calls.append((a, k)))
+    session = {"id": "s1", "state": "choosing_file",
+               "files": [{"index": 3, "name": "film.mkv", "size_bytes": 1000}]}
+    window._on_play_done(window._play_generation, None, _current(window), session, None, None, None)
+    assert calls and calls[0][1].get("file_index") == 3, "auto-sélection du fichier unique absente"
+
+
+def test_choosing_file_zero_video_message_explicite(window, monkeypatch, caplog):
+    """P1 : choosing_file sans vidéo → WARNING logué + dialogue explicite (plus de fall-through muet)."""
+    import logging
+    warns = []
+    monkeypatch.setattr("pitare.ui.main_window.warn", lambda *a: warns.append(a))
+    session = {"id": "s1", "state": "choosing_file",
+               "files": [{"index": 0, "name": "setup.exe", "size_bytes": 1000}]}
+    with caplog.at_level(logging.WARNING, logger="pitare"):
+        window._on_play_done(window._play_generation, None, _current(window), session, None, None, None)
+    assert warns, "aucun dialogue d'erreur affiché"
+    assert any("choosing_file" in r.getMessage() for r in caplog.records), "cas 0 vidéo non logué"
+
+
+def test_choosing_file_picker_loggue(window, monkeypatch, caplog):
+    """P1 : l'affichage puis l'annulation du picker de fichiers sont logués."""
+    import logging
+    import pitare.ui.episode_dialog as ed
+
+    class FakeDialog:
+        selected_index = None
+
+        def __init__(self, title, videos, parent):
+            pass
+
+        def exec(self):
+            return False  # l'utilisateur annule
+
+    monkeypatch.setattr(ed, "EpisodeDialog", FakeDialog)
+    session = {"id": "s1", "state": "choosing_file",
+               "files": [{"index": 0, "name": "a.mkv", "size_bytes": 1},
+                         {"index": 1, "name": "b.mkv", "size_bytes": 2}]}
+    with caplog.at_level(logging.INFO, logger="pitare"):
+        window._on_play_done(window._play_generation, None, _current(window), session, None, None, None)
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("picker" in m for m in msgs), "picker non logué"
+
+
+def test_poll_done_lecteur_mort_anormal_nettoie_session(window, caplog):
+    """P2 : lecteur mort anormalement (exit != 0) → session nettoyée + WARNING, fin du poll."""
+    import logging
+    window.session_id = "sess-dead"
+    window._fake_player._alive = False
+    window._fake_player._exit = 2
+    with caplog.at_level(logging.WARNING, logger="pitare"):
+        window._on_poll_done(({"id": "sess-dead", "state": "ready"}, 0.0, 0.0))
+    assert window.session_id is None, "session morte toujours pollée"
+    assert any("lecteur mort" in r.getMessage() for r in caplog.records)
+
+
+def test_poll_done_quit_normal_conserve_session(window):
+    """P2 : quit normal du lecteur (exit 0) → session conservée (fonctionnalité réouvrir)."""
+    window.session_id = "sess-ok"
+    window._fake_player._alive = False
+    window._fake_player._exit = 0
+    window._on_poll_done(({"id": "sess-ok", "state": "ready"}, 0.0, 0.0))
+    assert window.session_id == "sess-ok", "session perdue à tort sur quit normal"
