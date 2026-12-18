@@ -335,6 +335,36 @@ def test_play_returns_ready_session():
     assert session["stream_url"].startswith("http://127.0.0.1:65220/api/stream/")
 
 
+def test_play_sends_positive_start_percent():
+    seen = []
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST" and url.endswith("/api/playback"):
+            seen.append(payload)
+            return make_response({"id": "s1", "state": "ready",
+                                  "stream_url": "http://127.0.0.1:65220/api/stream/s1/0?sig=x"},
+                                 status=201)
+        raise AssertionError(url)
+
+    client_with(handler).play("magnet:?xt=1", 603, "movie", start_percent=24.8)
+    assert seen[0]["start_percent"] == 24.8
+
+
+def test_play_omits_start_percent_by_default():
+    seen = []
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST" and url.endswith("/api/playback"):
+            seen.append(payload)
+            return make_response({"id": "s1", "state": "ready",
+                                  "stream_url": "http://127.0.0.1:65220/api/stream/s1/0?sig=x"},
+                                 status=201)
+        raise AssertionError(url)
+
+    client_with(handler).play("magnet:?xt=1", 603, "movie")
+    assert "start_percent" not in seen[0]
+
+
 def test_play_choosing_file_returns_files():
     def handler(method, url, params=None, payload=None):
         if method == "POST":

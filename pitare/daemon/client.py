@@ -1215,6 +1215,7 @@ class ElementumClient:
         wait_seconds: float = 180.0,
         info_hash: str = "",
         progress_cb=None,
+        start_percent: float | None = None,
     ) -> dict:
         """POST /api/playback puis poll GET /api/playback/{id} jusqu'a ready (stream_url dispo).
 
@@ -1238,6 +1239,8 @@ class ElementumClient:
             payload["episode"] = int(episode or 1)
         if file_index is not None:
             payload["file_index"] = int(file_index)
+        if start_percent is not None and start_percent > 0:
+            payload["start_percent"] = float(start_percent)
         session = self._post("api/playback", payload)
         if not isinstance(session, dict) or not session.get("id"):
             raise DaemonError("le daemon n'a pas renvoye de session de lecture")

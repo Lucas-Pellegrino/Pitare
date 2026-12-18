@@ -843,6 +843,8 @@ class MainWindow(QMainWindow):
         self._start_play_worker(result, start_percent, ask_sub=ask_sub and self.settings.ask_subtitle_language)
 
     def _start_play_worker(self, result: TorrentResult, start_percent: float | None, file_index: int | None = None, ask_sub: bool = True) -> None:
+        if start_percent is None:
+            start_percent = resume_percent(self.library, result.uri)
         tmdb_id = result.extra.get("tmdb_id") or 0
         mt = normalize_media_type(result.media_type)
         season = result.extra.get("season")
@@ -906,7 +908,7 @@ class MainWindow(QMainWindow):
             try:
                 session = self.client.play(result.uri, tmdb_id, kind, season, episode,
                                            file_index=file_index, info_hash=info_hash,
-                                           progress_cb=progress_cb)
+                                           progress_cb=progress_cb, start_percent=start_percent)
             except Exception:
                 _log.exception("play worker: exception pour %r (info_hash=%s file_index=%s)",
                                result.title, info_hash, file_index)
@@ -1009,8 +1011,6 @@ class MainWindow(QMainWindow):
             return
         self.session_id = session.get("id")
         log.info("play: session daemon %s prete, lancement du lecteur pour %r", session.get("id"), result.title)
-        if start_percent is None:
-            start_percent = resume_percent(self.library, result.uri)
         try:
             self.player.play(stream_url, sub_path, start_percent,
                              subtitle_lang=self.settings.subtitle_language)

@@ -534,3 +534,26 @@ def test_poll_done_logs_cache_diagnostics(window, caplog):
     assert len(messages) == 1
     assert "cache=4.5s" in messages[0]
     assert "paused_for_cache=True" in messages[0]
+
+
+def test_start_play_worker_resolves_resume_once_for_post_and_player(window, monkeypatch):
+    import time
+    from PySide6.QtTest import QTest
+
+    seen = {}
+    monkeypatch.setattr("pitare.ui.main_window.resume_percent", lambda library, uri: 24.8)
+
+    def fake_play(*args, **kwargs):
+        seen["post"] = kwargs["start_percent"]
+        return {"id": "s1", "state": "ready", "stream_url": "http://127.0.0.1/s"}
+
+    monkeypatch.setattr(window.client, "play", fake_play, raising=False)
+    monkeypatch.setattr(window, "_on_play_done",
+                        lambda *args: seen.setdefault("done", args))
+    window._start_play_worker(_current(window), None, ask_sub=False)
+    assert window._play_worker.wait(1000)
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and "done" not in seen:
+        QTest.qWait(20)
+    assert seen["post"] == 24.8
+    assert seen["done"][5] == 24.8  # start_percent transmis au callback player
