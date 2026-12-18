@@ -78,3 +78,7 @@ def test_vlc_exit_code_matches_process_state():
     assert p.exit_code() == 0
     p._process = None
     assert p.exit_code() is None
+
+
+def test_vlc_does_not_advertise_resume_preheat():
+    assert not getattr(VlcPlayer("vlc"), "supports_resume_preheat", False)

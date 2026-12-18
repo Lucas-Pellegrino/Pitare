@@ -17,6 +17,20 @@ def test_play_builds_mpv_args():
     assert "http://127.0.0.1:7070/stream/abc" in args
     assert "--hwdec=auto" in args
     assert "--sub-file=/tmp/sub.srt" in args
+    assert "--pause" not in args
+
+
+def test_play_start_paused_adds_pause_and_start_flags():
+    player = Player("mpv")
+    with mock.patch("pitare.player.shutil.which", return_value="/usr/bin/mpv"), mock.patch(
+        "pitare.player.subprocess.Popen"
+    ) as popen:
+        player.play("http://127.0.0.1:7070/stream/abc", start_percent=24.8,
+                    start_paused=True)
+    args = popen.call_args[0][0]
+    assert "--pause" in args
+    assert "--start=24.8%" in args
+    assert player.supports_resume_preheat is True
 
 
 def test_hwdec_auto_safe_on_arm():

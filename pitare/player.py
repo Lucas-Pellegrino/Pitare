@@ -78,6 +78,8 @@ def sanitize_child_env() -> dict:
 
 
 class Player:
+    supports_resume_preheat = True
+
     def __init__(self, player_path: str = "mpv", ipc_path: str | None = None,
                  log_path: Path | None = None) -> None:
         self.player_path = player_path
@@ -98,7 +100,7 @@ class Player:
         )
 
     def play(self, stream_url: str, subtitle_path: str | None = None, start_percent: float | None = None,
-             subtitle_lang: str | None = None) -> subprocess.Popen:
+             subtitle_lang: str | None = None, start_paused: bool = False) -> subprocess.Popen:
         self.stop()
         binary = self._resolve_binary()
         args = [
@@ -107,6 +109,8 @@ class Player:
             "--force-window=immediate",
             f"--input-ipc-server={self.ipc_path}",
         ]
+        if start_paused:
+            args.append("--pause")
         if subtitle_path:
             args.append(f"--sub-file={subtitle_path}")
         if subtitle_lang:
