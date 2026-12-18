@@ -1590,3 +1590,27 @@ def test_daemon_manager_clears_garbage_lockfile(tmp_path):
     m = DaemonManager(c, "elementum", work_dir=work)
     m._clear_stale_lockfile()
     assert not lock.exists()
+
+
+def test_pid_alive_sans_sous_processus(monkeypatch):
+    """Windows : _pid_alive ne doit lancer AUCUN sous-processus.
+
+    L'implémentation PowerShell ouvrait une fenêtre console au démarrage de l'app
+    (subprocess sans CREATE_NO_WINDOW depuis un process windowed) et bloquait
+    1-2 s. On attend un check natif : PID courant vivant, PID inexistant mort.
+    """
+    import os
+    import subprocess
+
+    from pitare.daemon.manager import DaemonManager
+
+    class SubprocessInterdit(BaseException):
+        pass
+
+    def interdit(*args, **kwargs):
+        raise SubprocessInterdit("subprocess interdit dans _pid_alive")
+
+    monkeypatch.setattr(subprocess, "run", interdit)
+    monkeypatch.setattr(subprocess, "Popen", interdit)
+    assert DaemonManager._pid_alive(os.getpid()) is True
+    assert DaemonManager._pid_alive(999999999) is False

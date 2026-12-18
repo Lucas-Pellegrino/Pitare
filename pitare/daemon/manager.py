@@ -164,16 +164,24 @@ class DaemonManager:
     @staticmethod
     def _pid_alive(pid: int) -> bool:
         if sys.platform.startswith("win"):
-            try:
-                out = subprocess.run(
-                    ["powershell", "-NoProfile", "-Command",
-                     f"$p = Get-Process -Id {pid} -ErrorAction SilentlyContinue; "
-                     "if ($p) { Write-Output 'alive' }"],
-                    capture_output=True, text=True, timeout=10,
-                ).stdout
-                return "alive" in out
-            except Exception:
-                return True  # doute -> on garde le lock (sûr)
+            # Check natif via ctypes (OpenProcess) : AUCUN sous-processus -> pas de
+            # fenêtre console (Powershell sans CREATE_NO_WINDOW en ouvrait une au
+            # démarrage de l'app windowed) et pas de blocage de 1-2 s. Accès refusé
+            # = process existant mais non interrogeable -> vivant par prudence
+            # (on garde le lock), comme le défaut sûr de l'ancienne version.
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            # PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if handle:
+                kernel32.CloseHandle(handle)
+                return True
+            return ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED -> existe
         try:
             os.kill(pid, 0)
             return True
@@ -191,6 +199,7 @@ class DaemonManager:
                  "if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; "
                  "if ($p) { Write-Output ($c.OwningProcess.ToString() + '|' + $p.Path) } }"],
                 capture_output=True, text=True, timeout=10,
+                creationflags=subprocess.CREATE_NO_WINDOW,  # pas de console qui s'ouvre
             ).stdout.strip()
             if "|" not in out:
                 return None
@@ -223,6 +232,7 @@ class DaemonManager:
             ["powershell", "-NoProfile", "-Command",
              f"Stop-Process -Id {pid} -Force -ErrorAction SilentlyContinue"],
             capture_output=True, timeout=10,
+            creationflags=subprocess.CREATE_NO_WINDOW,  # pas de console qui s'ouvre
         )
         time.sleep(0.5)
         return not self.is_running()
