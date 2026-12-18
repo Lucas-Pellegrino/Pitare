@@ -10,6 +10,7 @@ from __future__ import annotations
 import datetime
 import ipaddress
 import json
+import logging
 import re
 import socket
 import threading
@@ -19,6 +20,8 @@ from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
 
 import requests
+
+log = logging.getLogger("pitare")
 
 
 class DaemonError(Exception):
@@ -1243,6 +1246,8 @@ class ElementumClient:
                 return session
             session = self._post("api/playback", payload)
         sid = session.get("id")
+        log.info("play: session %s creee (state=%s) uri=%.90s file_index=%s tmdb_id=%s",
+                 sid, session.get("state"), uri, file_index, tmdb_id)
         if session.get("state") == "ready" and session.get("stream_url"):
             return session
         if progress_cb is not None:
@@ -1259,6 +1264,9 @@ class ElementumClient:
                 except Exception:
                     pass
             state = session.get("state")
+            log.debug("play: poll %s state=%s buffer=%.0f%% peers=%s seeds=%s rate=%s",
+                      sid, state, float(session.get("buffer_progress") or 0),
+                      session.get("peers"), session.get("seeds"), session.get("download_rate"))
             if state == "choosing_file" and file_index is None:
                 return session
             if state == "ready" and session.get("stream_url"):
@@ -1266,8 +1274,12 @@ class ElementumClient:
             if state in ("error", "stopped"):
                 err = session.get("error") or {}
                 msg = err.get("message") if isinstance(err, dict) else str(err)
+                log.warning("play: session %s en etat %s: %s", sid, state, msg or state)
                 raise DaemonError(f"lecture echouee: {msg or state}")
             time.sleep(1.0)
+        log.warning("play: delai d'attente depasse pour %s (dernier etat: state=%s buffer=%.0f%% peers=%s seeds=%s)",
+                    sid, session.get("state"), float(session.get("buffer_progress") or 0),
+                    session.get("peers"), session.get("seeds"))
         raise DaemonError("delai d'attente du flux depasse")
 
     def playback_status(self, session_id: str, fast: bool = False) -> dict:
@@ -1276,6 +1288,7 @@ class ElementumClient:
         return self._get(f"api/playback/{quote(str(session_id), safe='')}")
 
     def stop_playback(self, session_id: str) -> None:
+        log.info("stop_playback: DELETE api/playback/%s", session_id)
         self._delete(f"api/playback/{quote(str(session_id), safe='')}")
 
     def status(self, fast: bool = False) -> dict:
@@ -1291,6 +1304,7 @@ class ElementumClient:
         if action == "resume":
             return self._post(f"api/torrents/{h}/resume")
         if action == "delete":
+            log.info("control_torrent: DELETE api/torrents/%s (delete_files=true)", info_hash)
             return self._delete(f"api/torrents/{h}", params={"delete_files": "true"})
         raise DaemonError(f"action inconnue: {action}")
 

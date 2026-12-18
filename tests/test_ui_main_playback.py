@@ -52,6 +52,18 @@ class FakeClient:
     def stop_playback(self, session_id):
         self.stopped_sessions.append(session_id)
 
+    # Contrat complet pour anime_tab (ses workers de fond appellent ces methodes
+    # pendant la construction de MainWindow — un fake incomplet fait echouer les
+    # tests de facon intermitente).
+    def genres(self, kind):
+        return []
+
+    def discover_params(self):
+        return {}
+
+    def discover_page(self, kind, params=None):
+        return {"results": []}
+
 
 class FakePlayer:
     def __init__(self):
@@ -206,3 +218,23 @@ def test_mini_sub_button_connected_to_picker(window, monkeypatch):
     monkeypatch.setattr(window, "_pick_subtitles_for_current", lambda *a: called.append(1))
     window.mini.sub_btn.click()
     assert called == [1]
+
+
+def test_on_play_failed_loggue_le_message(window, caplog):
+    """Un échec de lecture doit finir dans pitare.log via _on_play_failed lui-même
+    (avant : toast seulement ; le log offscreen de warn() ne compte pas — en usage
+    réel non-offscreen il n'existe pas)."""
+    import logging
+    with caplog.at_level(logging.WARNING, logger="pitare"):
+        window._on_play_failed(window._play_generation, "delai d'attente du flux depasse")
+    assert any(r.funcName == "_on_play_failed" and "delai d'attente du flux depasse" in r.getMessage()
+               for r in caplog.records), "échec de lecture non logué par _on_play_failed"
+
+
+def test_play_done_perime_loggue_remplacement(window, caplog):
+    """Une lecture remplacée/annulée (gen périmée) doit être visible dans les logs."""
+    import logging
+    with caplog.at_level(logging.INFO, logger="pitare"):
+        window._on_play_done(window._play_generation + 1, None, _current(window), {"id": "x"}, None, None, None)
+    assert any("remplac" in r.getMessage() or "tardif" in r.getMessage() or "annul" in r.getMessage()
+               for r in caplog.records)

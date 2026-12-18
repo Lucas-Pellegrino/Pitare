@@ -50,6 +50,9 @@ from .thumbnails import ThumbnailLoader
 from .tokens import tokens
 
 
+log = logging.getLogger("pitare")
+
+
 def resume_percent(library, uri: str) -> float | None:
     """Pourcentage de reprise d'une lecture, ou None. Uniquement une lecture en cours
     (0.02 <= p < 0.98) : à 100% (épisode vu), --start=100% lancerait le player sur la
@@ -787,7 +790,9 @@ class MainWindow(QMainWindow):
 
     def _on_play_failed(self, gen: int, message: str) -> None:
         if gen != self._play_generation:
+            log.info("play: echec tardif ignore (gen %s != %s) : %s", gen, self._play_generation, message)
             return  # worker annulé/remplacé entre-temps : événement tardif ignoré
+        log.warning("play: echec (gen %s) : %s", gen, message)
         if self._play_worker is not None:
             self._play_worker = None
         self._hide_busy()
@@ -894,9 +899,14 @@ class MainWindow(QMainWindow):
             _log.info("play worker: title=%r langs_settings=%s/%s ask_sub=%s",
                       result.title, self.settings.subtitle_language,
                       self.settings.subtitle_fallback_language, ask_sub)
-            session = self.client.play(result.uri, tmdb_id, kind, season, episode,
-                                       file_index=file_index, info_hash=info_hash,
-                                       progress_cb=progress_cb)
+            try:
+                session = self.client.play(result.uri, tmdb_id, kind, season, episode,
+                                           file_index=file_index, info_hash=info_hash,
+                                           progress_cb=progress_cb)
+            except Exception:
+                _log.exception("play worker: exception pour %r (info_hash=%s file_index=%s)",
+                               result.title, info_hash, file_index)
+                raise
             return session, None  # le .srt (picker) arrive en parallèle, sub-add à chaud ensuite
 
         worker = _PlayWorker(fn)
@@ -912,6 +922,8 @@ class MainWindow(QMainWindow):
         """Alerte si le lecteur est mort juste apres le lancement."""
         if self.player.is_playing():
             return
+        log.warning("play: lecteur mort juste apres lancement pour %r (exit=%s)",
+                    title, getattr(self.player, "exit_code", lambda: None)())
         tail = self.player.log_tail()
         body = tr("player.crashed_body").format(title=title)
         if tail:
@@ -936,6 +948,7 @@ class MainWindow(QMainWindow):
     def _on_play_progress(self, gen: int, result: TorrentResult, session: dict) -> None:
         """Met a jour l'overlay de chargement avec les stats live du buffering."""
         if gen != self._play_generation or self._play_worker is None:
+            log.debug("play: progress ignore (gen %s != %s ou worker termine)", gen, self._play_generation)
             return  # handshake terminé ou annulé : on ignore les evenements tardifs
         percent = float(session.get("buffer_progress") or 0)
         rate = int(session.get("download_rate") or 0)
@@ -947,6 +960,8 @@ class MainWindow(QMainWindow):
 
     def _on_play_done(self, gen: int, worker, result: TorrentResult, session: dict, sub_path, start_percent: float | None, file_index: int | None) -> None:
         if gen != self._play_generation:
+            log.info("play: resultat tardif ignore (gen %s != %s) : lecture remplacee ou annulee",
+                     gen, self._play_generation)
             return  # annulé (Échap) ou remplacé par un autre lancement : on n'ouvre pas le player
         if self._play_worker is worker:
             self._play_worker = None
@@ -971,6 +986,7 @@ class MainWindow(QMainWindow):
             warn(self, tr("play.no_stream_title"), tr("play.no_stream_body"))
             return
         self.session_id = session.get("id")
+        log.info("play: session daemon %s prete, lancement du lecteur pour %r", session.get("id"), result.title)
         if start_percent is None:
             start_percent = resume_percent(self.library, result.uri)
         try:

@@ -1614,3 +1614,52 @@ def test_pid_alive_sans_sous_processus(monkeypatch):
     monkeypatch.setattr(subprocess, "Popen", interdit)
     assert DaemonManager._pid_alive(os.getpid()) is True
     assert DaemonManager._pid_alive(999999999) is False
+
+
+def test_play_loggue_le_swarm_pendant_lattente(caplog):
+    """Diagnostic famine : client.play doit journaliser peers/seeds/download_rate à chaque poll."""
+    import logging
+    states = iter([
+        {"id": "abc123", "state": "buffering", "buffer_progress": 10.0, "peers": 2, "seeds": 0, "download_rate": 1024},
+        {"id": "abc123", "state": "ready", "stream_url": "http://127.0.0.1:65220/api/stream/abc123/0?sig=x",
+         "buffer_progress": 100.0, "peers": 5, "seeds": 4, "download_rate": 99999},
+    ])
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST":
+            return make_response({"id": "abc123", "state": "buffering"}, status=201)
+        return make_response(next(states))
+
+    import pitare.daemon.client as client_mod
+    orig_sleep = client_mod.time.sleep
+    client_mod.time.sleep = lambda s: None
+    try:
+        with caplog.at_level(logging.DEBUG, logger="pitare"):
+            client_with(handler).play("magnet:?xt=1", 603, "movie", wait_seconds=5)
+    finally:
+        client_mod.time.sleep = orig_sleep
+    swarm_logs = [r for r in caplog.records if "peers" in r.getMessage() and "seeds" in r.getMessage()]
+    assert swarm_logs, "aucun log peers/seeds pendant l'attente du flux"
+
+
+def test_play_timeout_loggue_le_dernier_etat(caplog):
+    """Sur timeout, le dernier état connu (state/peers/seeds) doit être journalisé en WARNING."""
+    import logging
+
+    def handler(method, url, params=None, payload=None):
+        if method == "POST":
+            return make_response({"id": "abc123", "state": "buffering"}, status=201)
+        return make_response({"id": "abc123", "state": "buffering", "buffer_progress": 42.0,
+                              "peers": 0, "seeds": 0, "download_rate": 0})
+
+    import pitare.daemon.client as client_mod
+    orig_sleep = client_mod.time.sleep
+    client_mod.time.sleep = lambda s: None
+    try:
+        with caplog.at_level(logging.DEBUG, logger="pitare"):
+            with pytest.raises(DaemonError):
+                client_with(handler).play("magnet:?xt=1", 603, "movie", wait_seconds=0.05)
+    finally:
+        client_mod.time.sleep = orig_sleep
+    warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert any("buffering" in r.getMessage() for r in warnings), "dernier état non logué sur timeout"
