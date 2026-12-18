@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QPropertyAnimation, Qt, QThread, QTimer, Signal
@@ -105,6 +106,7 @@ class MainWindow(QMainWindow):
         self._auto_next_worker: _PlayWorker | None = None  # reference pour eviter un thread orphelin
         self._poll_worker = None  # PollWorker en cours (playback)
         self._last_poll_error: str | None = None  # déduplique les erreurs transitoires
+        self._last_playback_log = 0.0  # borne les traces live à une toutes les ~6 s
         self._health_worker = None  # PollWorker en cours (santé daemon)
         set_language(settings.language)
 
@@ -1065,7 +1067,18 @@ class MainWindow(QMainWindow):
                 dur = float(self.player.get_property("duration") or 0)
             except PlayerError:
                 pos = dur = 0.0
-            return sid, session, pos, dur
+            diagnostics = {"cache_seconds": None, "paused_for_cache": None}
+            for key, prop, converter in (
+                ("cache_seconds", "demuxer-cache-duration", float),
+                ("paused_for_cache", "paused-for-cache", bool),
+            ):
+                try:
+                    value = self.player.get_property(prop)
+                    if value is not None:
+                        diagnostics[key] = converter(value)
+                except (PlayerError, TypeError, ValueError):
+                    pass  # propriété absente (VLC) ou mpv en cours de fermeture
+            return sid, session, pos, dur, diagnostics
 
         from .workers import PollWorker, bind_worker
 
@@ -1097,8 +1110,11 @@ class MainWindow(QMainWindow):
     def _on_poll_done(self, payload) -> None:
         if not self.session_id:
             return
-        if len(payload) == 4:
-            sid, session, pos, dur = payload
+        diagnostics = {}
+        if len(payload) in (4, 5):
+            sid, session, pos, dur = payload[:4]
+            if len(payload) == 5:
+                diagnostics = payload[4]
             if sid != self.session_id:
                 log.debug("play: poll perime ignore (session %s != %s)", sid, self.session_id)
                 return
@@ -1127,6 +1143,22 @@ class MainWindow(QMainWindow):
                          code, self.session_id)
             self.mini.set_reopen_enabled(True)
             return
+        now = time.monotonic()
+        if now - self._last_playback_log >= 6.0:
+            self._last_playback_log = now
+            cache = diagnostics.get("cache_seconds")
+            paused_for_cache = diagnostics.get("paused_for_cache")
+            cache_txt = f"{cache:.1f}s" if isinstance(cache, (int, float)) else "?"
+            paused_txt = str(paused_for_cache) if paused_for_cache is not None else "?"
+            log.info(
+                "play: live sid=%s pos=%.1f/%.1f cache=%s paused_for_cache=%s buffer=%.0f%% rate=%s peers=%s seeds=%s state=%s",
+                self.session_id, pos, dur, cache_txt, paused_txt,
+                float(session.get("buffer_progress", 0) or 0),
+                int(session.get("download_rate", 0) or 0),
+                int(session.get("peers", 0) or 0),
+                int(session.get("seeds", 0) or 0),
+                session.get("state"),
+            )
         percent = float(session.get("buffer_progress", 0) or 0)
         if self.current is not None:
             self.downloads.update_playback_detail(session, pos, dur, self._sub_state_label())

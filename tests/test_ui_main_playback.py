@@ -469,3 +469,68 @@ def test_poll_done_quit_normal_conserve_session(window):
     window._fake_player._exit = 0
     window._on_poll_done(({"id": "sess-ok", "state": "ready"}, 0.0, 0.0))
     assert window.session_id == "sess-ok", "session perdue à tort sur quit normal"
+
+
+def test_poll_done_logs_live_metrics_and_throttles(window, caplog):
+    """Les mesures live permettent de comparer mpv et daemon sans seek manuel."""
+    import logging
+
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._last_playback_log = 0.0
+    session = {"buffer_progress": 42.0, "download_rate": 3 * 1024 * 1024,
+               "peers": 12, "seeds": 54, "state": "ready"}
+    with caplog.at_level(logging.INFO, logger="pitare"):
+        window._on_poll_done((session, 10.0, 100.0))
+        window._on_poll_done((session, 11.0, 100.0))
+    messages = [r.getMessage() for r in caplog.records if "play: live" in r.getMessage()]
+    assert len(messages) == 1, "une trace toutes les ~6 s est attendue, pas une à chaque poll"
+    assert "sid=abc" in messages[0]
+    assert "pos=10.0/100.0" in messages[0]
+    assert "buffer=42%" in messages[0]
+    assert "rate=3145728" in messages[0]
+    assert "peers=12" in messages[0]
+    assert "seeds=54" in messages[0]
+
+
+def test_poll_status_collects_cache_diagnostics_in_worker(window, monkeypatch):
+    """Le cache mpv doit être lu dans le worker, jamais dans le thread UI."""
+    import time
+    from PySide6.QtTest import QTest
+
+    seen = []
+    monkeypatch.setattr(window, "_on_poll_done", lambda payload: seen.append(payload))
+    properties = {"time-pos": 12.0, "duration": 100.0,
+                  "demuxer-cache-duration": 4.5, "paused-for-cache": True}
+    monkeypatch.setattr(window._fake_player, "get_property", lambda name: properties.get(name))
+    window.session_id = "abc"
+    window._poll_status()
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline and (not seen or window._poll_worker is not None):
+        QTest.qWait(20)
+    assert seen, "le worker de poll n'a pas rendu de résultat"
+    assert window._poll_worker is None, "le worker doit être terminé avant le teardown"
+    payload = seen[0]
+    assert len(payload) == 5, "les diagnostics mpv ne sont pas transmises au slot UI"
+    sid, session, pos, dur, diagnostics = payload
+    assert sid == "abc"
+    assert (pos, dur) == (12.0, 100.0)
+    assert diagnostics == {"cache_seconds": 4.5, "paused_for_cache": True}
+
+
+def test_poll_done_logs_cache_diagnostics(window, caplog):
+    """La trace live doit distinguer un cache mpv vide d'un daemon qui ne fournit plus."""
+    import logging
+
+    window.session_id = "abc"
+    window.current = _current(window)
+    window._last_playback_log = 0.0
+    session = {"buffer_progress": 42.0, "download_rate": 1024,
+               "peers": 12, "seeds": 54, "state": "ready"}
+    diagnostics = {"cache_seconds": 4.5, "paused_for_cache": True}
+    with caplog.at_level(logging.INFO, logger="pitare"):
+        window._on_poll_done(("abc", session, 12.0, 100.0, diagnostics))
+    messages = [r.getMessage() for r in caplog.records if "play: live" in r.getMessage()]
+    assert len(messages) == 1
+    assert "cache=4.5s" in messages[0]
+    assert "paused_for_cache=True" in messages[0]
